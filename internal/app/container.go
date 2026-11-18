@@ -329,7 +329,7 @@ func (c *Container) buildAuth(a *App) {
 	c.AuthHandler = auth.NewHandler(c.AuthService, a.Validator)
 
 	permRepo := permissions.NewRepository(a.DB)
-	c.AuthMW = auth.AuthMiddleware(tokenManager, permRepo.GetRoleHierarchyLevel)
+	c.AuthMW = auth.AuthMiddleware(tokenManager, authRepo, permRepo.GetRoleHierarchyLevel)
 	c.OptionalAuthMW = auth.OptionalAuthMiddleware(tokenManager, permRepo.GetRoleHierarchyLevel)
 	c.AdminMW = auth.RequireRoleHierarchical(permRepo.GetRoleHierarchyLevel, "admin")
 	c.ModeratorMW = auth.RequireRoleHierarchical(permRepo.GetRoleHierarchyLevel, "moderator", "admin")

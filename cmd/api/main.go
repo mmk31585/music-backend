@@ -90,6 +90,7 @@ func main() {
 		middleware.GinZapLogger(log, "/api/v1/ws"),
 		middleware.GinZapRecovery(log),
 		middleware.Sentry(),
+		middleware.MaxBodySize(10<<20), // 10 MB global ingress limit
 	)
 
 	// Lightweight health check that touches neither Redis nor the DB,

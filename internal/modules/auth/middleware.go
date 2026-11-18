@@ -23,7 +23,8 @@ type RoleHierarchyFetcher func(ctx context.Context, roleSlug string) (int, error
 
 // AuthMiddleware returns a Gin middleware that validates JWT tokens
 // and stores user ID, role, and hierarchy level in the Gin context.
-func AuthMiddleware(tokens *TokenManager, fetchHierarchy ...RoleHierarchyFetcher) gin.HandlerFunc {
+// Performs per-request DB validation: checks users.is_active and DB role.
+func AuthMiddleware(tokens *TokenManager, userRepo RepositoryInterface, fetchHierarchy ...RoleHierarchyFetcher) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		header := c.GetHeader("Authorization")
 		if header == "" {
@@ -46,14 +47,28 @@ func AuthMiddleware(tokens *TokenManager, fetchHierarchy ...RoleHierarchyFetcher
 			return
 		}
 
-		// Store claims in Gin context
-		c.Set(UserIDContextKey, claims.UserID)
-		c.Set(UserRoleKey, claims.Role)
+		// Per-request DB validation: check user is_active and get actual role.
+		// Role comes from DB, never JWT claims — demotions/revocations take
+		// effect immediately without waiting for token expiry.
+		user, err := userRepo.FindUserByID(c.Request.Context(), claims.UserID)
+		if err != nil {
+			response.Error(c, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "user not found", nil))
+			c.Abort()
+			return
+		}
+		if !user.IsActive {
+			response.Error(c, apperrors.New(http.StatusForbidden, apperrors.CodeForbidden, "user account is disabled", nil))
+			c.Abort()
+			return
+		}
 
-		// Fetch and store role hierarchy level
+		c.Set(UserIDContextKey, claims.UserID)
+		c.Set(UserRoleKey, user.Role)
+
+		// Hierarchy level from the DB role, not the stale claim
 		var roleLevel int
-		if claims.Role != "" && len(fetchHierarchy) > 0 && fetchHierarchy[0] != nil {
-			if level, err := fetchHierarchy[0](c.Request.Context(), claims.Role); err == nil {
+		if user.Role != "" && len(fetchHierarchy) > 0 && fetchHierarchy[0] != nil {
+			if level, err := fetchHierarchy[0](c.Request.Context(), user.Role); err == nil {
 				roleLevel = level
 			}
 		}

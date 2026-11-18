@@ -1,7 +1,10 @@
 package middleware
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -103,6 +106,80 @@ func RateLimitOptional(rdb *redis.Client, requestsPerMinute int) gin.HandlerFunc
 		}
 
 		rdb.Incr(c.Request.Context(), key)
+		c.Next()
+	}
+}
+
+// RateLimitEmail applies a rate limit per email address from request body.
+// Designed for auth endpoints (login, register, forgot-password) to prevent
+// enumeration and brute-force attacks.
+// Must be used AFTER body binding middleware or with body re-read capability.
+func RateLimitEmail(rdb *redis.Client, requests int, window time.Duration) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if rdb == nil {
+			c.Next()
+			return
+		}
+
+		// Read and parse email from request body
+		var body struct {
+			Email string `json:"email"`
+		}
+
+		data, err := io.ReadAll(c.Request.Body)
+		if err != nil {
+			c.Next()
+			return
+		}
+
+		// Restore body for downstream handlers
+		c.Request.Body = io.NopCloser(bytes.NewReader(data))
+
+		if err := json.Unmarshal(data, &body); err != nil {
+			c.Next()
+			return
+		}
+
+		email := body.Email
+		if email == "" {
+			c.Next()
+			return
+		}
+
+		// Normalize email key
+		emailKey := fmt.Sprintf("ratelimit:email:%s:%s:%s", email, c.Request.Method, c.FullPath())
+
+		count, err := rdb.Get(c.Request.Context(), emailKey).Int()
+		if err == redis.Nil {
+			rdb.Set(c.Request.Context(), emailKey, 1, window)
+			c.Next()
+			return
+		}
+		if err != nil {
+			c.Next()
+			return
+		}
+
+		if count >= requests {
+			ttl, ttlErr := rdb.TTL(c.Request.Context(), emailKey).Result()
+			if ttlErr == nil {
+				seconds := int(ttl.Seconds())
+				if seconds < 0 {
+					seconds = int(window.Seconds())
+				}
+				if seconds > 0 {
+					c.Header("Retry-After", strconv.Itoa(seconds))
+				}
+			}
+			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
+				"success": false,
+				"code":    "RATE_LIMITED",
+				"message": "too many requests for this email, try again later",
+			})
+			return
+		}
+
+		rdb.Incr(c.Request.Context(), emailKey)
 		c.Next()
 	}
 }

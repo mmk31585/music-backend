@@ -113,29 +113,55 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 		catalogSearch.GET("/search", c.SearchHandler.Search)
 	}
 
-	tokenManager := auth.NewTokenManager(
-		a.Config.Auth.JWTAccessSecret,
-		a.Config.Auth.JWTRefreshSecret,
-		a.Config.Auth.AccessTTL,
-		a.Config.Auth.RefreshTTL,
-	)
+	// NewTokenManager for legacy code cleanup (kept for future reference)
+	// tokenManager := auth.NewTokenManager(
+	//	a.Config.Auth.JWTAccessSecret,
+	//	a.Config.Auth.JWTRefreshSecret,
+	//	a.Config.Auth.AccessTTL,
+	//	a.Config.Auth.RefreshTTL,
+	//)
 
+	// POST /ws/ticket — authenticated user gets a single-use WS ticket (Redis GETDEL).
+	// Ticket TTL: 60 seconds. Origin checked by hub's upgrader.
+	api.POST("/ws/ticket", c.AuthMW, func(ctx *gin.Context) {
+		userIDStr := auth.UserIDFromContext(ctx)
+		if userIDStr == "" {
+			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+			return
+		}
+
+		ticket := uuid.NewString()
+		key := "ws:ticket:" + ticket
+
+		// Store userID with 60s TTL
+		if err := c.RDB.Set(ctx.Request.Context(), key, userIDStr, 60*time.Second).Err(); err != nil {
+			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create ticket"})
+			return
+		}
+
+		ctx.JSON(http.StatusOK, gin.H{"ticket": ticket})
+	})
+
+	// GET /ws — consume single-use ticket from Redis (GETDEL), upgrade to WS.
 	api.GET("/ws", func(ctx *gin.Context) {
-		tokenStr := ctx.Query("token")
-		if tokenStr == "" {
-			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "missing token"})
+		ticket := ctx.Query("ticket")
+		if ticket == "" {
+			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "missing ticket"})
 			return
 		}
 
-		claims, err := tokenManager.ParseAccessToken(tokenStr)
+		key := "ws:ticket:" + ticket
+
+		// GETDEL: atomic consume — ticket invalid after first use
+		userIDStr, err := c.RDB.GetDel(ctx.Request.Context(), key).Result()
 		if err != nil {
-			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "invalid token"})
+			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired ticket"})
 			return
 		}
 
-		userID, err := uuid.Parse(claims.UserID)
+		userID, err := uuid.Parse(userIDStr)
 		if err != nil {
-			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "invalid user id"})
+			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "invalid user id in ticket"})
 			return
 		}
 
