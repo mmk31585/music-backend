@@ -341,6 +341,17 @@ func (r *Repository) AddTrack(ctx context.Context, playlistID, trackID uuid.UUID
 	}
 
 	var position int
+	// Serialize all position mutations for this playlist by locking the parent
+	// playlist row (row-level lock survives across concurrent transactions).
+	// PostgreSQL forbids FOR UPDATE on aggregates, so we lock the parent instead.
+	var _locked int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT 1 FROM playlists WHERE id = $1 FOR UPDATE`,
+		playlistID,
+	).Scan(&_locked); err != nil {
+		return err
+	}
+
 	if err := tx.QueryRowContext(ctx,
 		`SELECT COALESCE(MAX(position), 0) + 1 FROM playlist_tracks WHERE playlist_id = $1`,
 		playlistID,

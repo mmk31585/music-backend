@@ -98,6 +98,9 @@ func TestRepository_AddTrack(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT EXISTS(SELECT 1 FROM tracks WHERE id = $1)`)).
 		WithArgs(trackID).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT 1 FROM playlists WHERE id = $1 FOR UPDATE`)).
+		WithArgs(playlistID).
+		WillReturnRows(sqlmock.NewRows([]string{"1"}).AddRow(1))
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT COALESCE(MAX(position), 0) + 1 FROM playlist_tracks WHERE playlist_id = $1`)).
 		WithArgs(playlistID).
 		WillReturnRows(sqlmock.NewRows([]string{"coalesce"}).AddRow(1))
