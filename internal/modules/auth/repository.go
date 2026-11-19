@@ -26,6 +26,7 @@ type RepositoryInterface interface {
 	FindValidSessionByRefreshToken(ctx context.Context, refreshToken string) (AuthSession, error)
 	RevokeSessionByRefreshToken(ctx context.Context, refreshToken string) error
 	RevokeSessionByID(ctx context.Context, sessionID string) (bool, error)
+	RotateSession(ctx context.Context, oldSessionID, userID, refreshToken string, userAgent, ipAddress *string, expiresAt time.Time) (bool, error)
 	ListUsers(ctx context.Context, params ListUsersParams) ([]User, int, error)
 	UpdateUser(ctx context.Context, id string, updates map[string]any) error
 	UpdatePassword(ctx context.Context, id string, passwordHash string) error
@@ -189,6 +190,47 @@ func (r *Repository) RevokeSessionByID(ctx context.Context, sessionID string) (b
 		return false, err
 	}
 	return tag.RowsAffected() > 0, nil
+}
+
+// RotateSession revokes the old session and creates its replacement in one
+// transaction. The RowsAffected check on the revoke is the compare-and-swap
+// that rejects concurrent refresh reuse; returning false leaves no new session.
+func (r *Repository) RotateSession(
+	ctx context.Context,
+	oldSessionID, userID, refreshToken string,
+	userAgent, ipAddress *string,
+	expiresAt time.Time,
+) (bool, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	tag, err := tx.Exec(ctx, `
+		UPDATE auth_sessions
+		SET revoked_at = NOW()
+		WHERE id = $1 AND revoked_at IS NULL
+	`, oldSessionID)
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() == 0 {
+		return false, nil
+	}
+
+	_, err = tx.Exec(ctx, `
+		INSERT INTO auth_sessions (user_id, refresh_token_hash, user_agent, ip_address, expires_at)
+		VALUES ($1, $2, $3, $4, $5)
+	`, userID, HashToken(refreshToken), userAgent, ipAddress, expiresAt)
+	if err != nil {
+		return false, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (r *Repository) scanUser(row pgx.Row) (User, error) {

@@ -72,7 +72,7 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest, userAgent, 
 		}
 	}
 
-	return s.createAuthResponse(ctx, user, userAgent, ipAddress)
+	return s.createAuthResponse(ctx, user, userAgent, ipAddress, "")
 }
 
 func (s *Service) Login(ctx context.Context, req LoginRequest, userAgent, ipAddress string) (AuthResponse, error) {
@@ -91,7 +91,7 @@ func (s *Service) Login(ctx context.Context, req LoginRequest, userAgent, ipAddr
 		return AuthResponse{}, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "invalid credentials", nil)
 	}
 
-	return s.createAuthResponse(ctx, user, userAgent, ipAddress)
+	return s.createAuthResponse(ctx, user, userAgent, ipAddress, "")
 }
 
 func (s *Service) Refresh(ctx context.Context, req RefreshRequest, userAgent, ipAddress string) (AuthResponse, error) {
@@ -118,21 +118,8 @@ func (s *Service) Refresh(ctx context.Context, req RefreshRequest, userAgent, ip
 		return AuthResponse{}, apperrors.New(http.StatusForbidden, apperrors.CodeForbidden, "user account is disabled", nil)
 	}
 
-	// Refresh token rotation:
-	// old refresh token becomes invalid after successful refresh.
-	// RowsAffected check prevents race — if already revoked, refuse.
-	revoked, err := s.repo.RevokeSessionByID(ctx, session.ID)
-	if err != nil {
-		return AuthResponse{}, err
-	}
-	if !revoked {
-		zap.L().Warn("refresh token reuse detected",
-			zap.String("user_id", session.UserID),
-			zap.String("session_id", session.ID))
-		return AuthResponse{}, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "refresh token has already been used", nil)
-	}
-
-	return s.createAuthResponse(ctx, user, userAgent, ipAddress)
+	// Revoke + create in one transaction. Reuse is rejected inside RotateSession.
+	return s.createAuthResponse(ctx, user, userAgent, ipAddress, session.ID)
 }
 
 func (s *Service) Logout(ctx context.Context, req LogoutRequest) error {
@@ -165,7 +152,7 @@ func (s *Service) Me(ctx context.Context, userID string) (MeResponse, error) {
 	}, nil
 }
 
-func (s *Service) createAuthResponse(ctx context.Context, user User, userAgent, ipAddress string) (AuthResponse, error) {
+func (s *Service) createAuthResponse(ctx context.Context, user User, userAgent, ipAddress, rotateSessionID string) (AuthResponse, error) {
 	accessToken, accessExpiresAt, err := s.tokens.GenerateAccessToken(user)
 	if err != nil {
 		return AuthResponse{}, err
@@ -186,7 +173,16 @@ func (s *Service) createAuthResponse(ctx context.Context, user User, userAgent, 
 		ipAddressPtr = &ipAddress
 	}
 
-	if err := s.repo.CreateSession(ctx, user.ID, refreshToken, userAgentPtr, ipAddressPtr, refreshExpiresAt); err != nil {
+	if rotateSessionID != "" {
+		rotated, err := s.repo.RotateSession(ctx, rotateSessionID, user.ID, refreshToken, userAgentPtr, ipAddressPtr, refreshExpiresAt)
+		if err != nil {
+			return AuthResponse{}, err
+		}
+		if !rotated {
+			zap.L().Warn("refresh token reuse detected", zap.String("user_id", user.ID), zap.String("session_id", rotateSessionID))
+			return AuthResponse{}, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "refresh token has already been used", nil)
+		}
+	} else if err := s.repo.CreateSession(ctx, user.ID, refreshToken, userAgentPtr, ipAddressPtr, refreshExpiresAt); err != nil {
 		return AuthResponse{}, err
 	}
 

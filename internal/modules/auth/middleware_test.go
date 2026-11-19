@@ -44,6 +44,10 @@ func (m *mockUserRepo) RevokeSessionByRefreshToken(ctx context.Context, refreshT
 func (m *mockUserRepo) RevokeSessionByID(ctx context.Context, sessionID string) (bool, error) {
 	return false, nil
 }
+
+func (m *mockUserRepo) RotateSession(ctx context.Context, oldSessionID, userID, refreshToken string, userAgent, ipAddress *string, expiresAt time.Time) (bool, error) {
+	return false, nil
+}
 func (m *mockUserRepo) ListUsers(ctx context.Context, params ListUsersParams) ([]User, int, error) {
 	return nil, 0, nil
 }
