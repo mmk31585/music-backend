@@ -19,6 +19,7 @@ type RefreshRequest struct {
 
 type LogoutRequest struct {
 	RefreshToken string `json:"refreshToken" validate:"required"`
+	AccessToken  string `json:"accessToken" validate:"required"`
 }
 
 type ForgotPasswordRequest struct {

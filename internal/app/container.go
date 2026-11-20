@@ -322,14 +322,20 @@ func (c *Container) buildAuth(a *App) {
 		a.Config.Auth.JWTRefreshSecret,
 		a.Config.Auth.AccessTTL,
 		a.Config.Auth.RefreshTTL,
-	)
+	).WithRedis(a.Redis)
 
 	authRepo := auth.NewRepository(a.DB)
 	c.AuthService = auth.NewServiceWithPublisher(authRepo, tokenManager, c.Bus)
 	c.AuthHandler = auth.NewHandler(c.AuthService, a.Validator)
 
 	permRepo := permissions.NewRepository(a.DB)
-	c.AuthMW = auth.AuthMiddleware(tokenManager, permRepo.GetRoleHierarchyLevel)
+
+	// Redis-backed blocklist for revoked access token JTIs
+	blocklist := func(jti string) (bool, error) {
+			n, err := a.Redis.Exists(a.ctx, "jwt:blocklist:"+jti).Result()
+			return n > 0, err
+		}
+	c.AuthMW = auth.AuthMiddleware(tokenManager, blocklist, permRepo.GetRoleHierarchyLevel)
 	c.OptionalAuthMW = auth.OptionalAuthMiddleware(tokenManager, permRepo.GetRoleHierarchyLevel)
 	c.AdminMW = auth.RequireRoleHierarchical(permRepo.GetRoleHierarchyLevel, "admin")
 	c.ModeratorMW = auth.RequireRoleHierarchical(permRepo.GetRoleHierarchyLevel, "moderator", "admin")

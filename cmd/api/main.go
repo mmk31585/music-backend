@@ -80,10 +80,12 @@ func main() {
 	// Release mode on serverless: disables debug info in error responses.
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
+	router.MaxMultipartMemory = 50 << 20 // 50 MB
 	router.Use(
 		middleware.SecurityHeaders(),
 		middleware.CORS(application.Config.CORS.AllowedOrigins, log),
 		middleware.OIDCTokenMiddleware(),
+		middleware.BodyLimit(50 * 1024 * 1024),
 		otelgin.Middleware("music-api"),
 		middleware.GinZapLogger(log),
 		middleware.GinZapRecovery(log),

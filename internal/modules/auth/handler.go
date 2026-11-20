@@ -21,6 +21,7 @@ type ServiceInterface interface {
 	Login(ctx context.Context, req LoginRequest, userAgent, ipAddress string) (AuthResponse, error)
 	Refresh(ctx context.Context, req RefreshRequest, userAgent, ipAddress string) (AuthResponse, error)
 	Logout(ctx context.Context, req LogoutRequest) error
+	BlockAccessToken(ctx context.Context, tokenString string) error
 	ForgotPassword(ctx context.Context, email string) error
 	Me(ctx context.Context, userID string) (MeResponse, error)
 	AdminListUsers(ctx context.Context, params ListUsersParams) (AdminListUsersResponse, error)
@@ -172,6 +173,16 @@ func (h *Handler) Logout(c *gin.Context) {
 	if err := h.validator.Struct(req); err != nil {
 		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "validation failed: "+err.Error(), nil))
 		return
+	}
+
+	// Blocklist the current access token JTI so it can no longer be used.
+	if authHeader := c.GetHeader("Authorization"); authHeader != "" {
+		parts := strings.SplitN(authHeader, " ", 2)
+		if len(parts) == 2 && strings.EqualFold(parts[0], "Bearer") {
+			if err := h.service.BlockAccessToken(c.Request.Context(), parts[1]); err != nil {
+				zap.L().Warn("failed to blocklist access token JTI", zap.Error(err))
+			}
+		}
 	}
 
 	if err := h.service.Logout(c.Request.Context(), req); err != nil {

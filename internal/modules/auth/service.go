@@ -139,6 +139,25 @@ func (s *Service) Logout(ctx context.Context, req LogoutRequest) error {
 	return s.repo.RevokeSessionByRefreshToken(ctx, req.RefreshToken)
 }
 
+// BlockAccessToken parses an access token and blocklists its JTI for the
+// remainder of its TTL, so a logged-out access token can no longer be used.
+func (s *Service) BlockAccessToken(ctx context.Context, tokenString string) error {
+	claims, err := s.tokens.ParseAccessToken(tokenString)
+	if err != nil {
+		return err
+	}
+	jti := claims.RegisteredClaims.ID
+	if jti == "" {
+		return nil
+	}
+	return s.tokens.BlockJTI(ctx, jti, s.tokens.AccessTTL())
+}
+
+// AccessTTL returns the access token TTL for blocklist expiry.
+func (m *TokenManager) AccessTTL() time.Duration {
+	return m.accessTTL
+}
+
 func (s *Service) ForgotPassword(ctx context.Context, email string) error {
 	// Stub: actual email sending requires email service integration.
 	// Look up user by email — silently ignore if not found (security: no email enumeration).

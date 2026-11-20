@@ -21,9 +21,13 @@ const (
 // RoleHierarchyFetcher is a function type for fetching role hierarchy level
 type RoleHierarchyFetcher func(ctx context.Context, roleSlug string) (int, error)
 
+// BlocklistChecker checks whether a JWT JTI (token ID) has been revoked.
+// Returns true if the token is blocklisted (should be rejected).
+type BlocklistChecker func(jti string) (bool, error)
+
 // AuthMiddleware returns a Gin middleware that validates JWT tokens
 // and stores user ID, role, and hierarchy level in the Gin context.
-func AuthMiddleware(tokens *TokenManager, fetchHierarchy ...RoleHierarchyFetcher) gin.HandlerFunc {
+func AuthMiddleware(tokens *TokenManager, blocklist BlocklistChecker, fetchHierarchy ...RoleHierarchyFetcher) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		header := c.GetHeader("Authorization")
 		if header == "" {
@@ -44,6 +48,16 @@ func AuthMiddleware(tokens *TokenManager, fetchHierarchy ...RoleHierarchyFetcher
 			response.Error(c, err)
 			c.Abort()
 			return
+		}
+
+		// Check blocklist for revoked access tokens
+		if blocklist != nil {
+			blocked, berr := blocklist(claims.RegisteredClaims.ID)
+			if berr == nil && blocked {
+				response.Error(c, ErrUnauthorized())
+				c.Abort()
+				return
+			}
 		}
 
 		// Store claims in Gin context
