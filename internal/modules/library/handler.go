@@ -428,7 +428,8 @@ func (h *Handler) handleError(c *gin.Context, err error) {
 	case errors.Is(err, ErrTrackAlreadyLiked),
 		errors.Is(err, ErrAlbumAlreadyLiked),
 		errors.Is(err, ErrArtistAlreadyFollowed):
-		c.JSON(http.StatusConflict, gin.H{"success": false, "message": err.Error()})
+		// Idempotent operations (ON CONFLICT DO NOTHING) succeed silently
+		c.JSON(http.StatusOK, gin.H{"success": true, "message": "already liked"})
 	case errors.Is(err, ErrInvalidLimit):
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 	default:

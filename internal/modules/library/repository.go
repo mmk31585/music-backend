@@ -57,16 +57,11 @@ func (r *Repository) ArtistExists(ctx context.Context, artistID string) (bool, e
 
 func (r *Repository) LikeTrack(ctx context.Context, userID, trackID string) error {
 	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO liked_tracks (user_id, track_id) VALUES ($1, $2)`,
+		`INSERT INTO liked_tracks (user_id, track_id) VALUES ($1, $2)
+		ON CONFLICT (user_id, track_id) DO NOTHING`,
 		userID, trackID,
 	)
-	if err != nil {
-		if isUniqueViolation(err) {
-			return ErrTrackAlreadyLiked
-		}
-		return err
-	}
-	return nil
+	return err
 }
 
 func (r *Repository) UnlikeTrack(ctx context.Context, userID, trackID string) error {
@@ -90,16 +85,11 @@ func (r *Repository) UnlikeTrack(ctx context.Context, userID, trackID string) er
 
 func (r *Repository) LikeAlbum(ctx context.Context, userID, albumID string) error {
 	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO liked_albums (user_id, album_id) VALUES ($1, $2)`,
+		`INSERT INTO liked_albums (user_id, album_id) VALUES ($1, $2)
+		ON CONFLICT (user_id, album_id) DO NOTHING`,
 		userID, albumID,
 	)
-	if err != nil {
-		if isUniqueViolation(err) {
-			return ErrAlbumAlreadyLiked
-		}
-		return err
-	}
-	return nil
+	return err
 }
 
 func (r *Repository) UnlikeAlbum(ctx context.Context, userID, albumID string) error {
@@ -123,16 +113,11 @@ func (r *Repository) UnlikeAlbum(ctx context.Context, userID, albumID string) er
 
 func (r *Repository) FollowArtist(ctx context.Context, userID, artistID string) error {
 	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO followed_artists (user_id, artist_id) VALUES ($1, $2)`,
+		`INSERT INTO followed_artists (user_id, artist_id) VALUES ($1, $2)
+		ON CONFLICT (user_id, artist_id) DO NOTHING`,
 		userID, artistID,
 	)
-	if err != nil {
-		if isUniqueViolation(err) {
-			return ErrArtistAlreadyFollowed
-		}
-		return err
-	}
-	return nil
+	return err
 }
 
 func (r *Repository) UnfollowArtist(ctx context.Context, userID, artistID string) error {
