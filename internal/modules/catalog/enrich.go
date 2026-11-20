@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"sync"
 	"time"
 
 	album "music/internal/modules/catalog/album"
@@ -14,6 +13,7 @@ import (
 	lyricsMod "music/internal/modules/lyrics"
 
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )
 
@@ -29,7 +29,7 @@ type EnrichHandler struct {
 	lastFMClient   enrichment.LastFMClient
 	spotifyClient  enrichment.SpotifyClient
 	logger         *zap.Logger
-	enrichMutex    sync.Mutex
+	rdb            *redis.Client
 }
 
 func NewEnrichHandler(
@@ -43,6 +43,7 @@ func NewEnrichHandler(
 	lastFMClient enrichment.LastFMClient,
 	spotifyClient enrichment.SpotifyClient,
 	logger *zap.Logger,
+	rdb *redis.Client,
 ) *EnrichHandler {
 	return &EnrichHandler{
 		enricher:       enricher,
@@ -55,6 +56,7 @@ func NewEnrichHandler(
 		lastFMClient:   lastFMClient,
 		spotifyClient:  spotifyClient,
 		logger:         logger,
+		rdb:            rdb,
 	}
 }
 
@@ -180,11 +182,19 @@ func (h *EnrichHandler) applyLyrics(ctx context.Context, trackID string, result 
 }
 
 func (h *EnrichHandler) EnrichAllBackground(ctx context.Context) {
-	if !h.enrichMutex.TryLock() {
+	// Redis-based distributed lock: only one instance (API or worker) runs enrich-all at a time.
+	lockKey := "catalog:enrich-all:lock"
+	lockTTL := 3 * time.Hour
+	acquired, err := h.rdb.SetNX(ctx, lockKey, "1", lockTTL).Result()
+	if err != nil {
+		h.logger.Warn("failed to acquire enrich-all lock", zap.Error(err))
+		return
+	}
+	if !acquired {
 		h.logger.Warn("enrich-all already in progress, skipping")
 		return
 	}
-	defer h.enrichMutex.Unlock()
+	defer h.rdb.Del(ctx, lockKey)
 
 	tracks, err := h.trackSvc.List(ctx, 10000, 0, false)
 	if err != nil {

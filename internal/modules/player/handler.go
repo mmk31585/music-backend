@@ -3,9 +3,12 @@ package player
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -120,8 +123,85 @@ func (h *Handler) StreamTrack(c *gin.Context) {
 	c.Header("Cache-Control", "public, max-age=3600, immutable")
 	c.Header("Access-Control-Expose-Headers", "Accept-Ranges, Content-Range, Content-Length")
 	c.Header("Cross-Origin-Resource-Policy", "cross-origin")
-	// Stream directly from S3 to HTTP response without loading entire file into RAM
-	io.Copy(c.Writer, stream)
+
+	// Read the full stream into memory to support Range requests.
+	// For large files this uses memory; a production implementation should
+	// use storage-level range reads (e.g. S3 GetObject Range header).
+	data, err := io.ReadAll(stream)
+	if err != nil {
+		log.Println("read stream error:", err)
+		h.handleError(c, err)
+		return
+	}
+
+	size := int64(len(data))
+
+	rangeHeader := c.GetHeader("Range")
+	if rangeHeader == "" {
+		c.Header("Content-Length", strconv.FormatInt(size, 10))
+		c.Status(http.StatusOK)
+		_, _ = c.Writer.Write(data)
+		return
+	}
+
+	// Parse "bytes=start-end" or "bytes=start-"
+	if !strings.HasPrefix(rangeHeader, "bytes=") {
+		c.Status(http.StatusRequestedRangeNotSatisfiable)
+		c.Header("Content-Range", fmt.Sprintf("bytes */%d", size))
+		return
+	}
+
+	ranges := strings.TrimPrefix(rangeHeader, "bytes=")
+	parts := strings.Split(ranges, "-")
+	if len(parts) != 2 {
+		c.Status(http.StatusRequestedRangeNotSatisfiable)
+		c.Header("Content-Range", fmt.Sprintf("bytes */%d", size))
+		return
+	}
+
+	startStr := strings.TrimSpace(parts[0])
+	endStr := strings.TrimSpace(parts[1])
+
+	var start, end int64
+	if startStr == "" {
+		n, err := strconv.ParseInt(endStr, 10, 64)
+		if err != nil || n < 0 {
+			c.Status(http.StatusRequestedRangeNotSatisfiable)
+			c.Header("Content-Range", fmt.Sprintf("bytes */%d", size))
+			return
+		}
+		start = size - n
+		if start < 0 {
+			start = 0
+		}
+		end = size - 1
+	} else {
+		start, err = strconv.ParseInt(startStr, 10, 64)
+		if err != nil || start < 0 || start >= size {
+			c.Status(http.StatusRequestedRangeNotSatisfiable)
+			c.Header("Content-Range", fmt.Sprintf("bytes */%d", size))
+			return
+		}
+		if endStr == "" {
+			end = size - 1
+		} else {
+			end, err = strconv.ParseInt(endStr, 10, 64)
+			if err != nil || end < start {
+				c.Status(http.StatusRequestedRangeNotSatisfiable)
+				c.Header("Content-Range", fmt.Sprintf("bytes */%d", size))
+				return
+			}
+			if end >= size {
+				end = size - 1
+			}
+		}
+	}
+
+	contentLength := end - start + 1
+	c.Header("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
+	c.Header("Content-Length", strconv.FormatInt(contentLength, 10))
+	c.Status(http.StatusPartialContent)
+	_, _ = c.Writer.Write(data[start : end+1])
 }
 
 // StreamAdminTrack godoc
@@ -157,8 +237,81 @@ func (h *Handler) StreamAdminTrack(c *gin.Context) {
 	c.Header("Cache-Control", "public, max-age=3600, immutable")
 	c.Header("Access-Control-Expose-Headers", "Accept-Ranges, Content-Range, Content-Length")
 	c.Header("Cross-Origin-Resource-Policy", "cross-origin")
-	// Stream directly from S3 to HTTP response without loading entire file into RAM
-	io.Copy(c.Writer, stream)
+
+	data, err := io.ReadAll(stream)
+	if err != nil {
+		log.Println("read stream error:", err)
+		h.handleError(c, err)
+		return
+	}
+
+	size := int64(len(data))
+
+	rangeHeader := c.GetHeader("Range")
+	if rangeHeader == "" {
+		c.Header("Content-Length", strconv.FormatInt(size, 10))
+		c.Status(http.StatusOK)
+		_, _ = c.Writer.Write(data)
+		return
+	}
+
+	if !strings.HasPrefix(rangeHeader, "bytes=") {
+		c.Status(http.StatusRequestedRangeNotSatisfiable)
+		c.Header("Content-Range", fmt.Sprintf("bytes */%d", size))
+		return
+	}
+
+	ranges := strings.TrimPrefix(rangeHeader, "bytes=")
+	parts := strings.Split(ranges, "-")
+	if len(parts) != 2 {
+		c.Status(http.StatusRequestedRangeNotSatisfiable)
+		c.Header("Content-Range", fmt.Sprintf("bytes */%d", size))
+		return
+	}
+
+	startStr := strings.TrimSpace(parts[0])
+	endStr := strings.TrimSpace(parts[1])
+
+	var start, end int64
+	if startStr == "" {
+		n, err := strconv.ParseInt(endStr, 10, 64)
+		if err != nil || n < 0 {
+			c.Status(http.StatusRequestedRangeNotSatisfiable)
+			c.Header("Content-Range", fmt.Sprintf("bytes */%d", size))
+			return
+		}
+		start = size - n
+		if start < 0 {
+			start = 0
+		}
+		end = size - 1
+	} else {
+		start, err = strconv.ParseInt(startStr, 10, 64)
+		if err != nil || start < 0 || start >= size {
+			c.Status(http.StatusRequestedRangeNotSatisfiable)
+			c.Header("Content-Range", fmt.Sprintf("bytes */%d", size))
+			return
+		}
+		if endStr == "" {
+			end = size - 1
+		} else {
+			end, err = strconv.ParseInt(endStr, 10, 64)
+			if err != nil || end < start {
+				c.Status(http.StatusRequestedRangeNotSatisfiable)
+				c.Header("Content-Range", fmt.Sprintf("bytes */%d", size))
+				return
+			}
+			if end >= size {
+				end = size - 1
+			}
+		}
+	}
+
+	contentLength := end - start + 1
+	c.Header("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
+	c.Header("Content-Length", strconv.FormatInt(contentLength, 10))
+	c.Status(http.StatusPartialContent)
+	_, _ = c.Writer.Write(data[start : end+1])
 }
 
 // StreamCoverTrack godoc

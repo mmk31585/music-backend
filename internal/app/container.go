@@ -332,9 +332,9 @@ func (c *Container) buildAuth(a *App) {
 
 	// Redis-backed blocklist for revoked access token JTIs
 	blocklist := func(jti string) (bool, error) {
-			n, err := a.Redis.Exists(a.ctx, "jwt:blocklist:"+jti).Result()
-			return n > 0, err
-		}
+		n, err := a.Redis.Exists(a.ctx, "jwt:blocklist:"+jti).Result()
+		return n > 0, err
+	}
 	c.AuthMW = auth.AuthMiddleware(tokenManager, blocklist, permRepo.GetRoleHierarchyLevel)
 	c.OptionalAuthMW = auth.OptionalAuthMiddleware(tokenManager, permRepo.GetRoleHierarchyLevel)
 	c.AdminMW = auth.RequireRoleHierarchical(permRepo.GetRoleHierarchyLevel, "admin")
@@ -432,6 +432,7 @@ func (c *Container) buildEnrich() {
 		c.LastFMClient,
 		c.SpotifyClient,
 		zap.L(),
+		c.RDB,
 	)
 }
 

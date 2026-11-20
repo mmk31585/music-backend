@@ -17,11 +17,11 @@ import (
 )
 
 var (
-	ErrInvalidTrackID   = errors.New("invalid track id")
-	ErrAudioNotFound    = errors.New("track audio not found")
-	ErrInvalidMediaURL  = errors.New("invalid media url")
-	ErrPrivateTrack     = errors.New("track is private")
-	ErrInvalidRange     = errors.New("invalid range header")
+	ErrInvalidTrackID  = errors.New("invalid track id")
+	ErrAudioNotFound   = errors.New("track audio not found")
+	ErrInvalidMediaURL = errors.New("invalid media url")
+	ErrPrivateTrack    = errors.New("track is private")
+	ErrInvalidRange    = errors.New("invalid range header")
 )
 
 type Service struct {
@@ -279,7 +279,8 @@ func (s *Service) TrackPlayed(
 		return
 	}
 
-	_ = s.repo.IncrementPlayCount(ctx, track.ID)
+	// Atomically increment play_count and record the play in listening_history.
+	_ = s.repo.RecordPlay(ctx, track.ID, userID, duration, completed)
 
 	if s.publisher == nil {
 		return

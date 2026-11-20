@@ -82,6 +82,7 @@ func main() {
 	router := gin.New()
 	router.MaxMultipartMemory = 50 << 20 // 50 MB
 	router.Use(
+		middleware.RequestIDGin(),
 		middleware.SecurityHeaders(),
 		middleware.CORS(application.Config.CORS.AllowedOrigins, log),
 		middleware.OIDCTokenMiddleware(),

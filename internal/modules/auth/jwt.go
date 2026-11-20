@@ -54,6 +54,12 @@ func (m *TokenManager) IsBlocked(ctx context.Context, jti string) (bool, error) 
 	return n > 0, err
 }
 
+// AccessTTL returns the access token TTL.
+func (m *TokenManager) AccessTTL() time.Duration { return m.accessTTL }
+
+// RefreshTTL returns the refresh token TTL.
+func (m *TokenManager) RefreshTTL() time.Duration { return m.refreshTTL }
+
 type Claims struct {
 	UserID string `json:"userId"`
 	Email  string `json:"email"`

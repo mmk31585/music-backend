@@ -68,3 +68,29 @@ func (r *Repository) IncrementPlayCount(ctx context.Context, trackID string) err
 	_, err := r.db.ExecContext(ctx, query, trackID)
 	return err
 }
+
+// RecordPlay atomically increments play_count and records the play in
+// listening_history within a single transaction.
+func (r *Repository) RecordPlay(ctx context.Context, trackID, userID string, duration int, completed bool) error {
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE tracks SET play_count = COALESCE(play_count, 0) + 1 WHERE id = $1`,
+		trackID,
+	); err != nil {
+		return err
+	}
+
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO listening_history (user_id, track_id, duration, completed) VALUES ($1, $2, $3, $4)`,
+		userID, trackID, duration, completed,
+	); err != nil {
+		return err
+	}
+
+	return tx.Commit()
+}

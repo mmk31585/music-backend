@@ -1,0 +1,91 @@
+#!/bin/bash
+set -euo pipefail
+
+# Pre-commit CI pipeline for Go backend
+# Runs: go vet, staticcheck, golangci-lint, revive, errcheck, gosec, govulncheck
+
+echo "🔍 Running pre-commit CI pipeline..."
+
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+# If we're in a monorepo with backend subdirectory, change to it
+if [ -d "backend" ] && [ -f "backend/go.mod" ]; then
+    cd backend
+elif [ ! -f "go.mod" ]; then
+    echo "Error: No go.mod found in repository root or backend/"
+    exit 1
+fi
+
+# Colors for output
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m' # No Color
+
+run_check() {
+    local name="$1"
+    local cmd="$2"
+    echo -e "${YELLOW}▶ $name${NC}"
+    if eval "$cmd"; then
+        echo -e "${GREEN}✓ $name passed${NC}"
+    else
+        echo -e "${RED}✗ $name failed${NC}"
+        exit 1
+    fi
+}
+
+# 1. go vet - Built-in baseline check
+run_check "go vet" "go vet ./..."
+
+# 2. staticcheck - Subtle bugs, simplifications, style, unused code
+if command -v staticcheck >/dev/null 2>&1; then
+    run_check "staticcheck" "staticcheck ./..."
+else
+    echo -e "${YELLOW}⚠ staticcheck not installed, skipping (install: go install honnef.co/go/tools/cmd/staticcheck@latest)${NC}"
+fi
+
+# 3. golangci-lint - Aggregates 50+ linters (including staticcheck, revive, errcheck, gosec)
+if command -v golangci-lint >/dev/null 2>&1; then
+    run_check "golangci-lint" "golangci-lint run ./... --timeout 5m"
+else
+    echo -e "${YELLOW}⚠ golangci-lint not installed, skipping${NC}"
+fi
+
+# 4. revive - Configurable style, naming, and code quality rules
+if command -v revive >/dev/null 2>&1; then
+    run_check "revive" "revive ./..."
+else
+    echo -e "${YELLOW}⚠ revive not installed, skipping (install: go install github.com/mgechev/revive@latest)${NC}"
+fi
+
+# 5. errcheck - Unchecked errors returned by functions and methods
+if command -v errcheck >/dev/null 2>&1; then
+    run_check "errcheck" "errcheck ./..."
+else
+    echo -e "${YELLOW}⚠ errcheck not installed, skipping (install: go install github.com/kisielk/errcheck@latest)${NC}"
+fi
+
+# 6. gosec - Hardcoded secrets, SQL injection, weak crypto, unsafe file/command usage
+if command -v gosec >/dev/null 2>&1; then
+    run_check "gosec" "gosec ./..."
+else
+    echo -e "${YELLOW}⚠ gosec not installed, skipping (install: go install github.com/securego/gosec/v2/cmd/gosec@latest)${NC}"
+fi
+
+# 7. govulncheck - Known vulnerabilities in imported Go modules
+if command -v govulncheck >/dev/null 2>&1; then
+    run_check "govulncheck" "govulncheck ./..."
+else
+    echo -e "${YELLOW}⚠ govulncheck not installed, skipping (install: go install golang.org/x/vuln/cmd/govulncheck@latest)${NC}"
+fi
+
+# 8. go test - Race detector
+run_check "go test (race)" "go test ./... -race -count=1"
+
+# 9. go fmt - Formatting
+run_check "go fmt" "go fmt ./..."
+
+# 10. go mod tidy - Module tidiness
+run_check "go mod tidy" "go mod tidy -diff"
+
+echo -e "${GREEN}✅ All pre-commit checks passed!${NC}"
