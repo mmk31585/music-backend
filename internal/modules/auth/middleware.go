@@ -31,9 +31,14 @@ func AuthMiddleware(tokens *TokenManager, blocklist BlocklistChecker, fetchHiera
 	return func(c *gin.Context) {
 		header := c.GetHeader("Authorization")
 		if header == "" {
-			response.Error(c, ErrUnauthorized())
-			c.Abort()
-			return
+			// Fall back to query parameter for media streaming (e.g. <audio> elements)
+			if token := c.Query("token"); token != "" {
+				header = "Bearer " + token
+			} else {
+				response.Error(c, ErrUnauthorized())
+				c.Abort()
+				return
+			}
 		}
 
 		parts := strings.SplitN(header, " ", 2)
