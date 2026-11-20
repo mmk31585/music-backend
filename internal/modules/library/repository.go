@@ -164,7 +164,7 @@ func (r *Repository) AddPlayHistory(ctx context.Context, userID, trackID string,
 	}
 
 	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO play_history (user_id, track_id, duration, completed) VALUES ($1, $2, $3, $4)`,
+		`INSERT INTO listening_history (user_id, track_id, duration, completed) VALUES ($1, $2, $3, $4)`,
 		userID, trackID, duration, completed,
 	)
 	return err
@@ -318,7 +318,7 @@ func (r *Repository) ListPlayHistory(ctx context.Context, userID string, limit i
 			t.duration_seconds,
 			ph.played_at,
 			ph.played_at
-		FROM play_history ph
+		FROM listening_history ph
 		JOIN tracks t ON t.id = ph.track_id
 		LEFT JOIN artists ar ON ar.id = t.artist_id
 		LEFT JOIN albums al ON al.id = t.album_id
@@ -371,7 +371,7 @@ func (r *Repository) ListRecentlyPlayed(ctx context.Context, userID string, limi
 			t.duration_seconds,
 			MAX(ph.played_at) AS added_at,
 			MAX(ph.played_at) AS last_played_at
-		FROM play_history ph
+		FROM listening_history ph
 		JOIN tracks t ON t.id = ph.track_id
 		LEFT JOIN artists ar ON ar.id = t.artist_id
 		LEFT JOIN albums al ON al.id = t.album_id

@@ -295,7 +295,7 @@ func TestRepository_Delete(t *testing.T) {
 		WithArgs(trackID).WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec(regexp.QuoteMeta(`DELETE FROM liked_tracks WHERE track_id = $1::text`)).
 		WithArgs(trackID).WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectExec(regexp.QuoteMeta(`DELETE FROM play_history WHERE track_id = $1::text`)).
+	mock.ExpectExec(regexp.QuoteMeta(`DELETE FROM listening_history WHERE track_id = $1::text`)).
 		WithArgs(trackID).WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec(regexp.QuoteMeta(`DELETE FROM track_artists WHERE track_id = $1`)).
 		WithArgs(trackID).WillReturnResult(sqlmock.NewResult(1, 1))
