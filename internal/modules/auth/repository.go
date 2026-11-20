@@ -26,6 +26,7 @@ type RepositoryInterface interface {
 	FindValidSessionByRefreshToken(ctx context.Context, refreshToken string) (AuthSession, error)
 	RevokeSessionByRefreshToken(ctx context.Context, refreshToken string) error
 	RevokeSessionByID(ctx context.Context, sessionID string) (bool, error)
+	RotateSession(ctx context.Context, sessionID string, newRefreshToken string, userAgent *string, ipAddress *string, expiresAt time.Time) (bool, error)
 	ListUsers(ctx context.Context, params ListUsersParams) ([]User, int, error)
 	UpdateUser(ctx context.Context, id string, updates map[string]any) error
 	UpdatePassword(ctx context.Context, id string, passwordHash string) error
@@ -189,6 +190,53 @@ func (r *Repository) RevokeSessionByID(ctx context.Context, sessionID string) (b
 		return false, err
 	}
 	return tag.RowsAffected() > 0, nil
+}
+
+// RotateSession atomically revokes the old session and creates a new one
+// within a single transaction. Returns false if the session was already revoked.
+func (r *Repository) RotateSession(
+	ctx context.Context,
+	sessionID string,
+	newRefreshToken string,
+	userAgent *string,
+	ipAddress *string,
+	expiresAt time.Time,
+) (bool, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// Revoke the old session.
+	tag, err := tx.Exec(ctx, `
+		UPDATE auth_sessions
+		SET revoked_at = NOW()
+		WHERE id = $1
+		  AND revoked_at IS NULL
+	`, sessionID)
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() == 0 {
+		return false, nil
+	}
+
+	// Create the new session, copying user_id from the revoked session.
+	_, err = tx.Exec(ctx, `
+		INSERT INTO auth_sessions (user_id, refresh_token_hash, user_agent, ip_address, expires_at)
+		SELECT user_id, $2, $3, $4, $5
+		FROM auth_sessions
+		WHERE id = $1
+	`, sessionID, HashToken(newRefreshToken), userAgent, ipAddress, expiresAt)
+	if err != nil {
+		return false, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (r *Repository) scanUser(row pgx.Row) (User, error) {

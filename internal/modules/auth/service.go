@@ -72,7 +72,7 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest, userAgent, 
 		}
 	}
 
-	return s.createAuthResponse(ctx, user, userAgent, ipAddress)
+	return s.createAuthResponse(ctx, s.repo, user, userAgent, ipAddress)
 }
 
 func (s *Service) Login(ctx context.Context, req LoginRequest, userAgent, ipAddress string) (AuthResponse, error) {
@@ -91,7 +91,7 @@ func (s *Service) Login(ctx context.Context, req LoginRequest, userAgent, ipAddr
 		return AuthResponse{}, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "invalid credentials", nil)
 	}
 
-	return s.createAuthResponse(ctx, user, userAgent, ipAddress)
+	return s.createAuthResponse(ctx, s.repo, user, userAgent, ipAddress)
 }
 
 func (s *Service) Refresh(ctx context.Context, req RefreshRequest, userAgent, ipAddress string) (AuthResponse, error) {
@@ -120,22 +120,63 @@ func (s *Service) Refresh(ctx context.Context, req RefreshRequest, userAgent, ip
 
 	// Refresh token rotation:
 	// old refresh token becomes invalid after successful refresh.
-	// RowsAffected check prevents race — if already revoked, refuse.
-	revoked, err := s.repo.RevokeSessionByID(ctx, session.ID)
+	// RotateSession atomically revokes the old session and creates the new
+	// one within a single transaction. RowsAffected check prevents race —
+	// if already revoked, refuse.
+
+	accessToken, accessExpiresAt, err := s.tokens.GenerateAccessToken(user)
 	if err != nil {
 		return AuthResponse{}, err
 	}
-	if !revoked {
+
+	refreshToken, refreshExpiresAt, err := s.tokens.GenerateRefreshToken(user)
+	if err != nil {
+		return AuthResponse{}, err
+	}
+
+	var userAgentPtr *string
+	if userAgent != "" {
+		userAgentPtr = &userAgent
+	}
+
+	var ipAddressPtr *string
+	if ipAddress != "" {
+		ipAddressPtr = &ipAddress
+	}
+
+	rotated, err := s.repo.RotateSession(
+		ctx,
+		session.ID,
+		refreshToken,
+		userAgentPtr,
+		ipAddressPtr,
+		refreshExpiresAt,
+	)
+	if err != nil {
+		return AuthResponse{}, err
+	}
+	if !rotated {
 		zap.L().Warn("refresh token reuse detected",
 			zap.String("user_id", session.UserID),
 			zap.String("session_id", session.ID))
 		return AuthResponse{}, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "refresh token has already been used", nil)
 	}
 
-	return s.createAuthResponse(ctx, user, userAgent, ipAddress)
+	return AuthResponse{
+		User:         toAuthUser(user),
+		AccessToken:  accessToken,
+		RefreshToken: refreshToken,
+		TokenType:    "Bearer",
+		ExpiresIn:    int64(accessExpiresAt.Sub(accessExpiresAt.Add(-s.tokens.accessTTL)).Seconds()),
+	}, nil
 }
 
 func (s *Service) Logout(ctx context.Context, req LogoutRequest) error {
+	// Blocklist the access token JTI so it can no longer be used after logout.
+	if req.AccessToken != "" {
+		_ = s.BlockAccessToken(ctx, req.AccessToken)
+	}
+
 	return s.repo.RevokeSessionByRefreshToken(ctx, req.RefreshToken)
 }
 
@@ -151,11 +192,6 @@ func (s *Service) BlockAccessToken(ctx context.Context, tokenString string) erro
 		return nil
 	}
 	return s.tokens.BlockJTI(ctx, jti, s.tokens.AccessTTL())
-}
-
-// AccessTTL returns the access token TTL for blocklist expiry.
-func (m *TokenManager) AccessTTL() time.Duration {
-	return m.accessTTL
 }
 
 func (s *Service) ForgotPassword(ctx context.Context, email string) error {
@@ -184,7 +220,7 @@ func (s *Service) Me(ctx context.Context, userID string) (MeResponse, error) {
 	}, nil
 }
 
-func (s *Service) createAuthResponse(ctx context.Context, user User, userAgent, ipAddress string) (AuthResponse, error) {
+func (s *Service) createAuthResponse(ctx context.Context, repo RepositoryInterface, user User, userAgent, ipAddress string) (AuthResponse, error) {
 	accessToken, accessExpiresAt, err := s.tokens.GenerateAccessToken(user)
 	if err != nil {
 		return AuthResponse{}, err
@@ -205,7 +241,7 @@ func (s *Service) createAuthResponse(ctx context.Context, user User, userAgent, 
 		ipAddressPtr = &ipAddress
 	}
 
-	if err := s.repo.CreateSession(ctx, user.ID, refreshToken, userAgentPtr, ipAddressPtr, refreshExpiresAt); err != nil {
+	if err := repo.CreateSession(ctx, user.ID, refreshToken, userAgentPtr, ipAddressPtr, refreshExpiresAt); err != nil {
 		return AuthResponse{}, err
 	}
 

@@ -67,6 +67,11 @@ func (m *mockRepo) RevokeSessionByID(ctx context.Context, sessionID string) (boo
 	return args.Bool(0), args.Error(1)
 }
 
+func (m *mockRepo) RotateSession(ctx context.Context, sessionID string, newRefreshToken string, userAgent *string, ipAddress *string, expiresAt time.Time) (bool, error) {
+	args := m.Called(ctx, sessionID, newRefreshToken, userAgent, ipAddress, expiresAt)
+	return args.Bool(0), args.Error(1)
+}
+
 func (m *mockRepo) DeleteUser(ctx context.Context, id string) error {
 	return m.Called(ctx, id).Error(0)
 }
