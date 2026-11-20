@@ -183,6 +183,10 @@ func (h *EnrichHandler) applyLyrics(ctx context.Context, trackID string, result 
 
 func (h *EnrichHandler) EnrichAllBackground(ctx context.Context) {
 	// Redis-based distributed lock: only one instance (API or worker) runs enrich-all at a time.
+	if h.rdb == nil {
+		h.logger.Warn("redis unavailable, skipping enrich-all")
+		return
+	}
 	lockKey := "catalog:enrich-all:lock"
 	lockTTL := 3 * time.Hour
 	acquired, err := h.rdb.SetNX(ctx, lockKey, "1", lockTTL).Result()

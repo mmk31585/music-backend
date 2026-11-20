@@ -1,2 +1,6 @@
 uploads
 .env
+api
+worker
+tmp/
+*.log

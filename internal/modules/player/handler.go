@@ -1,8 +1,6 @@
 package player
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -10,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	apperrors "music/internal/common/errors"
+	"music/internal/common/response"
 	"github.com/gin-gonic/gin"
 )
 
@@ -21,16 +21,6 @@ func NewHandler(service *Service) *Handler {
 	return &Handler{
 		service: service,
 	}
-}
-
-type PlaybackResponse struct {
-	Success bool `json:"success"`
-	Data    any  `json:"data"`
-}
-
-type ErrorResponse struct {
-	Success bool   `json:"success"`
-	Message string `json:"message"`
 }
 
 // GetPlaybackTrack godoc
@@ -49,14 +39,11 @@ type ErrorResponse struct {
 func (h *Handler) GetPlaybackTrack(c *gin.Context) {
 	track, err := h.service.GetPlaybackTrack(c.Request.Context(), c.Param("id"))
 	if err != nil {
-		h.handleError(c, err)
+		response.Error(c, err)
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"data":    h.service.BuildPlaybackResponse(track),
-	})
+	response.Success(c, http.StatusOK, "track", h.service.BuildPlaybackResponse(track))
 }
 
 // GetAdminPlaybackTrack godoc
@@ -75,14 +62,11 @@ func (h *Handler) GetPlaybackTrack(c *gin.Context) {
 func (h *Handler) GetAdminPlaybackTrack(c *gin.Context) {
 	track, err := h.service.GetAdminPlaybackTrack(c.Request.Context(), c.Param("id"))
 	if err != nil {
-		h.handleError(c, err)
+		response.Error(c, err)
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"data":    h.service.BuildAdminPlaybackResponse(track),
-	})
+	response.Success(c, http.StatusOK, "track", h.service.BuildAdminPlaybackResponse(track))
 }
 
 // StreamTrack godoc
@@ -104,7 +88,7 @@ func (h *Handler) StreamTrack(c *gin.Context) {
 	track, err := h.service.GetPlaybackTrack(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		log.Println("GetPlaybackTrack error:", err)
-		h.handleError(c, err)
+		response.Error(c, err)
 		return
 	}
 
@@ -113,7 +97,7 @@ func (h *Handler) StreamTrack(c *gin.Context) {
 	stream, contentType, err := h.service.GetAudioContent(c.Request.Context(), track.AudioURL)
 	if err != nil {
 		log.Println("GetAudioContent error:", err)
-		h.handleError(c, err)
+		response.Error(c, err)
 		return
 	}
 	defer stream.Close()
@@ -130,7 +114,7 @@ func (h *Handler) StreamTrack(c *gin.Context) {
 	data, err := io.ReadAll(stream)
 	if err != nil {
 		log.Println("read stream error:", err)
-		h.handleError(c, err)
+		response.Error(c, err)
 		return
 	}
 
@@ -220,14 +204,14 @@ func (h *Handler) StreamTrack(c *gin.Context) {
 func (h *Handler) StreamAdminTrack(c *gin.Context) {
 	track, err := h.service.GetAdminPlaybackTrack(c.Request.Context(), c.Param("id"))
 	if err != nil {
-		h.handleError(c, err)
+		response.Error(c, err)
 		return
 	}
 
 	stream, contentType, err := h.service.GetAudioContent(c.Request.Context(), track.AudioURL)
 	if err != nil {
 		log.Println("GetAudioContent error:", err)
-		h.handleError(c, err)
+		response.Error(c, err)
 		return
 	}
 	defer stream.Close()
@@ -241,7 +225,7 @@ func (h *Handler) StreamAdminTrack(c *gin.Context) {
 	data, err := io.ReadAll(stream)
 	if err != nil {
 		log.Println("read stream error:", err)
-		h.handleError(c, err)
+		response.Error(c, err)
 		return
 	}
 
@@ -331,22 +315,19 @@ func (h *Handler) StreamCoverTrack(c *gin.Context) {
 	track, err := h.service.GetPlaybackTrack(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		log.Println("StreamCoverTrack GetPlaybackTrack error:", err)
-		h.handleError(c, err)
+		response.Error(c, err)
 		return
 	}
 
 	if track.CoverURL == nil || *track.CoverURL == "" {
-		c.JSON(http.StatusNotFound, gin.H{
-			"success": false,
-			"message": "track has no cover image",
-		})
+		response.Error(c, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "track has no cover image", nil))
 		return
 	}
 
 	stream, contentType, err := h.service.GetCoverContent(c.Request.Context(), *track.CoverURL)
 	if err != nil {
 		log.Println("GetCoverContent error:", err)
-		h.handleError(c, err)
+		response.Error(c, err)
 		return
 	}
 	defer stream.Close()
@@ -355,57 +336,4 @@ func (h *Handler) StreamCoverTrack(c *gin.Context) {
 	c.Header("Cache-Control", "public, max-age=3600, immutable")
 	c.Header("Cross-Origin-Resource-Policy", "cross-origin")
 	io.Copy(c.Writer, stream)
-}
-
-func (h *Handler) handleError(c *gin.Context, err error) {
-	switch {
-	case errors.Is(err, ErrInvalidTrackID):
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success": false,
-			"message": "invalid track id",
-		})
-
-	case errors.Is(err, ErrTrackNotFound):
-		c.JSON(http.StatusNotFound, gin.H{
-			"success": false,
-			"message": "track not found",
-		})
-
-	case errors.Is(err, ErrAudioNotFound):
-		c.JSON(http.StatusNotFound, gin.H{
-			"success": false,
-			"message": "track audio not found",
-		})
-
-	case errors.Is(err, ErrPrivateTrack):
-		c.JSON(http.StatusForbidden, gin.H{
-			"success": false,
-			"message": "track is private",
-		})
-
-	case errors.Is(err, ErrInvalidMediaURL):
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success": false,
-			"message": "invalid media url",
-		})
-
-	case errors.Is(err, context.Canceled):
-		c.JSON(499, gin.H{
-			"success": false,
-			"message": "request cancelled",
-		})
-
-	case errors.Is(err, context.DeadlineExceeded):
-		c.JSON(http.StatusGatewayTimeout, gin.H{
-			"success": false,
-			"message": "request timeout",
-		})
-
-	default:
-		log.Println("player handler unexpected error:", err)
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": "internal server error",
-		})
-	}
 }

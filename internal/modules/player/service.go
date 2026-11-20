@@ -2,14 +2,15 @@ package player
 
 import (
 	"context"
-	"errors"
 	"io"
 	"log"
 	"mime"
+	"net/http"
 	"net/url"
 	"path/filepath"
 	"strings"
 
+	apperrors "music/internal/common/errors"
 	"github.com/google/uuid"
 
 	"music/internal/platform/events"
@@ -17,11 +18,11 @@ import (
 )
 
 var (
-	ErrInvalidTrackID  = errors.New("invalid track id")
-	ErrAudioNotFound   = errors.New("track audio not found")
-	ErrInvalidMediaURL = errors.New("invalid media url")
-	ErrPrivateTrack    = errors.New("track is private")
-	ErrInvalidRange    = errors.New("invalid range header")
+	ErrInvalidTrackID  = apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid track id", nil)
+	ErrAudioNotFound   = apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "track audio not found", nil)
+	ErrInvalidMediaURL = apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid media url", nil)
+	ErrPrivateTrack    = apperrors.New(http.StatusForbidden, apperrors.CodeForbidden, "track is private", nil)
+	ErrInvalidRange    = apperrors.New(http.StatusRequestedRangeNotSatisfiable, apperrors.CodeBadRequest, "invalid range header", nil)
 )
 
 type Service struct {
