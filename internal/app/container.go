@@ -332,6 +332,9 @@ func (c *Container) buildAuth(a *App) {
 
 	// Redis-backed blocklist for revoked access token JTIs
 	blocklist := func(jti string) (bool, error) {
+		if a.Redis == nil {
+			return false, nil
+		}
 		n, err := a.Redis.Exists(a.ctx, "jwt:blocklist:"+jti).Result()
 		return n > 0, err
 	}
