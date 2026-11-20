@@ -101,7 +101,7 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 	importcmd.RegisterAdminRoutes(api, c.ImportHandler, c.AuthMW, c.AdminMW)
 	subscription.RegisterRoutes(api, c.SubscriptionHandler, c.AuthMW)
 
-	player.RegisterPublicRoutes(api, c.PlayerHandler)
+	player.RegisterPublicRoutes(api, c.PlayerHandler, c.AuthMW)
 	player.RegisterPrivateRoutes(api, c.PlayerHandler, c.AuthMW)
 
 	if c.SearchHandler != nil {
