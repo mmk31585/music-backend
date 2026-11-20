@@ -253,6 +253,30 @@ func (s *S3Storage) GetObject(ctx context.Context, key string) (io.ReadCloser, e
 	return result.Body, nil
 }
 
+// GetObjectRange returns an io.ReadCloser for streaming a byte range from S3.
+// If length <= 0, reads from start to end of file.
+func (s *S3Storage) GetObjectRange(ctx context.Context, key string, start, length int64) (io.ReadCloser, error) {
+	key = strings.TrimLeft(key, "/")
+
+	var rangeHeader string
+	if length > 0 {
+		rangeHeader = fmt.Sprintf("bytes=%d-%d", start, start+length-1)
+	} else {
+		rangeHeader = fmt.Sprintf("bytes=%d-", start)
+	}
+
+	result, err := s.client.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+		Range:  aws.String(rangeHeader),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return result.Body, nil
+}
+
 func (s *S3Storage) GetURL(ctx context.Context, key string) (string, error) {
 	key = strings.TrimLeft(key, "/")
 

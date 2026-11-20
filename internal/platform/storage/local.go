@@ -150,6 +150,38 @@ func (s *LocalStorage) GetObject(ctx context.Context, key string) (io.ReadCloser
 	return f, nil
 }
 
+// GetObjectRange returns an io.ReadCloser for streaming a byte range from local file.
+// If length <= 0, reads from start to end of file.
+func (s *LocalStorage) GetObjectRange(ctx context.Context, key string, start, length int64) (io.ReadCloser, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	path, err := s.safePath(key)
+	if err != nil {
+		return nil, err
+	}
+
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+
+	if start > 0 {
+		_, err = f.Seek(start, io.SeekStart)
+		if err != nil {
+			f.Close()
+			return nil, err
+		}
+	}
+
+	if length > 0 {
+		return io.NopCloser(io.LimitReader(f, length)), nil
+	}
+
+	return f, nil
+}
+
 func (s *LocalStorage) Copy(ctx context.Context, srcKey, dstKey string) error {
 	if err := ctx.Err(); err != nil {
 		return err

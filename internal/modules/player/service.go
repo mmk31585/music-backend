@@ -17,10 +17,11 @@ import (
 )
 
 var (
-	ErrInvalidTrackID  = errors.New("invalid track id")
-	ErrAudioNotFound   = errors.New("track audio not found")
-	ErrInvalidMediaURL = errors.New("invalid media url")
-	ErrPrivateTrack    = errors.New("track is private")
+	ErrInvalidTrackID   = errors.New("invalid track id")
+	ErrAudioNotFound    = errors.New("track audio not found")
+	ErrInvalidMediaURL  = errors.New("invalid media url")
+	ErrPrivateTrack     = errors.New("track is private")
+	ErrInvalidRange     = errors.New("invalid range header")
 )
 
 type Service struct {
