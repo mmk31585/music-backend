@@ -329,6 +329,15 @@ func (r *Repository) AddTrack(ctx context.Context, playlistID, trackID uuid.UUID
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// Lock playlist tracks to prevent concurrent position mutations.
+	var dummy int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT 1 FROM playlist_tracks WHERE playlist_id = $1 FOR UPDATE`,
+		playlistID,
+	).Scan(&dummy); err != nil && err != sql.ErrNoRows {
+		return err
+	}
+
 	var exists bool
 	if err := tx.QueryRowContext(ctx,
 		`SELECT EXISTS(SELECT 1 FROM tracks WHERE id = $1)`,
@@ -368,6 +377,15 @@ func (r *Repository) RemoveTrack(ctx context.Context, playlistID, trackID uuid.U
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	// Lock playlist tracks to prevent concurrent position mutations.
+	var dummy int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT 1 FROM playlist_tracks WHERE playlist_id = $1 FOR UPDATE`,
+		playlistID,
+	).Scan(&dummy); err != nil && err != sql.ErrNoRows {
+		return err
+	}
 
 	var oldPosition int
 	err = tx.QueryRowContext(ctx,
@@ -414,6 +432,15 @@ func (r *Repository) ReorderTrack(ctx context.Context, playlistID, trackID uuid.
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	// Lock playlist tracks to prevent concurrent position mutations.
+	var dummy int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT 1 FROM playlist_tracks WHERE playlist_id = $1 FOR UPDATE`,
+		playlistID,
+	).Scan(&dummy); err != nil && err != sql.ErrNoRows {
+		return err
+	}
 
 	var oldPosition int
 	err = tx.QueryRowContext(ctx,
