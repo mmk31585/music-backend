@@ -3,7 +3,11 @@ package media
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io"
+	"net/url"
+	"path/filepath"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -30,9 +34,10 @@ func (r *Repository) GetCoverByTrackID(ctx context.Context, trackID uuid.UUID) (
 
 	err := r.db.QueryRowContext(ctx, `
 		SELECT m.object_key, m.mime_type, m.file_size
-		FROM tracks t
-		JOIN media_assets m ON m.id = t.cover_media_id
-		WHERE t.id = $1 AND t.is_public = TRUE
+		FROM media_assets m
+		JOIN tracks t ON t.id = m.track_id
+		WHERE m.track_id = $1 AND m.media_type = 'image' AND m.deleted_at IS NULL
+		  AND COALESCE(t.is_public, true) = TRUE
 	`, trackID).Scan(&objectKey, &mimeType, &fileSize)
 
 	if err == sql.ErrNoRows {
@@ -51,6 +56,8 @@ func (r *Repository) GetCoverByTrackID(ctx context.Context, trackID uuid.UUID) (
 
 // GetAudioByTrackID looks up the track's audio_media_id, then the matching
 // media_assets row, returning the object key, MIME type and file size.
+// Falls back to tracks.audio_url (legacy ingestion stores the object key there
+// instead of creating a media_assets row).
 func (r *Repository) GetAudioByTrackID(ctx context.Context, trackID uuid.UUID) (*MediaAsset, error) {
 	var objectKey string
 	var mimeType *string
@@ -58,23 +65,72 @@ func (r *Repository) GetAudioByTrackID(ctx context.Context, trackID uuid.UUID) (
 
 	err := r.db.QueryRowContext(ctx, `
 		SELECT m.object_key, m.mime_type, m.file_size
-		FROM tracks t
-		JOIN media_assets m ON m.id = t.audio_media_id
-		WHERE t.id = $1 AND t.is_public = TRUE
+		FROM media_assets m
+		JOIN tracks t ON t.id = m.track_id
+		WHERE m.track_id = $1 AND m.media_type = 'audio' AND m.deleted_at IS NULL
+		  AND COALESCE(t.is_public, true) = TRUE
 	`, trackID).Scan(&objectKey, &mimeType, &fileSize)
 
-	if err == sql.ErrNoRows {
-		return nil, sql.ErrNoRows
+	if err == nil {
+		return &MediaAsset{
+			ObjectKey: objectKey,
+			MimeType:  derefString(mimeType),
+			FileSize:  derefInt64(fileSize),
+		}, nil
 	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+
+	// Fall back to tracks.audio_url (legacy ingestion path).
+	err = r.db.QueryRowContext(ctx, `
+		SELECT t.audio_url, NULL::text, NULL::bigint
+		FROM tracks t
+		WHERE t.id = $1 AND t.audio_url IS NOT NULL AND t.audio_url != ''
+		  AND COALESCE(t.is_public, true) = TRUE
+	`, trackID).Scan(&objectKey, &mimeType, &fileSize)
 	if err != nil {
 		return nil, err
 	}
 
+	// Normalize audio_url to storage key (same as player.ResolveAudioStorageKey).
+	objectKey = normalizeAudioKey(objectKey)
+
 	return &MediaAsset{
 		ObjectKey: objectKey,
-		MimeType:  derefString(mimeType),
-		FileSize:  derefInt64(fileSize),
+		MimeType:  "audio/mpeg",
+		FileSize:  0,
 	}, nil
+}
+
+// normalizeAudioKey converts a stored audio_url into a storage key, mirroring
+// player.ResolveAudioStorageKey. Handles bare paths, absolute paths, and URLs.
+func normalizeAudioKey(audioURL string) string {
+	audioURL = strings.TrimSpace(audioURL)
+	if audioURL == "" {
+		return ""
+	}
+
+	if parsedURL, err := url.Parse(audioURL); err == nil && parsedURL.Scheme != "" {
+		audioURL = parsedURL.Path
+	}
+
+	audioURL = strings.ReplaceAll(audioURL, "\\", "/")
+	audioURL = strings.TrimSpace(audioURL)
+	audioURL = strings.TrimPrefix(audioURL, "/")
+	audioURL = strings.TrimPrefix(audioURL, "uploads/")
+	audioURL = strings.TrimPrefix(audioURL, "media/")
+
+	cleanKey := filepath.Clean(audioURL)
+	cleanKey = strings.ReplaceAll(cleanKey, "\\", "/")
+
+	if cleanKey == "." ||
+		strings.HasPrefix(cleanKey, "../") ||
+		strings.Contains(cleanKey, "/../") {
+		return ""
+	}
+
+	return cleanKey
 }
 
 // GetMediaObject returns a read closer for the media object from storage.
