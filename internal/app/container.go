@@ -41,6 +41,7 @@ import (
 	"music/internal/modules/permissions"
 	"music/internal/modules/player"
 	"music/internal/modules/playlist"
+	publicmedia "music/internal/modules/public/media"
 	"music/internal/modules/queue"
 	"music/internal/modules/reactions"
 	"music/internal/modules/recommendation"
@@ -98,6 +99,9 @@ type Container struct {
 
 	MediaService *media.Service
 	MediaHandler *media.Handler
+
+	PublicMediaService *publicmedia.Service
+	PublicMediaHandler *publicmedia.Handler
 
 	ArtistService *artist.Service
 	ArtistHandler *artist.Handler
@@ -235,6 +239,7 @@ func NewContainer(a *App) *Container {
 	c.buildReputation()
 	c.buildUpload()
 	c.buildMedia(a)
+	c.buildPublicMedia(a)
 	c.buildCatalog()
 	c.buildLyrics(a)
 	c.buildCovers(a)
@@ -399,6 +404,13 @@ func (c *Container) buildMedia(a *App) {
 
 	c.MediaHandler = media.NewHandler(c.MediaService)
 }
+
+func (c *Container) buildPublicMedia(a *App) {
+	publicMediaRepo := publicmedia.NewRepository(c.SQLX, c.Storage)
+	c.PublicMediaService = publicmedia.NewService(publicMediaRepo)
+	c.PublicMediaHandler = publicmedia.NewHandler(c.PublicMediaService)
+}
+
 func (c *Container) buildCatalog() {
 	artistRepo := artist.NewRepository(c.SQLX)
 	c.ArtistService = artist.NewService(artistRepo)

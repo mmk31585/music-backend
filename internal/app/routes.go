@@ -27,6 +27,7 @@ import (
 	"music/internal/modules/permissions"
 	"music/internal/modules/player"
 	"music/internal/modules/playlist"
+	publicmedia "music/internal/modules/public/media"
 	"music/internal/modules/queue"
 	"music/internal/modules/reactions"
 	"music/internal/modules/recommendation"
@@ -58,6 +59,10 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 
 	health.RegisterRoutes(api, c.HealthHandler)
 	features.RegisterRoutes(api, c.FeaturesHandler)
+
+	// Public media (no auth) — cover images and audio previews for guests
+	public := api.Group("/public")
+	publicmedia.RegisterPublicRoutes(public, c.PublicMediaHandler)
 	dashboard.RegisterRoutes(api, c.DashboardHandler)
 	auth.RegisterRoutes(api, c.AuthHandler, c.AuthMW, c.AdminMW, c.RDB)
 	permissions.RegisterRoutes(api, c.PermissionHandler, c.AuthMW, c.AdminMW, c.PermissionService)
