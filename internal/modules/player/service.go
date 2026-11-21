@@ -85,8 +85,8 @@ func (s *Service) BuildPlaybackResponse(track *PlaybackTrack) PlaybackTrackRespo
 		CoverURL:        track.CoverURL,
 		DurationSeconds: track.DurationSeconds,
 
-		// Important: your registered route is /api/v1/player/...
-		StreamURL: "/api/v1/player/tracks/" + track.ID + "/stream",
+		// Served by the public media handler (no auth) at /api/v1/public/media/audio/:id.
+		StreamURL: "/api/v1/public/media/audio/" + track.ID,
 	}
 }
 
