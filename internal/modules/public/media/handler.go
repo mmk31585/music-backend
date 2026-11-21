@@ -97,6 +97,8 @@ func (h *Handler) ServeAudio(c *gin.Context) {
 }
 
 // serveAsset streams a media asset from storage with Range/206/416 support.
+// When fileSize is unknown (<=0), falls back to a full 200 response with
+// chunked transfer encoding (Range requests are not satisfiable without a size).
 func (h *Handler) serveAsset(c *gin.Context, objectKey, mimeType string, fileSize int64) {
 	obj, err := h.service.GetMediaObject(c.Request.Context(), objectKey)
 	if err != nil {
@@ -118,6 +120,13 @@ func (h *Handler) serveAsset(c *gin.Context, objectKey, mimeType string, fileSiz
 	c.Header("Accept-Ranges", "bytes")
 	c.Header("Cache-Control", "public, max-age=3600, immutable")
 	c.Header("Access-Control-Expose-Headers", "Accept-Ranges, Content-Range, Content-Length")
+
+	// Unknown size: stream the whole file with chunked transfer encoding.
+	if fileSize <= 0 {
+		c.Status(http.StatusOK)
+		_, _ = io.Copy(c.Writer, obj)
+		return
+	}
 
 	rangeHeader := c.GetHeader("Range")
 	if rangeHeader == "" {
