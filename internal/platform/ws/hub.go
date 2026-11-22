@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
+	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )
 
@@ -45,6 +46,9 @@ type Hub struct {
 	unregister    chan *Client
 	logger        *zap.Logger
 	upgrader      websocket.Upgrader
+	redisClient   *redis.Client
+	maxConnections      int
+	maxConnectionsPerUser int
 }
 
 type BroadcastMessage struct {
@@ -53,18 +57,22 @@ type BroadcastMessage struct {
 	Exclude uuid.UUID
 }
 
+const redisBroadcastChannel = "ws:broadcast"
+
 // NewHub creates a WebSocket hub.
 // If allowedOrigins is empty, only same-origin requests are permitted (Origin header must be empty).
 func NewHub(logger *zap.Logger, allowedOrigins []string) *Hub {
 	originChecker := buildOriginChecker(allowedOrigins)
 
 	return &Hub{
-		clients:       make(map[uuid.UUID]*Client),
-		subscriptions: make(map[string]map[*Client]bool),
-		broadcast:     make(chan BroadcastMessage, 256),
-		register:      make(chan *Client),
-		unregister:    make(chan *Client),
-		logger:        logger,
+		clients:              make(map[uuid.UUID]*Client),
+		subscriptions:        make(map[string]map[*Client]bool),
+		broadcast:            make(chan BroadcastMessage, 256),
+		register:             make(chan *Client),
+		unregister:           make(chan *Client),
+		logger:               logger,
+		maxConnections:       10000,
+		maxConnectionsPerUser: 10,
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:    4096,
 			WriteBufferSize:   4096,
@@ -72,6 +80,48 @@ func NewHub(logger *zap.Logger, allowedOrigins []string) *Hub {
 			CheckOrigin:       originChecker,
 		},
 	}
+}
+
+// SetRedisClient optionally attaches a Redis client for cross-instance broadcast bridging.
+// When set, every BroadcastToChannel also publishes to Redis, and a background subscriber
+// forwards remote messages into the local hub.
+func (h *Hub) SetRedisClient(rc *redis.Client) {
+	h.redisClient = rc
+}
+
+// StartRedisSubscriber subscribes to the Redis broadcast channel and forwards
+// remote messages into the local hub. Should be called once per instance.
+func (h *Hub) StartRedisSubscriber(ctx context.Context) {
+	if h.redisClient == nil {
+		return
+	}
+	pubsub := h.redisClient.Subscribe(ctx, redisBroadcastChannel)
+	defer pubsub.Close()
+
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case msg, ok := <-pubsub.Channel():
+				if !ok {
+					return
+				}
+				var bm BroadcastMessage
+				if err := json.Unmarshal([]byte(msg.Payload), &bm); err != nil {
+					h.logger.Warn("ws redis subscriber: invalid message", zap.Error(err))
+					continue
+				}
+				select {
+				case h.broadcast <- bm:
+				default:
+					h.logger.Warn("ws redis subscriber: local broadcast full, dropping remote message",
+						zap.String("channel", bm.Channel),
+					)
+				}
+			}
+		}
+	}()
 }
 
 // buildOriginChecker returns a CheckOrigin func that validates against the allowed origins list.
@@ -134,24 +184,25 @@ func (h *Hub) Run(ctx context.Context) error {
 			h.logger.Info("ws client disconnected", zap.String("user_id", client.UserID.String()))
 
 		case msg := <-h.broadcast:
-			h.mu.RLock()
-			subs, ok := h.subscriptions[msg.Channel]
-			if !ok {
-				h.mu.RUnlock()
-				continue
-			}
-			for client := range subs {
+			subs := h.subscribersForChannel(msg.Channel)
+			for _, client := range subs {
 				if client.UserID == msg.Exclude {
 					continue
 				}
 				select {
 				case client.Send <- msg.Data:
 				default:
-					close(client.Send)
+					h.mu.Lock()
 					delete(h.clients, client.UserID)
+					delete(h.subscriptions[msg.Channel], client)
+					close(client.Send)
+					h.mu.Unlock()
+					h.logger.Warn("ws broadcast: client send channel full, dropping client",
+						zap.String("user_id", client.UserID.String()),
+						zap.String("channel", msg.Channel),
+					)
 				}
 			}
-			h.mu.RUnlock()
 		}
 	}
 }
@@ -183,12 +234,62 @@ func (h *Hub) Unsubscribe(client *Client, channel string) {
 	}
 }
 
+// subscribersForChannel returns a snapshot of subscribers for a channel.
+// The lock is released before returning so callers can send without holding it.
+func (h *Hub) subscribersForChannel(channel string) []*Client {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	subs, ok := h.subscriptions[channel]
+	if !ok {
+		return nil
+	}
+	clients := make([]*Client, 0, len(subs))
+	for client := range subs {
+		clients = append(clients, client)
+	}
+	return clients
+}
+
 func (h *Hub) BroadcastToChannel(channel string, message Message, excludeUserID uuid.UUID) {
-	data, _ := json.Marshal(message)
-	h.broadcast <- BroadcastMessage{
+	data, err := json.Marshal(message)
+	if err != nil {
+		h.logger.Error("ws broadcast: marshal failed",
+			zap.String("channel", channel),
+			zap.String("type", message.Type),
+			zap.Error(err),
+		)
+		return
+	}
+	bm := BroadcastMessage{
 		Channel: channel,
 		Data:    data,
 		Exclude: excludeUserID,
+	}
+	select {
+	case h.broadcast <- bm:
+	default:
+		h.logger.Warn("ws broadcast: local channel full, dropping message",
+			zap.String("channel", channel),
+			zap.String("type", message.Type),
+		)
+	}
+
+	// Publish to Redis for cross-instance delivery.
+	if h.redisClient != nil {
+		payload, err := json.Marshal(bm)
+		if err != nil {
+			h.logger.Error("ws broadcast: marshal redis payload failed",
+				zap.String("channel", channel),
+				zap.Error(err),
+			)
+			return
+		}
+		if err := h.redisClient.Publish(context.Background(), redisBroadcastChannel, string(payload)).Err(); err != nil {
+			h.logger.Warn("ws broadcast: redis publish failed",
+				zap.String("channel", channel),
+				zap.Error(err),
+			)
+		}
 	}
 }
 
@@ -199,10 +300,22 @@ func (h *Hub) SendToUser(userID uuid.UUID, message Message) {
 	if !ok {
 		return
 	}
-	data, _ := json.Marshal(message)
+	data, err := json.Marshal(message)
+	if err != nil {
+		h.logger.Error("ws send to user: marshal failed",
+			zap.String("user_id", userID.String()),
+			zap.String("type", message.Type),
+			zap.Error(err),
+		)
+		return
+	}
 	select {
 	case client.Send <- data:
 	default:
+		h.logger.Warn("ws send to user: send channel full, dropping message",
+			zap.String("user_id", userID.String()),
+			zap.String("type", message.Type),
+		)
 	}
 }
 
@@ -233,10 +346,57 @@ func (h *Hub) shutdown() {
 }
 
 func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
+	// Global connection limit
+	h.mu.RLock()
+	totalClients := len(h.clients)
+	userConns := 0
+	for _, c := range h.clients {
+		if c.UserID == userID {
+			userConns++
+		}
+	}
+	h.mu.RUnlock()
+
+	if totalClients >= h.maxConnections {
+		h.logger.Warn("ws connection rejected: global limit reached",
+			zap.Int("max_connections", h.maxConnections),
+		)
+		http.Error(w, "too many connections", http.StatusServiceUnavailable)
+		return
+	}
+	if userConns >= h.maxConnectionsPerUser {
+		h.logger.Warn("ws connection rejected: per-user limit reached",
+			zap.String("user_id", userID.String()),
+			zap.Int("max_per_user", h.maxConnectionsPerUser),
+		)
+		http.Error(w, "too many connections for user", http.StatusServiceUnavailable)
+		return
+	}
+
 	conn, err := h.upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		h.logger.Error("ws upgrade failed", zap.Error(err))
 		return
+	}
+
+	// If a previous connection exists for this user, close it.
+	h.mu.Lock()
+	if oldClient, ok := h.clients[userID]; ok {
+		delete(h.clients, userID)
+		for channel, subs := range h.subscriptions {
+			delete(subs, oldClient)
+			if len(subs) == 0 {
+				delete(h.subscriptions, channel)
+			}
+		}
+		close(oldClient.Send)
+		h.mu.Unlock()
+		oldClient.Conn.Close()
+		h.logger.Info("ws replaced previous connection",
+			zap.String("user_id", userID.String()),
+		)
+	} else {
+		h.mu.Unlock()
 	}
 
 	client := &Client{
@@ -273,6 +433,10 @@ func (c *Client) readPump() {
 
 		var msg Message
 		if err := json.Unmarshal(message, &msg); err != nil {
+			c.Hub.logger.Warn("ws read: invalid message",
+				zap.String("user_id", c.UserID.String()),
+				zap.Error(err),
+			)
 			continue
 		}
 

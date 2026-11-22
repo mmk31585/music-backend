@@ -18,6 +18,7 @@ type ServiceInterface interface {
 	ListUserDrafts(ctx context.Context, userID string, limit, offset int) ([]Draft, int, error)
 	ReviewDraft(ctx context.Context, draftID string, reviewerID string, req ReviewDraftRequest) error
 	AttachFile(ctx context.Context, draftID, userID, storageKey, fileURL string, fileSize int64) error
+	AttachCover(ctx context.Context, draftID, userID, storageKey, fileURL string) error
 	AddCoUploader(ctx context.Context, trackID int64, req CoUploaderRequest) (CoUploader, error)
 	RemoveCoUploader(ctx context.Context, trackID int64, userID string) error
 	GetCoUploaders(ctx context.Context, trackID int64) ([]CoUploader, error)
@@ -87,7 +88,24 @@ func (s *Service) CreateDraft(ctx context.Context, userID string, req CreateUplo
 }
 
 func (s *Service) GetDraft(ctx context.Context, draftID string) (Draft, error) {
-	return s.repo.GetDraft(ctx, draftID)
+	draft, err := s.repo.GetDraft(ctx, draftID)
+	if err != nil {
+		return Draft{}, err
+	}
+
+	// Populate cover fields from linked draft assets
+	coverAssets, assetErr := s.repo.GetCoverAssets(ctx, draftID)
+	if assetErr != nil {
+		return Draft{}, assetErr
+	}
+	if len(coverAssets) > 0 {
+		latest := coverAssets[0]
+		draft.CoverURL = latest.URL
+		draft.CoverPath = latest.URL
+		draft.CoverMediaID = &latest.ID
+	}
+
+	return draft, nil
 }
 
 func (s *Service) ListPendingDrafts(ctx context.Context, source *string, limit, offset int) ([]Draft, int, error) {
@@ -147,6 +165,18 @@ func (s *Service) AttachFile(ctx context.Context, draftID, userID, storageKey, f
 		return apperrors.New(http.StatusForbidden, apperrors.CodeForbidden, "not your draft", nil)
 	}
 	return s.repo.AttachFile(ctx, draftID, storageKey, fileURL, fileSize)
+}
+
+func (s *Service) AttachCover(ctx context.Context, draftID, userID, storageKey, fileURL string) error {
+	draft, err := s.repo.GetDraft(ctx, draftID)
+	if err != nil {
+		return err
+	}
+	if draft.UploadedBy != userID {
+		return apperrors.New(http.StatusForbidden, apperrors.CodeForbidden, "not your draft", nil)
+	}
+	_, err = s.repo.AttachCover(ctx, draftID, fileURL, string(AssetSourceUploaded))
+	return err
 }
 
 func (s *Service) AddCoUploader(ctx context.Context, trackID int64, req CoUploaderRequest) (CoUploader, error) {

@@ -27,12 +27,15 @@ type PresenceManager struct {
 	ttl    time.Duration
 }
 
-func NewPresenceManager(rdb *redis.Client, hub *Hub, logger *zap.Logger) *PresenceManager {
+func NewPresenceManager(rdb *redis.Client, hub *Hub, logger *zap.Logger, ttl time.Duration) *PresenceManager {
+	if ttl <= 0 {
+		ttl = 2 * time.Minute
+	}
 	return &PresenceManager{
 		rdb:    rdb,
 		logger: logger,
 		hub:    hub,
-		ttl:    2 * time.Minute,
+		ttl:    ttl,
 	}
 }
 
@@ -197,20 +200,28 @@ func (pm *PresenceManager) StartPresenceCleanup(ctx context.Context, interval ti
 }
 
 func (pm *PresenceManager) cleanupStalePresences(ctx context.Context) {
-	keys, err := pm.rdb.Keys(ctx, "presence:*").Result()
-	if err != nil {
-		pm.logger.Warn("presence cleanup keys failed", zap.Error(err))
-		return
-	}
-
-	for _, key := range keys {
-		ttl, err := pm.rdb.TTL(ctx, key).Result()
+	var cursor uint64
+	for {
+		keys, nextCursor, err := pm.rdb.Scan(ctx, cursor, "presence:*", 100).Result()
 		if err != nil {
-			continue
+			pm.logger.Warn("presence cleanup scan failed", zap.Error(err))
+			return
 		}
-		if ttl <= 0 {
-			userID := strings.TrimPrefix(key, "presence:")
-			pm.rdb.SRem(ctx, "presence:online", userID)
+
+		for _, key := range keys {
+			ttl, err := pm.rdb.TTL(ctx, key).Result()
+			if err != nil {
+				continue
+			}
+			if ttl <= 0 {
+				userID := strings.TrimPrefix(key, "presence:")
+				pm.rdb.SRem(ctx, "presence:online", userID)
+			}
+		}
+
+		cursor = nextCursor
+		if cursor == 0 {
+			break
 		}
 	}
 }

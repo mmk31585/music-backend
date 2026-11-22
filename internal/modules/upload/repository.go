@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
+	"time"
 
 	apperrors "music/internal/common/errors"
 
@@ -27,6 +29,8 @@ type RepositoryInterface interface {
 
 	// File attachment
 	AttachFile(ctx context.Context, id, filePath, fileURL string, fileSize int64) error
+	AttachCover(ctx context.Context, draftID, url, source string) (*DraftCoverAsset, error)
+	GetCoverAssets(ctx context.Context, draftID string) ([]DraftCoverAsset, error)
 
 	// Upload slots
 	GetUploadSlots(ctx context.Context, userID string) (UploadSlot, error)
@@ -210,6 +214,47 @@ func (r *Repository) AttachFile(ctx context.Context, id, filePath, fileURL strin
 	}
 	_, err := r.db.ExecContext(ctx, query, fileURL, fileSize, ext, id)
 	return err
+}
+
+func (r *Repository) AttachCover(ctx context.Context, draftID, url, source string) (*DraftCoverAsset, error) {
+	id := fmt.Sprintf("cover_%s_%d", draftID, time.Now().UnixMilli())
+	query := `
+		INSERT INTO ingestion_draft_assets (id, draft_id, asset_type, url, source, created_at)
+		VALUES ($1, $2, $3, $4, $5, NOW())
+		RETURNING id, draft_id, asset_type, url, source, created_at
+	`
+	var asset DraftCoverAsset
+	err := r.db.QueryRowContext(ctx, query, id, draftID, AssetTypeCover, url, source).Scan(
+		&asset.ID, &asset.DraftID, &asset.AssetType, &asset.URL, &asset.Source, &asset.CreatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &asset, nil
+}
+
+func (r *Repository) GetCoverAssets(ctx context.Context, draftID string) ([]DraftCoverAsset, error) {
+	query := `
+		SELECT id, draft_id, asset_type, url, source, created_at
+		FROM ingestion_draft_assets
+		WHERE draft_id = $1 AND asset_type = $2
+		ORDER BY created_at DESC
+	`
+	rows, err := r.db.QueryContext(ctx, query, draftID, AssetTypeCover)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var assets []DraftCoverAsset
+	for rows.Next() {
+		var a DraftCoverAsset
+		if err := rows.Scan(&a.ID, &a.DraftID, &a.AssetType, &a.URL, &a.Source, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		assets = append(assets, a)
+	}
+	return assets, nil
 }
 
 func (r *Repository) AddCoUploader(ctx context.Context, co CoUploader) (CoUploader, error) {

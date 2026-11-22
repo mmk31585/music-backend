@@ -26,7 +26,7 @@ type RepositoryInterface interface {
 	FindValidSessionByRefreshToken(ctx context.Context, refreshToken string) (AuthSession, error)
 	RevokeSessionByRefreshToken(ctx context.Context, refreshToken string) error
 	RevokeSessionByID(ctx context.Context, sessionID string) (bool, error)
-	RotateSession(ctx context.Context, oldSessionID, userID, refreshToken string, userAgent, ipAddress *string, expiresAt time.Time) (bool, error)
+	RotateSession(ctx context.Context, sessionID string, newRefreshToken string, userAgent *string, ipAddress *string, expiresAt time.Time) (bool, error)
 	ListUsers(ctx context.Context, params ListUsersParams) ([]User, int, error)
 	UpdateUser(ctx context.Context, id string, updates map[string]any) error
 	UpdatePassword(ctx context.Context, id string, passwordHash string) error
@@ -192,13 +192,14 @@ func (r *Repository) RevokeSessionByID(ctx context.Context, sessionID string) (b
 	return tag.RowsAffected() > 0, nil
 }
 
-// RotateSession revokes the old session and creates its replacement in one
-// transaction. The RowsAffected check on the revoke is the compare-and-swap
-// that rejects concurrent refresh reuse; returning false leaves no new session.
+// RotateSession atomically revokes the old session and creates a new one
+// within a single transaction. Returns false if the session was already revoked.
 func (r *Repository) RotateSession(
 	ctx context.Context,
-	oldSessionID, userID, refreshToken string,
-	userAgent, ipAddress *string,
+	sessionID string,
+	newRefreshToken string,
+	userAgent *string,
+	ipAddress *string,
 	expiresAt time.Time,
 ) (bool, error) {
 	tx, err := r.db.Begin(ctx)
@@ -207,11 +208,13 @@ func (r *Repository) RotateSession(
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	// Revoke the old session.
 	tag, err := tx.Exec(ctx, `
 		UPDATE auth_sessions
 		SET revoked_at = NOW()
-		WHERE id = $1 AND revoked_at IS NULL
-	`, oldSessionID)
+		WHERE id = $1
+		  AND revoked_at IS NULL
+	`, sessionID)
 	if err != nil {
 		return false, err
 	}
@@ -219,10 +222,13 @@ func (r *Repository) RotateSession(
 		return false, nil
 	}
 
+	// Create the new session, copying user_id from the revoked session.
 	_, err = tx.Exec(ctx, `
 		INSERT INTO auth_sessions (user_id, refresh_token_hash, user_agent, ip_address, expires_at)
-		VALUES ($1, $2, $3, $4, $5)
-	`, userID, HashToken(refreshToken), userAgent, ipAddress, expiresAt)
+		SELECT user_id, $2, $3, $4, $5
+		FROM auth_sessions
+		WHERE id = $1
+	`, sessionID, HashToken(newRefreshToken), userAgent, ipAddress, expiresAt)
 	if err != nil {
 		return false, err
 	}

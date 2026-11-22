@@ -80,11 +80,14 @@ func main() {
 	// Release mode on serverless: disables debug info in error responses.
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
+	router.MaxMultipartMemory = 50 << 20 // 50 MB
 	router.Use(
+		middleware.RequestIDGin(),
 		middleware.SecurityHeaders(),
 		middleware.CORS(application.Config.CORS.AllowedOrigins, log),
 		middleware.OIDCTokenMiddleware(),
 		middleware.GinRequestID(),
+		middleware.BodyLimit(50*1024*1024),
 		otelgin.Middleware("music-api"),
 		// Never log /ws query strings (bearer token leaks into access logs).
 		middleware.GinZapLogger(log, "/api/v1/ws"),
@@ -100,13 +103,18 @@ func main() {
 	})
 
 	// Serve uploaded media from local storage
-	app.RegisterMediaRoutes(router, application.Config.Storage.Local.BaseDir)
+	// (handled inside RegisterRoutes via RegisterMediaRoutes)
 
 	// Register swagger endpoint
 	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	// Register all application routes (exactly one call)
 	application.RegisterRoutes(router)
+
+	// Serve uploaded media from local storage (GET/PUT /uploads/*filepath).
+	// For local driver, this serves files directly from disk. For S3 driver
+	// on serverless, it returns a configuration error.
+	app.RegisterMediaRoutes(router, application.Config.Storage.Local.BaseDir)
 
 	application.Router = router
 	application.HTTPServer = application.NewHTTPServer()

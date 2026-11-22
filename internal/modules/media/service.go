@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
-	"log"
 	"mime/multipart"
 	"net/http"
 	"path/filepath"
@@ -15,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 
 	"music/internal/pkg/audioinfo"
 	platformstorage "music/internal/platform/storage"
@@ -37,13 +37,15 @@ type Service struct {
 	storage platformstorage.Storage
 	repo    *Repository
 	cfg     Config
+	logger  *zap.Logger
 }
 
-func NewService(storage platformstorage.Storage, repo *Repository, cfg Config) *Service {
+func NewService(storage platformstorage.Storage, repo *Repository, cfg Config, logger *zap.Logger) *Service {
 	return &Service{
 		storage: storage,
 		repo:    repo,
 		cfg:     cfg,
+		logger:  logger,
 	}
 }
 
@@ -65,6 +67,7 @@ func (s *Service) Upload(
 	file multipart.File,
 	header *multipart.FileHeader,
 	createdBy *uuid.UUID,
+	idempotencyKey *string,
 ) (*UploadResponse, error) {
 
 	if file == nil || header == nil {
@@ -80,20 +83,39 @@ func (s *Service) Upload(
 		return nil, ErrFileTooLarge
 	}
 
-	log.Println("CATEGORY:", category)
-	log.Println("FILE:", header.Filename)
-	log.Println("SIZE:", header.Size)
+	s.logger.Debug("upload category", zap.String("category", string(category)))
+	s.logger.Debug("upload file", zap.String("filename", header.Filename))
+	s.logger.Debug("upload size", zap.Int64("size", header.Size))
 
 	mimeType, err := detectMimeType(file)
 	if err != nil {
-		log.Println("MIME ERROR:", err)
+		s.logger.Warn("mime detection error", zap.Error(err))
 		return nil, ErrInvalidMimeType
 	}
 
-	log.Println("MIME:", mimeType)
+	s.logger.Debug("detected mime", zap.String("mime", mimeType))
 
 	if !s.isAllowedMime(category, mimeType) {
 		return nil, ErrInvalidMimeType
+	}
+
+	// ── Idempotency: return existing asset if key already used ──
+	if idempotencyKey != nil && *idempotencyKey != "" {
+		existing, err := s.repo.FindByIdempotencyKey(ctx, *idempotencyKey)
+		if err != nil {
+			s.logger.Warn("media find by idempotency key fail",
+				zap.String("idempotencyKey", *idempotencyKey),
+				zap.Error(err),
+			)
+			return nil, err
+		}
+		if existing != nil {
+			s.logger.Debug("upload duplicate by idempotency key",
+				zap.String("idempotencyKey", *idempotencyKey),
+				zap.String("mediaID", existing.ID.String()),
+			)
+			return uploadResponseFromMedia(existing, true), nil
+		}
 	}
 
 	// ── Audio duration extraction (track audio only) ──
@@ -101,11 +123,15 @@ func (s *Service) Upload(
 	if category == UploadCategoryTrackAudio {
 		info, infoErr := readAudioDuration(file)
 		if infoErr != nil {
-			log.Printf("[AUDIO INFO] could not extract duration: %v", infoErr)
+			s.logger.Warn("could not extract audio duration", zap.Error(infoErr))
 		} else {
 			d := int(info.Duration)
 			durationSec = &d
-			log.Printf("[AUDIO INFO] extracted duration=%.2fs format=%s bitrate=%d", info.Duration, info.Format, info.Bitrate)
+			s.logger.Debug("extracted audio duration",
+				zap.Float64("duration", info.Duration),
+				zap.String("format", info.Format),
+				zap.Int("bitrate", info.Bitrate),
+			)
 		}
 		// detectMimeType already seeked back to 0; file is at start
 	}
@@ -117,7 +143,34 @@ func (s *Service) Upload(
 	original := sanitizeFilename(header.Filename)
 	key := buildObjectKey(category, original)
 
-	// Upload directly from the tee reader (streams to storage AND hasher simultaneously)
+	// ── Phase 1: Create DB row as 'pending' ──
+	mediaItem, err := s.repo.Create(ctx, CreateMediaRequest{
+		MediaType:        mediaTypeForCategory(category),
+		StorageProvider:  s.cfg.StorageProviderName,
+		Bucket:           nil,
+		ObjectKey:        key,
+		PublicURL:        nil,
+		MimeType:         &mimeType,
+		FileSize:         &header.Size,
+		ChecksumSHA256:   nil,
+		DurationSeconds:  durationSec,
+		Width:            nil,
+		Height:           nil,
+		OriginalFilename: &header.Filename,
+		Metadata:         buildUploadMetadata(category, header.Filename),
+		CreatedBy:        createdBy,
+		Status:           StatusPending,
+		IdempotencyKey:   idempotencyKey,
+	})
+	if err != nil {
+		s.logger.Warn("media db create (pending) fail",
+			zap.String("key", key),
+			zap.Error(err),
+		)
+		return nil, err
+	}
+
+	// ── Phase 2: Upload object to storage ──
 	err = s.storage.Upload(
 		ctx,
 		key,
@@ -126,70 +179,81 @@ func (s *Service) Upload(
 		mimeType,
 	)
 	if err != nil {
-		log.Printf("[UPLOAD STORAGE FAIL] key=%s mime=%s err=%+v", key, mimeType, err)
+		s.logger.Warn("upload storage fail",
+			zap.String("key", key),
+			zap.String("mime", mimeType),
+			zap.Error(err),
+		)
+		// Best-effort cleanup: mark row as 'deleting' so cleanup job removes it
+		_ = s.repo.UpdateStatus(ctx, mediaItem.ID, StatusDeleting)
 		return nil, fmt.Errorf("%w: %v", ErrStorageFailed, err)
 	}
 
 	hash := hex.EncodeToString(hasher.Sum(nil))
 
-	// Check for duplicate after streaming (file is already stored, which is fine for dedup check)
+	// Check for duplicate after streaming
 	existing, err := s.repo.FindByChecksum(ctx, hash)
 	if err != nil {
-		log.Printf("[MEDIA FIND BY CHECKSUM FAIL] hash=%s err=%+v", hash, err)
+		s.logger.Warn("media find by checksum fail",
+			zap.String("hash", hash),
+			zap.Error(err),
+		)
 		_ = s.storage.Delete(ctx, key)
+		_ = s.repo.UpdateStatus(ctx, mediaItem.ID, StatusDeleting)
 		return nil, err
 	}
 
 	if existing != nil {
-		// Duplicate found — remove the uploaded file and return existing
+		// Duplicate found — remove the uploaded file and the pending row
 		_ = s.storage.Delete(ctx, key)
-		log.Printf("[UPLOAD DUPLICATE] existing key=%s url=%v", existing.ObjectKey, existing.PublicURL)
+		_ = s.repo.HardDelete(ctx, mediaItem.ID)
+		s.logger.Debug("upload duplicate",
+			zap.String("key", existing.ObjectKey),
+			zap.String("url", strPtrVal(existing.PublicURL)),
+		)
 		return uploadResponseFromMedia(existing, true), nil
 	}
 
 	url, err := s.storage.GetURL(ctx, key)
 	if err != nil {
+		s.logger.Warn("storage.GetURL error", zap.Error(err))
 		_ = s.storage.Delete(ctx, key)
+		_ = s.repo.UpdateStatus(ctx, mediaItem.ID, StatusDeleting)
 		return nil, fmt.Errorf("%w: %v", ErrStorageFailed, err)
 	}
 
 	size := header.Size
-	metadata := buildUploadMetadata(category, header.Filename)
 
-	providerName := s.cfg.StorageProviderName
-	if providerName == "" {
-		providerName = "local"
-	}
-
-	mediaItem, err := s.repo.Create(ctx, CreateMediaRequest{
-		MediaType:        mediaTypeForCategory(category),
-		StorageProvider:  providerName,
-		Bucket:           nil,
-		ObjectKey:        key,
-		PublicURL:        &url,
-		MimeType:         &mimeType,
-		FileSize:         &size,
-		ChecksumSHA256:   &hash,
-		DurationSeconds:  durationSec,
-		Width:            nil,
-		Height:           nil,
-		OriginalFilename: &header.Filename,
-		Metadata:         metadata,
-		CreatedBy:        createdBy,
-	})
-	if err != nil {
-		log.Printf("[MEDIA DB CREATE FAIL] key=%s url=%s mime=%s size=%d createdBy=%v err=%+v",
-			key, url, mimeType, size, createdBy, err,
+	// ── Phase 3: Mark row as 'ready' with all metadata ──
+	if err := s.repo.UpdateReady(ctx, mediaItem.ID, &url, &hash, &size); err != nil {
+		s.logger.Warn("media db update (ready) fail",
+			zap.String("key", key),
+			zap.String("url", url),
+			zap.Error(err),
 		)
 
 		_ = s.storage.Delete(ctx, key)
 		return nil, err
 	}
 
+	// Fetch the updated row to return complete response
+	mediaItem, err = s.repo.GetByID(ctx, mediaItem.ID)
+	if err != nil {
+		s.logger.Warn("media get after ready fail",
+			zap.String("key", key),
+			zap.Error(err),
+		)
+		return nil, err
+	}
+
 	resp := uploadResponseFromMedia(mediaItem, false)
 	resp.FileName = original
 
-	log.Printf("[UPLOAD SUCCESS] key=%s url=%s duplicate=%v", key, resp.URL, resp.Duplicate)
+	s.logger.Debug("upload success",
+		zap.String("key", key),
+		zap.String("url", resp.URL),
+		zap.Bool("duplicate", resp.Duplicate),
+	)
 
 	return resp, nil
 }
@@ -268,8 +332,8 @@ func uploadResponseFromMedia(item *MediaAsset, duplicate bool) *UploadResponse {
 	}
 }
 
-func (s *Service) ListMedia(ctx context.Context) ([]MediaAsset, error) {
-	return s.repo.List(ctx)
+func (s *Service) ListMedia(ctx context.Context, limit, offset int) ([]MediaAsset, error) {
+	return s.repo.List(ctx, limit, offset)
 }
 
 func (s *Service) DeleteMedia(ctx context.Context, id uuid.UUID) error {
@@ -278,11 +342,24 @@ func (s *Service) DeleteMedia(ctx context.Context, id uuid.UUID) error {
 		return err
 	}
 
-	if err := s.storage.Delete(ctx, existing.ObjectKey); err != nil {
-		return fmt.Errorf("%w: %v", ErrStorageFailed, err)
+	// ── Phase 1: Mark as 'deleting' ──
+	if err := s.repo.UpdateStatus(ctx, id, StatusDeleting); err != nil {
+		return err
 	}
 
-	return s.repo.Delete(ctx, id)
+	// ── Phase 2: Remove object from storage ──
+	if existing.ObjectKey != "" {
+		if err := s.storage.Delete(ctx, existing.ObjectKey); err != nil {
+			s.logger.Warn("storage delete during media delete",
+				zap.String("objectKey", existing.ObjectKey),
+				zap.Error(err),
+			)
+			// Don't fail here; row is already 'deleting', cleanup job can retry
+		}
+	}
+
+	// ── Phase 3: Hard delete the row ──
+	return s.repo.HardDelete(ctx, id)
 }
 
 func (s *Service) DeleteUploadedFile(ctx context.Context, upload *UploadResponse) error {
@@ -291,6 +368,48 @@ func (s *Service) DeleteUploadedFile(ctx context.Context, upload *UploadResponse
 	}
 
 	return s.storage.Delete(ctx, upload.Path)
+}
+
+// CleanupOrphans removes orphaned media_assets rows that are stuck in 'pending'
+// or 'deleting' status older than olderThanMinutes. It also attempts to remove
+// the corresponding storage objects before deleting the DB rows.
+func (s *Service) CleanupOrphans(ctx context.Context, olderThanMinutes int) (int, error) {
+	orphans, err := s.repo.FindOrphanedMedia(ctx, olderThanMinutes)
+	if err != nil {
+		return 0, err
+	}
+
+	cleaned := 0
+	for _, orphan := range orphans {
+		// Attempt to remove the storage object first
+		if orphan.ObjectKey != "" {
+			if err := s.storage.Delete(ctx, orphan.ObjectKey); err != nil {
+				s.logger.Warn("cleanup orphan storage delete fail",
+					zap.String("mediaID", orphan.ID.String()),
+					zap.String("objectKey", orphan.ObjectKey),
+					zap.Error(err),
+				)
+				// Continue to delete the DB row even if storage delete fails
+			}
+		}
+
+		if err := s.repo.HardDelete(ctx, orphan.ID); err != nil {
+			s.logger.Warn("cleanup orphan db delete fail",
+				zap.String("mediaID", orphan.ID.String()),
+				zap.Error(err),
+			)
+			continue
+		}
+
+		cleaned++
+		s.logger.Debug("cleaned up orphan media",
+			zap.String("mediaID", orphan.ID.String()),
+			zap.String("status", orphan.Status),
+			zap.String("objectKey", orphan.ObjectKey),
+		)
+	}
+
+	return cleaned, nil
 }
 
 func buildObjectKey(category UploadCategory, fileName string) string {
@@ -398,4 +517,18 @@ func detectMimeType(file multipart.File) (string, error) {
 	}
 
 	return http.DetectContentType(buffer[:n]), nil
+}
+
+func strPtrVal(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func uuidPtrVal(u *uuid.UUID) string {
+	if u == nil {
+		return ""
+	}
+	return u.String()
 }

@@ -43,7 +43,7 @@ func TestRepository_UnlikeTrack(t *testing.T) {
 	userID := uuid.New()
 	trackID := uuid.New()
 
-	mock.ExpectExec(regexp.QuoteMeta(`DELETE FROM liked_tracks WHERE user_id = $1 AND track_id = $2`)).
+	mock.ExpectExec(regexp.QuoteMeta(`DELETE FROM liked_tracks WHERE user_id = $1::uuid AND track_id = $2::uuid`)).
 		WithArgs(userID.String(), trackID.String()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 

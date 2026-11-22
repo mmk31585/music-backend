@@ -20,7 +20,7 @@ func (r *Repository) Upsert(ctx context.Context, userID uuid.UUID, targetID, tar
 		INSERT INTO reactions (user_id, target_id, target_type, type)
 		VALUES ($1, $2, $3, $4)
 		ON CONFLICT (user_id, target_id, target_type)
-		DO UPDATE SET type = $4, created_at = NOW()
+		DO NOTHING
 	`, userID, targetID, targetType, reactionType)
 	return err
 }

@@ -31,7 +31,7 @@ func NewRepository(db *sqlx.DB) *Repository {
 func (r *Repository) TrackExists(ctx context.Context, trackID string) (bool, error) {
 	var exists bool
 	err := r.db.QueryRowContext(ctx,
-		`SELECT EXISTS(SELECT 1 FROM tracks WHERE id = $1)`,
+		`SELECT EXISTS(SELECT 1 FROM tracks WHERE id = $1::uuid)`,
 		trackID,
 	).Scan(&exists)
 	return exists, err
@@ -40,7 +40,7 @@ func (r *Repository) TrackExists(ctx context.Context, trackID string) (bool, err
 func (r *Repository) AlbumExists(ctx context.Context, albumID string) (bool, error) {
 	var exists bool
 	err := r.db.QueryRowContext(ctx,
-		`SELECT EXISTS(SELECT 1 FROM albums WHERE id = $1)`,
+		`SELECT EXISTS(SELECT 1 FROM albums WHERE id = $1::uuid)`,
 		albumID,
 	).Scan(&exists)
 	return exists, err
@@ -49,7 +49,7 @@ func (r *Repository) AlbumExists(ctx context.Context, albumID string) (bool, err
 func (r *Repository) ArtistExists(ctx context.Context, artistID string) (bool, error) {
 	var exists bool
 	err := r.db.QueryRowContext(ctx,
-		`SELECT EXISTS(SELECT 1 FROM artists WHERE id = $1)`,
+		`SELECT EXISTS(SELECT 1 FROM artists WHERE id = $1::uuid)`,
 		artistID,
 	).Scan(&exists)
 	return exists, err
@@ -57,7 +57,7 @@ func (r *Repository) ArtistExists(ctx context.Context, artistID string) (bool, e
 
 func (r *Repository) LikeTrack(ctx context.Context, userID, trackID string) error {
 	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO liked_tracks (user_id, track_id) VALUES ($1, $2)
+		`INSERT INTO liked_tracks (user_id, track_id) VALUES ($1::uuid, $2::uuid)
 		ON CONFLICT (user_id, track_id) DO NOTHING`,
 		userID, trackID,
 	)
@@ -66,7 +66,7 @@ func (r *Repository) LikeTrack(ctx context.Context, userID, trackID string) erro
 
 func (r *Repository) UnlikeTrack(ctx context.Context, userID, trackID string) error {
 	res, err := r.db.ExecContext(ctx,
-		`DELETE FROM liked_tracks WHERE user_id = $1 AND track_id = $2`,
+		`DELETE FROM liked_tracks WHERE user_id = $1::uuid AND track_id = $2::uuid`,
 		userID, trackID,
 	)
 	if err != nil {
@@ -85,8 +85,8 @@ func (r *Repository) UnlikeTrack(ctx context.Context, userID, trackID string) er
 
 func (r *Repository) LikeAlbum(ctx context.Context, userID, albumID string) error {
 	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO liked_albums (user_id, album_id) VALUES ($1, $2)
-		ON CONFLICT (user_id, album_id) DO NOTHING`,
+		`INSERT INTO liked_albums (user_id, album_id) VALUES ($1::uuid, $2::uuid)
+		 ON CONFLICT (user_id, album_id) DO NOTHING`,
 		userID, albumID,
 	)
 	return err
@@ -94,7 +94,7 @@ func (r *Repository) LikeAlbum(ctx context.Context, userID, albumID string) erro
 
 func (r *Repository) UnlikeAlbum(ctx context.Context, userID, albumID string) error {
 	res, err := r.db.ExecContext(ctx,
-		`DELETE FROM liked_albums WHERE user_id = $1 AND album_id = $2`,
+		`DELETE FROM liked_albums WHERE user_id = $1::uuid AND album_id = $2::uuid`,
 		userID, albumID,
 	)
 	if err != nil {
@@ -113,8 +113,8 @@ func (r *Repository) UnlikeAlbum(ctx context.Context, userID, albumID string) er
 
 func (r *Repository) FollowArtist(ctx context.Context, userID, artistID string) error {
 	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO followed_artists (user_id, artist_id) VALUES ($1, $2)
-		ON CONFLICT (user_id, artist_id) DO NOTHING`,
+		`INSERT INTO followed_artists (user_id, artist_id) VALUES ($1::uuid, $2::uuid)
+		 ON CONFLICT (user_id, artist_id) DO NOTHING`,
 		userID, artistID,
 	)
 	return err
@@ -122,7 +122,7 @@ func (r *Repository) FollowArtist(ctx context.Context, userID, artistID string) 
 
 func (r *Repository) UnfollowArtist(ctx context.Context, userID, artistID string) error {
 	res, err := r.db.ExecContext(ctx,
-		`DELETE FROM followed_artists WHERE user_id = $1 AND artist_id = $2`,
+		`DELETE FROM followed_artists WHERE user_id = $1::uuid AND artist_id = $2::uuid`,
 		userID, artistID,
 	)
 	if err != nil {
@@ -149,7 +149,7 @@ func (r *Repository) AddPlayHistory(ctx context.Context, userID, trackID string,
 	}
 
 	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO play_history (user_id, track_id, duration, completed) VALUES ($1, $2, $3, $4)`,
+		`INSERT INTO listening_history (user_id, track_id, duration, completed) VALUES ($1::uuid, $2::uuid, $3, $4)`,
 		userID, trackID, duration, completed,
 	)
 	return err
@@ -173,7 +173,7 @@ func (r *Repository) ListLikedTracks(ctx context.Context, userID string, limit, 
 		JOIN tracks t ON t.id = lt.track_id
 		LEFT JOIN artists ar ON ar.id = t.artist_id
 		LEFT JOIN albums al ON al.id = t.album_id
-		WHERE lt.user_id = $1
+		WHERE lt.user_id = $1::uuid
 		ORDER BY lt.created_at DESC
 		LIMIT $2 OFFSET $3
 	`
@@ -221,7 +221,7 @@ func (r *Repository) ListLikedAlbums(ctx context.Context, userID string, limit, 
 		FROM liked_albums la
 		JOIN albums al ON al.id = la.album_id
 		LEFT JOIN artists ar ON ar.id = al.artist_id
-		WHERE la.user_id = $1
+		WHERE la.user_id = $1::uuid
 		ORDER BY la.created_at DESC
 		LIMIT $2 OFFSET $3
 	`
@@ -261,7 +261,7 @@ func (r *Repository) ListFollowedArtists(ctx context.Context, userID string, lim
 			fa.created_at
 		FROM followed_artists fa
 		JOIN artists ar ON ar.id = fa.artist_id
-		WHERE fa.user_id = $1
+		WHERE fa.user_id = $1::uuid
 		ORDER BY fa.created_at DESC
 		LIMIT $2 OFFSET $3
 	`
@@ -303,11 +303,11 @@ func (r *Repository) ListPlayHistory(ctx context.Context, userID string, limit i
 			t.duration_seconds,
 			ph.played_at,
 			ph.played_at
-		FROM play_history ph
+		FROM listening_history ph
 		JOIN tracks t ON t.id = ph.track_id
 		LEFT JOIN artists ar ON ar.id = t.artist_id
 		LEFT JOIN albums al ON al.id = t.album_id
-		WHERE ph.user_id = $1
+		WHERE ph.user_id = $1::uuid
 		ORDER BY ph.played_at DESC
 		LIMIT $2
 	`
@@ -356,11 +356,11 @@ func (r *Repository) ListRecentlyPlayed(ctx context.Context, userID string, limi
 			t.duration_seconds,
 			MAX(ph.played_at) AS added_at,
 			MAX(ph.played_at) AS last_played_at
-		FROM play_history ph
+		FROM listening_history ph
 		JOIN tracks t ON t.id = ph.track_id
 		LEFT JOIN artists ar ON ar.id = t.artist_id
 		LEFT JOIN albums al ON al.id = t.album_id
-		WHERE ph.user_id = $1
+		WHERE ph.user_id = $1::uuid
 		GROUP BY
 			t.id, t.title,
 			ar.id, ar.name,

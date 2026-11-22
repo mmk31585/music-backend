@@ -88,7 +88,7 @@ SELECT
 	t.audio_url,
 	t.duration_seconds
 FROM tracks t
-JOIN play_history ph ON ph.track_id = t.id
+JOIN listening_history ph ON ph.track_id = t.id
 LEFT JOIN artists a ON a.id = t.artist_id
 LEFT JOIN albums al ON al.id = t.album_id
 WHERE ph.played_at >= NOW() - INTERVAL '30 days'
@@ -139,7 +139,7 @@ LEFT JOIN (
 ) lt ON lt.track_id = t.id
 LEFT JOIN (
 	SELECT track_id, COUNT(*) AS play_count
-	FROM play_history
+	FROM listening_history
 	WHERE played_at >= NOW() - INTERVAL '30 days'
 	GROUP BY track_id
 ) ph ON ph.track_id = t.id
@@ -214,7 +214,7 @@ FROM (
 		t.audio_url,
 		t.duration_seconds,
 		ph.played_at
-	FROM play_history ph
+	FROM listening_history ph
 	JOIN tracks t ON t.id = ph.track_id
 	LEFT JOIN artists a ON a.id = t.artist_id
 	LEFT JOIN albums al ON al.id = t.album_id
@@ -385,7 +385,7 @@ LIMIT $2
 func (r *repository) GetTopArtistIDs(ctx context.Context, userID string, limit int) ([]string, error) {
 	query := `
 SELECT t.artist_id
-FROM play_history ph
+FROM listening_history ph
 JOIN tracks t ON t.id = ph.track_id
 WHERE ph.user_id = $1
   AND t.artist_id IS NOT NULL
@@ -403,7 +403,7 @@ LIMIT $2
 func (r *repository) GetTopGenres(ctx context.Context, userID string, limit int) ([]string, error) {
 	query := `
 SELECT g.name
-FROM play_history ph
+FROM listening_history ph
 JOIN tracks t ON t.id = ph.track_id
 JOIN track_genres tg ON tg.track_id = t.id
 JOIN genres g ON g.id = tg.genre_id
@@ -523,7 +523,7 @@ func (r *repository) GetPopularTrackIDs(ctx context.Context, limit int) ([]strin
 	query := `
 SELECT t.id
 FROM tracks t
-JOIN play_history ph ON ph.track_id = t.id
+JOIN listening_history ph ON ph.track_id = t.id
 WHERE ph.played_at >= NOW() - INTERVAL '30 days'
 GROUP BY t.id
 ORDER BY COUNT(ph.id) DESC, t.id ASC
@@ -573,7 +573,7 @@ func (r *repository) GetPopularGenreIDs(ctx context.Context, limit int) ([]strin
 		FROM genres g
 		JOIN track_genres tg ON tg.genre_id = g.id
 		JOIN tracks t ON t.id = tg.track_id
-		JOIN play_history ph ON ph.track_id = t.id
+		JOIN listening_history ph ON ph.track_id = t.id
 		WHERE ph.played_at >= NOW() - INTERVAL '30 days'
 		GROUP BY g.id
 		ORDER BY COUNT(ph.id) DESC

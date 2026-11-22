@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -41,91 +42,198 @@ func (e *Enricher) Enrich(ctx context.Context, title, artist, album string, dura
 		return &EnrichmentResult{Attempted: true}, nil
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
+	// Resolve which sources to run from the scope argument.
+	allowed := resolveScope(scope)
 
-	// Determine which sources to run
-	runSource := func(s Source) bool {
-		if len(scope) == 0 || len(scope[0]) == 0 {
-			return true // no scope = run all
-		}
-		for _, allowed := range scope[0] {
-			if allowed == s {
-				return true
-			}
-		}
-		return false
+	// Respect the caller's context; apply a default overall timeout only if none is set.
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
 	}
 
+	type sourceRun struct {
+		source Source
+		fn     func(ctx context.Context) (interface{}, error)
+	}
+
+	runs := []sourceRun{}
+
+	if allowed(SourceMusicBrainz) {
+		runs = append(runs, sourceRun{
+			source: SourceMusicBrainz,
+			fn: func(ctx context.Context) (interface{}, error) {
+				return e.musicBrainz.SearchRecording(ctx, query)
+			},
+		})
+	}
+	if allowed(SourceLastFM) {
+		runs = append(runs, sourceRun{
+			source: SourceLastFM,
+			fn: func(ctx context.Context) (interface{}, error) {
+				return e.lastFM.SearchTrack(ctx, query)
+			},
+		})
+	}
+	if allowed(SourceSpotify) {
+		runs = append(runs, sourceRun{
+			source: SourceSpotify,
+			fn: func(ctx context.Context) (interface{}, error) {
+				return e.spotify.SearchTrack(ctx, query)
+			},
+		})
+	}
+	if allowed(SourceLRCLib) {
+		runs = append(runs, sourceRun{
+			source: SourceLRCLib,
+			fn: func(ctx context.Context) (interface{}, error) {
+				return e.lrclib.SearchLyrics(ctx, query)
+			},
+		})
+	}
+
+	// Fan out all enabled sources concurrently, collecting results into a channel.
+	type runResult struct {
+		source Source
+		result interface{}
+		err    error
+	}
+
+	resultCh := make(chan runResult, len(runs))
+	var wg sync.WaitGroup
+
+	for _, r := range runs {
+		wg.Add(1)
+		go func(sr sourceRun) {
+			defer wg.Done()
+
+			res, err := sr.fn(ctx)
+			if err != nil {
+				resultCh <- runResult{source: sr.source, err: err}
+				return
+			}
+			resultCh <- runResult{source: sr.source, result: res}
+		}(r)
+	}
+
+	wg.Wait()
+	close(resultCh)
+
+	// Collect per-source outcomes.
 	var (
 		mbResult   *MusicBrainzResult
 		lfmResult  *LastFMResult
 		spotResult *SpotifyResult
 		lrcResult  *LRCLibResult
+		sourceResults []SourceResult
 	)
 
-	var wg sync.WaitGroup
-
-	if runSource(SourceMusicBrainz) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			var err error
-			mbResult, err = e.musicBrainz.SearchRecording(ctx, query)
-			if err != nil {
-				e.logger.Warn("musicbrainz enrichment failed", zap.Error(err))
+	for rr := range resultCh {
+		sr := SourceResult{Source: rr.source}
+		if rr.err != nil {
+			sr.Err = rr.err.Error()
+			switch {
+			case errors.Is(rr.err, ErrLastFMNotConfigured):
+				sr.Status = SourceStatusNotConfigured
+			case errors.Is(rr.err, ErrSpotifyNotConfigured):
+				sr.Status = SourceStatusNotConfigured
+			default:
+				sr.Status = SourceStatusFailed
 			}
-		}()
+			e.logSourceError(rr.source, rr.err)
+		} else {
+			sr.Status = SourceStatusSuccess
+			sr.Result = rr.result
+		}
+		sourceResults = append(sourceResults, sr)
+
+		switch rr.source {
+		case SourceMusicBrainz:
+			if r, ok := rr.result.(*MusicBrainzResult); ok {
+				mbResult = r
+			}
+		case SourceLastFM:
+			if r, ok := rr.result.(*LastFMResult); ok {
+				lfmResult = r
+			}
+		case SourceSpotify:
+			if r, ok := rr.result.(*SpotifyResult); ok {
+				spotResult = r
+			}
+		case SourceLRCLib:
+			if r, ok := rr.result.(*LRCLibResult); ok {
+				lrcResult = r
+			}
+		}
 	}
 
-	if runSource(SourceLastFM) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			var err error
-			lfmResult, err = e.lastFM.SearchTrack(ctx, query)
-			if err != nil {
-				if errors.Is(err, ErrLastFMNotConfigured) {
-					e.logger.Debug("last.fm enrichment skipped: not configured")
-				} else {
-					e.logger.Warn("last.fm enrichment failed", zap.Error(err))
-				}
-			}
-		}()
+	// Mark sources that were not enabled as skipped.
+	allSources := []Source{SourceMusicBrainz, SourceLastFM, SourceSpotify, SourceLRCLib}
+	enabled := map[Source]bool{}
+	for _, sr := range sourceResults {
+		enabled[sr.Source] = true
 	}
-
-	if runSource(SourceSpotify) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			var err error
-			spotResult, err = e.spotify.SearchTrack(ctx, query)
-			if err != nil {
-				if errors.Is(err, ErrSpotifyNotConfigured) {
-					e.logger.Debug("spotify enrichment skipped: not configured")
-				} else {
-					e.logger.Warn("spotify enrichment failed", zap.Error(err))
-				}
-			}
-		}()
+	for _, s := range allSources {
+		if !enabled[s] {
+			sourceResults = append(sourceResults, SourceResult{Source: s, Status: SourceStatusSkipped})
+		}
 	}
-
-	if runSource(SourceLRCLib) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			var err error
-			lrcResult, err = e.lrclib.SearchLyrics(ctx, query)
-			if err != nil {
-				e.logger.Warn("lrclib enrichment failed", zap.Error(err))
-			}
-		}()
-	}
-
-	wg.Wait()
 
 	result := MergeResults(mbResult, lfmResult, spotResult, lrcResult)
+	result.SourceResults = sourceResults
 	return &result, nil
+}
+
+// resolveScope determines which sources are enabled based on the variadic scope argument.
+// - No scope (or empty) => run all sources.
+// - Scope values may be Source constants ("musicbrainz", "lastfm", "spotify", "lrclib")
+//   or convenience groups: "all" (all), "lyrics" (lrclib), "cover" (all cover-capable),
+//   "artist" (lastfm + spotify).
+func resolveScope(scope []EnrichScope) func(Source) bool {
+	allowed := map[Source]bool{}
+
+	if len(scope) == 0 || len(scope[0]) == 0 {
+		return func(Source) bool { return true }
+	}
+
+	for _, s := range scope[0] {
+		switch strings.ToLower(string(s)) {
+		case "all":
+			allowed[SourceMusicBrainz] = true
+			allowed[SourceLastFM] = true
+			allowed[SourceSpotify] = true
+			allowed[SourceLRCLib] = true
+		case "lyrics":
+			allowed[SourceLRCLib] = true
+		case "cover":
+			allowed[SourceMusicBrainz] = true
+			allowed[SourceLastFM] = true
+			allowed[SourceSpotify] = true
+			allowed[SourceLRCLib] = true
+		case "artist":
+			allowed[SourceLastFM] = true
+			allowed[SourceSpotify] = true
+		default:
+			allowed[Source(s)] = true
+		}
+	}
+
+	return func(s Source) bool { return allowed[s] }
+}
+
+func (e *Enricher) logSourceError(source Source, err error) {
+	if errors.Is(err, ErrLastFMNotConfigured) {
+		e.logger.Debug("last.fm enrichment skipped: not configured")
+		return
+	}
+	if errors.Is(err, ErrSpotifyNotConfigured) {
+		e.logger.Debug("spotify enrichment skipped: not configured")
+		return
+	}
+	e.logger.Warn("enrichment source failed",
+		zap.String("source", string(source)),
+		zap.Error(err),
+	)
 }
 
 func SerializeResult(result *EnrichmentResult) (string, error) {
@@ -143,6 +251,9 @@ func DeserializeResult(raw string) (*EnrichmentResult, error) {
 	}
 	if result.Suggestions == nil {
 		result.Suggestions = []EnrichedSuggestion{}
+	}
+	if result.SourceResults == nil {
+		result.SourceResults = []SourceResult{}
 	}
 	return &result, nil
 }

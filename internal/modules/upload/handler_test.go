@@ -56,6 +56,11 @@ func (m *mockService) AttachFile(ctx context.Context, draftID, userID, storageKe
 	return args.Error(0)
 }
 
+func (m *mockService) AttachCover(ctx context.Context, draftID, userID, storageKey, fileURL string) error {
+	args := m.Called(ctx, draftID, userID, storageKey, fileURL)
+	return args.Error(0)
+}
+
 func (m *mockService) AddCoUploader(ctx context.Context, trackID int64, req CoUploaderRequest) (CoUploader, error) {
 	args := m.Called(ctx, trackID, req)
 	return args.Get(0).(CoUploader), args.Error(1)
@@ -121,6 +126,16 @@ func (m *mockStorage) PresignPut(ctx context.Context, key string, contentType st
 func (m *mockStorage) Copy(ctx context.Context, srcKey, dstKey string) error {
 	args := m.Called(ctx, srcKey, dstKey)
 	return args.Error(0)
+}
+
+func (m *mockStorage) GetObjectRange(ctx context.Context, key string, start, length int64) (io.ReadCloser, error) {
+	args := m.Called(ctx, key, start, length)
+	return args.Get(0).(io.ReadCloser), args.Error(1)
+}
+
+func (m *mockStorage) Stat(ctx context.Context, key string) (platformstorage.ObjectInfo, error) {
+	args := m.Called(ctx, key)
+	return args.Get(0).(platformstorage.ObjectInfo), args.Error(1)
 }
 
 var _ platformstorage.Storage = (*mockStorage)(nil)

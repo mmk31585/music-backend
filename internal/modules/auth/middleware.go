@@ -21,16 +21,24 @@ const (
 // RoleHierarchyFetcher is a function type for fetching role hierarchy level
 type RoleHierarchyFetcher func(ctx context.Context, roleSlug string) (int, error)
 
+// BlocklistChecker checks whether a JWT JTI (token ID) has been revoked.
+// Returns true if the token is blocklisted (should be rejected).
+type BlocklistChecker func(jti string) (bool, error)
+
 // AuthMiddleware returns a Gin middleware that validates JWT tokens
 // and stores user ID, role, and hierarchy level in the Gin context.
-// Performs per-request DB validation: checks users.is_active and DB role.
-func AuthMiddleware(tokens *TokenManager, userRepo RepositoryInterface, fetchHierarchy ...RoleHierarchyFetcher) gin.HandlerFunc {
+func AuthMiddleware(tokens *TokenManager, userRepo RepositoryInterface, blocklist BlocklistChecker, fetchHierarchy ...RoleHierarchyFetcher) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		header := c.GetHeader("Authorization")
 		if header == "" {
-			response.Error(c, ErrUnauthorized())
-			c.Abort()
-			return
+			// Fall back to query parameter for media streaming (e.g. <audio> elements)
+			if token := c.Query("token"); token != "" {
+				header = "Bearer " + token
+			} else {
+				response.Error(c, ErrUnauthorized())
+				c.Abort()
+				return
+			}
 		}
 
 		parts := strings.SplitN(header, " ", 2)
@@ -45,6 +53,16 @@ func AuthMiddleware(tokens *TokenManager, userRepo RepositoryInterface, fetchHie
 			response.Error(c, err)
 			c.Abort()
 			return
+		}
+
+		// Check blocklist for revoked access tokens
+		if blocklist != nil {
+			blocked, berr := blocklist(claims.RegisteredClaims.ID)
+			if berr == nil && blocked {
+				response.Error(c, ErrUnauthorized())
+				c.Abort()
+				return
+			}
 		}
 
 		// Per-request DB validation: check user is_active and get actual role.

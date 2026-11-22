@@ -30,6 +30,9 @@ type MediaAsset struct {
 	CreatedBy *uuid.UUID `db:"created_by" json:"createdBy,omitempty"`
 	CreatedAt time.Time  `db:"created_at" json:"createdAt"`
 	UpdatedAt *time.Time `db:"updated_at" json:"updatedAt,omitempty"`
+
+	Status         string  `db:"status" json:"status"`
+	IdempotencyKey *string `db:"idempotency_key" json:"idempotencyKey,omitempty"`
 }
 
 type CreateMediaRequest struct {
@@ -50,4 +53,7 @@ type CreateMediaRequest struct {
 	OriginalFilename *string
 	Metadata         string
 	CreatedBy        *uuid.UUID
+
+	Status         string
+	IdempotencyKey *string
 }

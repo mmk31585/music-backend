@@ -43,9 +43,9 @@ func RegisterPublicRoutes(rg *gin.RouterGroup, h Handlers, mw ...gin.HandlerFunc
 
 		cg.GET("/tracks", h.Track.ListPublic)
 		cg.GET("/tracks/random", h.Track.Random)
-		cg.GET("/tracks/:trackID", h.Track.Get)
-		cg.GET("/tracks/:trackID/credits", h.Track.Credits)
-		cg.GET("/tracks/:trackID/artists", h.Track.Artists)
+		cg.GET("/tracks/:trackId", h.Track.Get)
+		cg.GET("/tracks/:trackId/credits", h.Track.Credits)
+		cg.GET("/tracks/:trackId/artists", h.Track.Artists)
 
 		cg.GET("/genres", h.Genre.List)
 		cg.GET("/genres/:genreID", h.Genre.Get)
@@ -82,11 +82,11 @@ func RegisterAdminRoutes(rg *gin.RouterGroup, h Handlers, authMW gin.HandlerFunc
 	{
 		tracks.GET("", h.Track.ListAdmin)
 		tracks.POST("", h.Track.Create)
-		tracks.PATCH("/:trackID", h.Track.Update)
-		tracks.DELETE("/:trackID", h.Track.Delete)
-		tracks.PUT("/:trackID/credits", h.Track.ReplaceCredits)
-		tracks.PUT("/:trackID/artists", h.Track.ReplaceArtists)
-		tracks.POST("/:trackID/enrich", h.Enrich.EnrichTrack)
+		tracks.PATCH("/:trackId", h.Track.Update)
+		tracks.DELETE("/:trackId", h.Track.Delete)
+		tracks.PUT("/:trackId/credits", h.Track.ReplaceCredits)
+		tracks.PUT("/:trackId/artists", h.Track.ReplaceArtists)
+		tracks.POST("/:trackId/enrich", h.Enrich.EnrichTrack)
 		tracks.POST("/enrich-all", h.Enrich.EnrichAllTracks)
 	}
 

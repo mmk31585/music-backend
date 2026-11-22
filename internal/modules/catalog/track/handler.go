@@ -96,7 +96,7 @@ func (h *Handler) ListAdmin(c *gin.Context) {
 // @Failure 500 {object} map[string]interface{}
 // @Router /tracks/{trackID} [get]
 func (h *Handler) Get(c *gin.Context) {
-	item, err := h.service.GetByID(c.Request.Context(), c.Param("trackID"))
+	item, err := h.service.GetByID(c.Request.Context(), c.Param("trackId"))
 	if errors.Is(err, common.ErrNotFound) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "track not found"})
 		return
@@ -178,7 +178,7 @@ func (h *Handler) Update(c *gin.Context) {
 		return
 	}
 
-	item, err := h.service.Update(c.Request.Context(), c.Param("trackID"), req)
+	item, err := h.service.Update(c.Request.Context(), c.Param("trackId"), req)
 	if errors.Is(err, common.ErrNotFound) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "track not found"})
 		return
@@ -192,7 +192,7 @@ func (h *Handler) Update(c *gin.Context) {
 		return
 	}
 	if err != nil {
-		slog.Error("failed to update track", "trackID", c.Param("trackID"), "error", err)
+		slog.Error("failed to update track", "trackID", c.Param("trackId"), "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -211,7 +211,7 @@ func (h *Handler) Update(c *gin.Context) {
 // @Failure 500 {object} map[string]interface{}
 // @Router /tracks/{trackID} [delete]
 func (h *Handler) Delete(c *gin.Context) {
-	err := h.service.Delete(c.Request.Context(), c.Param("trackID"))
+	err := h.service.Delete(c.Request.Context(), c.Param("trackId"))
 	if errors.Is(err, common.ErrNotFound) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "track not found"})
 		return
@@ -247,7 +247,7 @@ func (h *Handler) Random(c *gin.Context) {
 }
 
 func (h *Handler) Credits(c *gin.Context) {
-	items, err := h.service.ListCredits(c.Request.Context(), c.Param("trackID"))
+	items, err := h.service.ListCredits(c.Request.Context(), c.Param("trackId"))
 	if errors.Is(err, common.ErrInvalidInput) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid track id"})
 		return
@@ -267,7 +267,7 @@ func (h *Handler) ReplaceCredits(c *gin.Context) {
 		return
 	}
 
-	items, err := h.service.ReplaceCredits(c.Request.Context(), c.Param("trackID"), req)
+	items, err := h.service.ReplaceCredits(c.Request.Context(), c.Param("trackId"), req)
 	if errors.Is(err, common.ErrInvalidInput) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid track id or credits"})
 		return
@@ -285,7 +285,7 @@ func (h *Handler) ReplaceCredits(c *gin.Context) {
 }
 
 func (h *Handler) Artists(c *gin.Context) {
-	trackID := c.Param("trackID")
+	trackID := c.Param("trackId")
 
 	items, err := h.service.ListArtists(c.Request.Context(), trackID)
 	if err != nil {
@@ -307,7 +307,7 @@ func (h *Handler) Artists(c *gin.Context) {
 }
 
 func (h *Handler) ReplaceArtists(c *gin.Context) {
-	trackID := c.Param("trackID")
+	trackID := c.Param("trackId")
 
 	var req []TrackArtistRequest
 	if err := c.ShouldBindJSON(&req); err != nil {

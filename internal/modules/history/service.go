@@ -15,8 +15,8 @@ package history
 //      - track_duration_ms (no denominator to compute completion % from)
 //   4. The Record endpoint is not exposed publicly yet — only consumed via
 //      the event handler from player events.
-//   5. There is a separate play_history table in the library module that
-//      tracks play counts via an explicit REST endpoint. The taste profile
+//   5. The library module's Record endpoint also writes to listening_history
+//      (formerly play_history, unified in migration 000066). The taste profile
 //      system uses listening_history as its primary source.
 // What this Phase adds:
 //   - session_id, track_duration_ms, completion_percent, signal_type

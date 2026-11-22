@@ -45,8 +45,8 @@ func (m *mockUserRepo) RevokeSessionByID(ctx context.Context, sessionID string) 
 	return false, nil
 }
 
-func (m *mockUserRepo) RotateSession(ctx context.Context, oldSessionID, userID, refreshToken string, userAgent, ipAddress *string, expiresAt time.Time) (bool, error) {
-	return false, nil
+func (m *mockUserRepo) RotateSession(ctx context.Context, sessionID string, newRefreshToken string, userAgent *string, ipAddress *string, expiresAt time.Time) (bool, error) {
+	return true, nil
 }
 func (m *mockUserRepo) ListUsers(ctx context.Context, params ListUsersParams) ([]User, int, error) {
 	return nil, 0, nil
@@ -82,7 +82,7 @@ func TestAuthMiddleware_RejectsInactiveUser(t *testing.T) {
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(AuthMiddleware(tm, repo))
+	r.Use(	AuthMiddleware(tm, repo, nil))
 	r.GET("/protected", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	req := httptest.NewRequest(http.MethodGet, "/protected", nil)
@@ -110,7 +110,7 @@ func TestAuthMiddleware_UsesDBRoleNotJWTClaim(t *testing.T) {
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(AuthMiddleware(tm, repo, fetch))
+	r.Use(AuthMiddleware(tm, repo, nil, fetch))
 	r.GET("/protected", func(c *gin.Context) {
 		assert.Equal(t, "user", UserRoleFromContext(c))
 		assert.Equal(t, 10, UserHierarchyLevelFromContext(c))
@@ -136,7 +136,7 @@ func TestAuthMiddleware_RejectsUnknownUser(t *testing.T) {
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(AuthMiddleware(tm, repo))
+	r.Use(	AuthMiddleware(tm, repo, nil))
 	r.GET("/protected", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	req := httptest.NewRequest(http.MethodGet, "/protected", nil)

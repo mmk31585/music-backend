@@ -42,6 +42,11 @@ func (m *mockAuthService) Logout(ctx context.Context, req LogoutRequest) error {
 	return args.Error(0)
 }
 
+func (m *mockAuthService) BlockAccessToken(ctx context.Context, tokenString string) error {
+	args := m.Called(ctx, tokenString)
+	return args.Error(0)
+}
+
 func (m *mockAuthService) Me(ctx context.Context, userID string) (MeResponse, error) {
 	args := m.Called(ctx, userID)
 	return args.Get(0).(MeResponse), args.Error(1)

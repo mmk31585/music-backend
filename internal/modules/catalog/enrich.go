@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"sync"
 	"time"
 
 	album "music/internal/modules/catalog/album"
@@ -14,6 +13,8 @@ import (
 	lyricsMod "music/internal/modules/lyrics"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )
 
@@ -29,7 +30,7 @@ type EnrichHandler struct {
 	lastFMClient   enrichment.LastFMClient
 	spotifyClient  enrichment.SpotifyClient
 	logger         *zap.Logger
-	enrichMutex    sync.Mutex
+	rdb            *redis.Client
 }
 
 func NewEnrichHandler(
@@ -43,6 +44,7 @@ func NewEnrichHandler(
 	lastFMClient enrichment.LastFMClient,
 	spotifyClient enrichment.SpotifyClient,
 	logger *zap.Logger,
+	rdb *redis.Client,
 ) *EnrichHandler {
 	return &EnrichHandler{
 		enricher:       enricher,
@@ -55,19 +57,20 @@ func NewEnrichHandler(
 		lastFMClient:   lastFMClient,
 		spotifyClient:  spotifyClient,
 		logger:         logger,
+		rdb:            rdb,
 	}
 }
 
 // EnrichTrack runs full enrichment for a single catalog track.
 // Scope query param: "all" (default), "lyrics", "cover", "artist"
 func (h *EnrichHandler) EnrichTrack(c *gin.Context) {
-	trackID := c.Param("trackID")
+	trackID := c.Param("trackId")
 	if trackID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "track id is required"})
 		return
 	}
 
-	scope := c.DefaultQuery("scope", "all")
+	scopeStr := c.DefaultQuery("scope", "all")
 
 	tr, err := h.trackSvc.GetByID(c.Request.Context(), trackID)
 	if err != nil {
@@ -79,7 +82,8 @@ func (h *EnrichHandler) EnrichTrack(c *gin.Context) {
 	artistName := h.getArtistName(c.Request.Context(), tr)
 
 	// Run enrichment
-	result, err := h.enricher.Enrich(c.Request.Context(), tr.Title, artistName, "", tr.DurationSeconds)
+	scope := enrichment.ParseScope(scopeStr)
+	result, err := h.enricher.Enrich(c.Request.Context(), tr.Title, artistName, "", tr.DurationSeconds, scope)
 	if err != nil {
 		h.logger.Error("enrichment failed", zap.String("track_id", trackID), zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "enrichment failed: " + err.Error()})
@@ -93,7 +97,7 @@ func (h *EnrichHandler) EnrichTrack(c *gin.Context) {
 	}
 
 	// Apply enrichment based on scope
-	if scope == "all" || scope == "lyrics" {
+	if enrichment.ScopeContains(scope, enrichment.SourceLRCLib) {
 		h.applyLyrics(c.Request.Context(), trackID, result)
 	}
 
@@ -180,11 +184,45 @@ func (h *EnrichHandler) applyLyrics(ctx context.Context, trackID string, result 
 }
 
 func (h *EnrichHandler) EnrichAllBackground(ctx context.Context) {
-	if !h.enrichMutex.TryLock() {
-		h.logger.Warn("enrich-all already in progress, skipping")
+	// Redis-based distributed lock: only one instance (API or worker) runs enrich-all at a time.
+	if h.rdb == nil {
+		h.logger.Warn("redis unavailable, skipping enrich-all")
 		return
 	}
-	defer h.enrichMutex.Unlock()
+	lockKey := "catalog:enrich-all:lock"
+	lockTTL := 30 * time.Minute
+	lockToken := uuid.NewString()
+
+	acquired, err := h.rdb.SetNX(ctx, lockKey, lockToken, lockTTL).Result()
+	if err != nil {
+		h.logger.Warn("failed to acquire enrich-all lock", zap.Error(err))
+		return
+	}
+	if !acquired {
+		h.logger.Info("enrich-all already in progress, skipping")
+		return
+	}
+
+	// Renew the lock periodically during the long-running enrich-all so it
+	// doesn't expire mid-run, and delete only our own lock on release.
+	renewCtx, cancelRenew := context.WithCancel(ctx)
+	defer cancelRenew()
+	go func() {
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-renewCtx.Done():
+				return
+			case <-ticker.C:
+				if _, err := h.rdb.Expire(ctx, lockKey, lockTTL).Result(); err != nil {
+					h.logger.Warn("failed to renew enrich-all lock", zap.Error(err))
+					return
+				}
+			}
+		}
+	}()
+	defer h.rdb.Eval(ctx, `if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end`, []string{lockKey}, lockToken)
 
 	tracks, err := h.trackSvc.List(ctx, 10000, 0, false)
 	if err != nil {
@@ -194,39 +232,85 @@ func (h *EnrichHandler) EnrichAllBackground(ctx context.Context) {
 
 	h.logger.Info("starting enrich-all", zap.Int("count", len(tracks)))
 
-	for _, tr := range tracks {
+	var (
+		successCount int
+		failCount    int
+		skipCount    int
+	)
+
+	for i, tr := range tracks {
 		select {
 		case <-ctx.Done():
+			h.logger.Warn("enrich-all cancelled",
+				zap.Int("processed", i),
+				zap.Int("success", successCount),
+				zap.Int("failed", failCount),
+				zap.Int("skipped", skipCount),
+			)
 			return
 		default:
 		}
 
-		func(track track.Track) {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
+		artistName := h.getArtistName(ctx, &tr)
 
-			artistName := h.getArtistName(ctx, &track)
-			result, err := h.enricher.Enrich(ctx, track.Title, artistName, "", track.DurationSeconds)
-			if err != nil {
-				h.logger.Warn("enrichment failed for track",
-					zap.String("track_id", track.ID.String()),
-					zap.Error(err),
-				)
-				return
-			}
-
-			h.applyLyrics(ctx, track.ID.String(), result)
-			h.logger.Info("enriched track",
-				zap.String("track_id", track.ID.String()),
-				zap.String("title", track.Title),
-				zap.Int("suggestions", len(result.Suggestions)),
+		// Skip if already enriched (lyrics exist)
+		_, lyricErr := h.lyricsService.GetLyricsByTrackAndLanguage(ctx, tr.ID.String(), "en")
+		if lyricErr == nil {
+			skipCount++
+			h.logger.Debug("track already enriched, skipping",
+				zap.String("track_id", tr.ID.String()),
+				zap.String("title", tr.Title),
 			)
-		}(tr)
+			time.Sleep(1 * time.Second) // rate limit
+			continue
+		}
+
+		trCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+
+		result, err := h.enricher.Enrich(trCtx, tr.Title, artistName, "", tr.DurationSeconds)
+		cancel()
+
+		if err != nil {
+			failCount++
+			h.logger.Warn("enrichment failed for track",
+				zap.String("track_id", tr.ID.String()),
+				zap.String("title", tr.Title),
+				zap.Error(err),
+			)
+			time.Sleep(1 * time.Second) // rate limit
+			continue
+		}
+
+		// Track how many sources actually returned data.
+		hasData := false
+		for _, sr := range result.SourceResults {
+			if sr.Status == enrichment.SourceStatusSuccess {
+				hasData = true
+				break
+			}
+		}
+		if !hasData {
+			skipCount++
+		} else {
+			successCount++
+		}
+
+		h.applyLyrics(trCtx, tr.ID.String(), result)
+		h.logger.Info("enriched track",
+			zap.String("track_id", tr.ID.String()),
+			zap.String("title", tr.Title),
+			zap.Int("suggestions", len(result.Suggestions)),
+		)
 
 		time.Sleep(1 * time.Second) // rate limit
 	}
 
-	h.logger.Info("enrich-all completed")
+	h.logger.Info("enrich-all completed",
+		zap.Int("total", len(tracks)),
+		zap.Int("success", successCount),
+		zap.Int("failed", failCount),
+		zap.Int("skipped", skipCount),
+	)
 }
 
 // EnrichArtist looks up artist info from external sources and updates the record.
@@ -472,7 +556,7 @@ func (h *EnrichHandler) EnrichAlbum(c *gin.Context) {
 	go func() {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 		defer cancel()
-		result, err := h.enricher.Enrich(ctx, albumTitle, artistName, albumTitle, 0)
+		result, err := h.enricher.Enrich(ctx, albumTitle, artistName, albumTitle, 0, enrichment.ParseScope("cover"))
 		if err != nil || result == nil {
 			lastfmCh <- coverResult{err: err}
 			return

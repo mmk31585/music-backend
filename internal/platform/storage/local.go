@@ -98,6 +98,35 @@ func (s *LocalStorage) Exists(ctx context.Context, key string) (bool, error) {
 	return true, nil
 }
 
+// Stat returns metadata for a local file. It returns ErrNotFound when the
+// file does not exist. Keys are sanitized via safePath to prevent path
+// traversal and absolute paths.
+func (s *LocalStorage) Stat(ctx context.Context, key string) (ObjectInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return ObjectInfo{}, err
+	}
+
+	path, err := s.safePath(key)
+	if err != nil {
+		return ObjectInfo{}, err
+	}
+
+	fi, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return ObjectInfo{}, ErrNotFound
+		}
+		return ObjectInfo{}, err
+	}
+
+	info := ObjectInfo{
+		Size:    fi.Size(),
+		ModTime: fi.ModTime(),
+	}
+
+	return info, nil
+}
+
 func (s *LocalStorage) GetURL(ctx context.Context, key string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
@@ -112,9 +141,9 @@ func (s *LocalStorage) GetURL(ctx context.Context, key string) (string, error) {
 	return s.baseURL + "/" + key, nil
 }
 
-// PresignPut is not supported for local storage. Returns an error.
+// PresignPut for local storage returns the direct file URL (local dev fallback).
 func (s *LocalStorage) PresignPut(ctx context.Context, key string, contentType string, ttl time.Duration) (string, error) {
-	return "", errors.New("presigned PUT not supported for local storage driver")
+	return s.baseURL + "/" + key, nil
 }
 
 func (s *LocalStorage) Get(ctx context.Context, key string) ([]byte, error) {
@@ -145,6 +174,38 @@ func (s *LocalStorage) GetObject(ctx context.Context, key string) (io.ReadCloser
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
+	}
+
+	return f, nil
+}
+
+// GetObjectRange returns an io.ReadCloser for streaming a byte range from local file.
+// If length <= 0, reads from start to end of file.
+func (s *LocalStorage) GetObjectRange(ctx context.Context, key string, start, length int64) (io.ReadCloser, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	path, err := s.safePath(key)
+	if err != nil {
+		return nil, err
+	}
+
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+
+	if start > 0 {
+		_, err = f.Seek(start, io.SeekStart)
+		if err != nil {
+			f.Close()
+			return nil, err
+		}
+	}
+
+	if length > 0 {
+		return io.NopCloser(io.LimitReader(f, length)), nil
 	}
 
 	return f, nil
@@ -186,6 +247,9 @@ func (s *LocalStorage) Copy(ctx context.Context, srcKey, dstKey string) error {
 }
 
 func (s *LocalStorage) safePath(key string) (string, error) {
+	// Strip leading slashes so keys like "/uploads/..." are treated as relative.
+	key = strings.TrimLeft(key, "/")
+
 	cleanKey := filepath.Clean(key)
 
 	if cleanKey == "." || cleanKey == "" {

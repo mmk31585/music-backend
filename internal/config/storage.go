@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"strconv"
 	"strings"
@@ -8,7 +9,8 @@ import (
 )
 
 type StorageConfig struct {
-	Driver string
+	Driver     string
+	StreamMode string // "redirect" or "proxy"
 
 	Local LocalStorageConfig
 	S3    S3StorageConfig
@@ -33,7 +35,7 @@ type S3StorageConfig struct {
 	PresignTTL      time.Duration
 }
 
-func loadStorageConfig() StorageConfig {
+func loadStorageConfig() (StorageConfig, error) {
 	driver := os.Getenv("STORAGE_DRIVER")
 	if driver == "" {
 		driver = "local"
@@ -95,7 +97,7 @@ func loadStorageConfig() StorageConfig {
 		}
 	}
 
-	return StorageConfig{
+	cfg := StorageConfig{
 		Driver: driver,
 
 		Local: LocalStorageConfig{
@@ -117,4 +119,44 @@ func loadStorageConfig() StorageConfig {
 			PresignTTL:      time.Duration(presignTTL) * time.Second,
 		},
 	}
+
+	// StreamMode: "redirect" serves 302 to presigned URL (production S3), "proxy"
+	// streams bytes through the Go backend (local dev / fallback). Default: redirect
+	// when S3 with presigned URLs, otherwise proxy.
+	streamMode := os.Getenv("STREAM_MODE")
+	if streamMode == "" {
+		if driver == "s3" && presignURLs {
+			streamMode = "redirect"
+		} else {
+			streamMode = "proxy"
+		}
+	}
+	switch streamMode {
+	case "redirect", "proxy":
+		// valid
+	default:
+		return StorageConfig{}, errors.New("STREAM_MODE must be 'redirect' or 'proxy'")
+	}
+	cfg.StreamMode = streamMode
+
+	if err := cfg.Validate(); err != nil {
+		return StorageConfig{}, err
+	}
+
+	return cfg, nil
+}
+
+// Validate checks the storage configuration for consistency. For the S3
+// driver, either presigned URLs or a public base URL must be configured,
+// otherwise GetURL cannot produce a usable URL at request time.
+func (cfg StorageConfig) Validate() error {
+	if cfg.Driver == "s3" {
+		if !cfg.S3.PresignURLs && cfg.S3.PublicBaseURL == "" {
+			return errors.New("S3 storage requires either S3_PRESIGN_URLS=true or S3_PUBLIC_BASE_URL to be set; GetURL cannot produce a URL otherwise")
+		}
+		if cfg.S3.Bucket == "" {
+			return errors.New("S3 storage requires S3_BUCKET (or S3_BUCKET_NAME / AWS_RESOURCE_ARN) to be set")
+		}
+	}
+	return nil
 }

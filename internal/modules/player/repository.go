@@ -4,12 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"log"
+	"net/http"
 
 	"github.com/jmoiron/sqlx"
+
+	apperrors "music/internal/common/errors"
 )
 
-var ErrTrackNotFound = errors.New("track not found")
+var ErrTrackNotFound = apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "track not found", nil)
 
 type Repository struct {
 	db *sqlx.DB
@@ -51,7 +53,6 @@ func (r *Repository) GetTrackForPlayback(ctx context.Context, id string) (*Playb
 		&track.IsPublic,
 		&track.CreatedAt,
 	)
-	log.Print(track)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrTrackNotFound
@@ -67,4 +68,30 @@ func (r *Repository) IncrementPlayCount(ctx context.Context, trackID string) err
 	query := `UPDATE tracks SET play_count = COALESCE(play_count, 0) + 1 WHERE id = $1`
 	_, err := r.db.ExecContext(ctx, query, trackID)
 	return err
+}
+
+// RecordPlay atomically increments play_count and records the play in
+// listening_history within a single transaction.
+func (r *Repository) RecordPlay(ctx context.Context, trackID, userID string, duration int, completed bool) error {
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE tracks SET play_count = COALESCE(play_count, 0) + 1 WHERE id = $1`,
+		trackID,
+	); err != nil {
+		return err
+	}
+
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO listening_history (user_id, track_id, duration, completed) VALUES ($1, $2, $3, $4)`,
+		userID, trackID, duration, completed,
+	); err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }

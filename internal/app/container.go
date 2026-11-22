@@ -41,6 +41,7 @@ import (
 	"music/internal/modules/permissions"
 	"music/internal/modules/player"
 	"music/internal/modules/playlist"
+	publicmedia "music/internal/modules/public/media"
 	"music/internal/modules/queue"
 	"music/internal/modules/reactions"
 	"music/internal/modules/recommendation"
@@ -52,6 +53,7 @@ import (
 	"music/internal/modules/video"
 	"music/internal/platform/events"
 	platformstorage "music/internal/platform/storage"
+	"music/internal/platform/streaming"
 	"music/internal/platform/ws"
 
 	"github.com/gin-gonic/gin"
@@ -68,8 +70,8 @@ type Container struct {
 	RDB   *redis.Client
 	WSHub *ws.Hub
 
-	// Lifecycle context for background goroutines managed by the container.
-	// These are wired from the App's context and WaitGroup.
+	PresenceManager *ws.PresenceManager
+
 	enrichCtx  context.Context
 	enrichDone context.CancelFunc
 
@@ -80,6 +82,8 @@ type Container struct {
 	AdminMW        gin.HandlerFunc
 	ModeratorMW    gin.HandlerFunc
 	TokenManager   *auth.TokenManager
+
+	StreamLimiter *streaming.Limiter
 
 	HealthHandler   *health.Handler
 	FeaturesHandler *features.Handler
@@ -98,6 +102,9 @@ type Container struct {
 
 	MediaService *media.Service
 	MediaHandler *media.Handler
+
+	PublicMediaService *publicmedia.Service
+	PublicMediaHandler *publicmedia.Handler
 
 	ArtistService *artist.Service
 	ArtistHandler *artist.Handler
@@ -235,6 +242,7 @@ func NewContainer(a *App) *Container {
 	c.buildReputation()
 	c.buildUpload()
 	c.buildMedia(a)
+	c.buildPublicMedia(a)
 	c.buildCatalog()
 	c.buildLyrics(a)
 	c.buildCovers(a)
@@ -250,7 +258,7 @@ func NewContainer(a *App) *Container {
 	c.buildAnalytics()
 	c.buildNotification()
 	c.buildSubscription()
-	c.buildPlayer()
+	c.buildPlayer(a)
 	c.buildIngestion(a)
 	c.buildEnrich()
 	c.buildSearch(a)
@@ -322,14 +330,23 @@ func (c *Container) buildAuth(a *App) {
 		a.Config.Auth.JWTRefreshSecret,
 		a.Config.Auth.AccessTTL,
 		a.Config.Auth.RefreshTTL,
-	)
+	).WithRedis(a.Redis)
 
 	authRepo := auth.NewRepository(a.DB)
 	c.AuthService = auth.NewServiceWithPublisher(authRepo, tokenManager, c.Bus)
 	c.AuthHandler = auth.NewHandler(c.AuthService, a.Validator)
 
 	permRepo := permissions.NewRepository(a.DB)
-	c.AuthMW = auth.AuthMiddleware(tokenManager, authRepo, permRepo.GetRoleHierarchyLevel)
+
+	// Redis-backed blocklist for revoked access token JTIs
+	blocklist := func(jti string) (bool, error) {
+		if a.Redis == nil {
+			return false, nil
+		}
+		n, err := a.Redis.Exists(a.ctx, "jwt:blocklist:"+jti).Result()
+		return n > 0, err
+	}
+	c.AuthMW = auth.AuthMiddleware(tokenManager, authRepo, blocklist, permRepo.GetRoleHierarchyLevel)
 	c.OptionalAuthMW = auth.OptionalAuthMiddleware(tokenManager, permRepo.GetRoleHierarchyLevel)
 	c.AdminMW = auth.RequireRoleHierarchical(permRepo.GetRoleHierarchyLevel, "admin")
 	c.ModeratorMW = auth.RequireRoleHierarchical(permRepo.GetRoleHierarchyLevel, "moderator", "admin")
@@ -386,10 +403,17 @@ func (c *Container) buildMedia(a *App) {
 			"video/x-matroska",
 		},
 		StorageProviderName: a.Config.Storage.Driver,
-	})
+	}, a.Logger)
 
 	c.MediaHandler = media.NewHandler(c.MediaService)
 }
+
+func (c *Container) buildPublicMedia(_ *App) {
+	publicMediaRepo := publicmedia.NewRepository(c.SQLX, c.Storage)
+	c.PublicMediaService = publicmedia.NewService(publicMediaRepo)
+	c.PublicMediaHandler = publicmedia.NewHandler(c.PublicMediaService, c.RDB)
+}
+
 func (c *Container) buildCatalog() {
 	artistRepo := artist.NewRepository(c.SQLX)
 	c.ArtistService = artist.NewService(artistRepo)
@@ -426,6 +450,7 @@ func (c *Container) buildEnrich() {
 		c.LastFMClient,
 		c.SpotifyClient,
 		zap.L(),
+		c.RDB,
 	)
 }
 
@@ -546,10 +571,14 @@ func (c *Container) buildSubscription() {
 	c.SubscriptionService = subscription.NewService(subscriptionRepo, c.Bus)
 	c.SubscriptionHandler = subscription.NewHandler(c.SubscriptionService)
 }
-func (c *Container) buildPlayer() {
+func (c *Container) buildPlayer(a *App) {
 	playerRepo := player.NewRepository(c.SQLX)
-	c.PlayerService = player.NewService(playerRepo, c.Storage, c.Bus)
-	c.PlayerHandler = player.NewHandler(c.PlayerService)
+	c.PlayerService = player.NewService(playerRepo, c.Storage, c.Bus, a.Logger, a.Config.Storage.StreamMode)
+
+	if c.StreamLimiter == nil {
+		c.StreamLimiter = streaming.NewLimiter(100)
+	}
+	c.PlayerHandler = player.NewHandler(c.PlayerService, c.StreamLimiter)
 }
 
 func (c *Container) buildIngestion(a *App) {
@@ -563,7 +592,7 @@ func (c *Container) buildIngestion(a *App) {
 	mbClient := enrichment.NewMusicBrainzClient(enrichCfg.MusicBrainz)
 	lfmClient := enrichment.NewLastFMClient(enrichCfg.LastFM)
 	c.LastFMClient = lfmClient
-	spotClient := enrichment.NewSpotifyClient(enrichCfg.Spotify)
+	spotClient := enrichment.NewSpotifyClient(enrichCfg.Spotify, zap.L())
 	c.SpotifyClient = spotClient
 	lrcClient := enrichment.NewLRCLibClient()
 
@@ -571,7 +600,7 @@ func (c *Container) buildIngestion(a *App) {
 	c.Enricher = enricher
 
 	c.IngestionFinalization = finalization.NewService(c.SQLX, c.Storage, zap.L())
-	c.IngestionService = ingestion.NewService(c.Storage, ingestionRepo, enricher, c.TrackService)
+	c.IngestionService = ingestion.NewService(c.Storage, ingestionRepo, enricher, c.TrackService, zap.L())
 	c.IngestionHandler = ingestion.NewHandler(c.IngestionService)
 	c.IngestionHandler.SetFinalizer(c.IngestionFinalization)
 
@@ -616,12 +645,28 @@ func (c *Container) buildModeration() {
 
 func (c *Container) buildSocial(a *App) {
 	c.WSHub = ws.NewHub(a.Logger, a.Config.CORS.AllowedOrigins)
+
+	// Wire up Redis pub/sub bridge for cross-instance WebSocket broadcasts.
+	if c.RDB != nil {
+		c.WSHub.SetRedisClient(c.RDB)
+		c.WSHub.StartRedisSubscriber(a.AddBackground())
+	}
+
 	wsCtx := a.AddBackground()
 	go func() {
 		defer a.BackgroundDone()
 		if err := c.WSHub.Run(wsCtx); err != nil && err != context.Canceled {
 			a.Logger.Error("ws hub exited with error", zap.Error(err))
 		}
+	}()
+
+	presenceManager := ws.NewPresenceManager(c.RDB, c.WSHub, a.Logger, 2*time.Minute)
+	c.PresenceManager = presenceManager
+
+	presenceCtx := a.AddBackground()
+	go func() {
+		defer a.BackgroundDone()
+		presenceManager.StartPresenceCleanup(presenceCtx, 5*time.Minute)
 	}()
 
 	socialRepo := social.NewRepository(c.SQLX)

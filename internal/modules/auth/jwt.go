@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 )
 
 type TokenManager struct {
@@ -16,13 +18,7 @@ type TokenManager struct {
 	refreshSecret []byte
 	accessTTL     time.Duration
 	refreshTTL    time.Duration
-}
-
-type Claims struct {
-	UserID string `json:"userId"`
-	Email  string `json:"email"`
-	Role   string `json:"role"`
-	jwt.RegisteredClaims
+	rdb           redis.UniversalClient
 }
 
 func NewTokenManager(accessSecret, refreshSecret string, accessTTL, refreshTTL time.Duration) *TokenManager {
@@ -32,6 +28,43 @@ func NewTokenManager(accessSecret, refreshSecret string, accessTTL, refreshTTL t
 		accessTTL:     accessTTL,
 		refreshTTL:    refreshTTL,
 	}
+}
+
+// WithRedis wires a Redis client so access tokens can be invalidated on logout
+// via a JTI blocklist.
+func (m *TokenManager) WithRedis(rdb redis.UniversalClient) *TokenManager {
+	m.rdb = rdb
+	return m
+}
+
+// BlockJTI adds a token JTI to the blocklist until the token's natural expiry.
+func (m *TokenManager) BlockJTI(ctx context.Context, jti string, ttl time.Duration) error {
+	if m.rdb == nil {
+		return nil
+	}
+	return m.rdb.Set(ctx, "jwt:blocklist:"+jti, "1", ttl).Err()
+}
+
+// IsBlocked reports whether a JTI is present in the blocklist.
+func (m *TokenManager) IsBlocked(ctx context.Context, jti string) (bool, error) {
+	if m.rdb == nil {
+		return false, nil
+	}
+	n, err := m.rdb.Exists(ctx, "jwt:blocklist:"+jti).Result()
+	return n > 0, err
+}
+
+// AccessTTL returns the access token TTL.
+func (m *TokenManager) AccessTTL() time.Duration { return m.accessTTL }
+
+// RefreshTTL returns the refresh token TTL.
+func (m *TokenManager) RefreshTTL() time.Duration { return m.refreshTTL }
+
+type Claims struct {
+	UserID string `json:"userId"`
+	Email  string `json:"email"`
+	Role   string `json:"role"`
+	jwt.RegisteredClaims
 }
 
 func (m *TokenManager) GenerateAccessToken(user User) (string, time.Time, error) {

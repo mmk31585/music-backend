@@ -67,8 +67,8 @@ func (m *mockRepo) RevokeSessionByID(ctx context.Context, sessionID string) (boo
 	return args.Bool(0), args.Error(1)
 }
 
-func (m *mockRepo) RotateSession(ctx context.Context, oldSessionID, userID, refreshToken string, userAgent, ipAddress *string, expiresAt time.Time) (bool, error) {
-	args := m.Called(ctx, oldSessionID, userID, refreshToken, userAgent, ipAddress, expiresAt)
+func (m *mockRepo) RotateSession(ctx context.Context, sessionID string, newRefreshToken string, userAgent *string, ipAddress *string, expiresAt time.Time) (bool, error) {
+	args := m.Called(ctx, sessionID, newRefreshToken, userAgent, ipAddress, expiresAt)
 	return args.Bool(0), args.Error(1)
 }
 
@@ -342,7 +342,7 @@ func TestService_Refresh_RotatesSessionAtomically(t *testing.T) {
 		Return(AuthSession{ID: "session-1", UserID: "user-1"}, nil)
 	repo.On("FindUserByID", mock.Anything, "user-1").Return(user, nil)
 	// Rotation must go through RotateSession, never CreateSession.
-	repo.On("RotateSession", mock.Anything, "session-1", "user-1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+	repo.On("RotateSession", mock.Anything, "session-1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(true, nil)
 
 	resp, err := svc.Refresh(context.Background(), RefreshRequest{RefreshToken: oldToken}, "agent", "127.0.0.1")
@@ -364,7 +364,7 @@ func TestService_Refresh_RejectsReusedToken(t *testing.T) {
 	repo.On("FindValidSessionByRefreshToken", mock.Anything, oldToken).
 		Return(AuthSession{ID: "session-1", UserID: "user-1"}, nil)
 	repo.On("FindUserByID", mock.Anything, "user-1").Return(user, nil)
-	repo.On("RotateSession", mock.Anything, "session-1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+	repo.On("RotateSession", mock.Anything, "session-1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(false, nil)
 
 	_, err = svc.Refresh(context.Background(), RefreshRequest{RefreshToken: oldToken}, "agent", "127.0.0.1")
