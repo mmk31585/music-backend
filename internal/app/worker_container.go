@@ -76,7 +76,7 @@ func (c *WorkerContainer) buildWorkers() {
 
 	mbClient := enrichment.NewMusicBrainzClient(enrichCfg.MusicBrainz)
 	lfmClient := enrichment.NewLastFMClient(enrichCfg.LastFM)
-	spotClient := enrichment.NewSpotifyClient(enrichCfg.Spotify)
+	spotClient := enrichment.NewSpotifyClient(enrichCfg.Spotify, c.App.Logger)
 	lrcClient := enrichment.NewLRCLibClient()
 	enricher := enrichment.NewEnricher(mbClient, lfmClient, spotClient, lrcClient, c.App.Logger)
 
@@ -104,7 +104,7 @@ func (c *WorkerContainer) buildWorkers() {
 		c.App.Logger.Fatal("failed to create storage for worker", zap.Error(err))
 	}
 
-	ingestionSvc := ingestion.NewService(storageClient, ingestionRepo, enricher, trackSvc)
+	ingestionSvc := ingestion.NewService(storageClient, ingestionRepo, enricher, trackSvc, c.App.Logger)
 
 	c.ImportWorker = importworker.NewImportWorker(
 		c.App.Logger,

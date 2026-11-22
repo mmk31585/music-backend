@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -37,6 +36,7 @@ type Service struct {
 	repo     *Repository
 	enricher *enrichment.Enricher
 	trackSvc trackCatalogService
+	logger   *zap.Logger
 }
 
 // trackCatalog.Service is defined in catalog/track package
@@ -44,12 +44,13 @@ type trackCatalogService interface {
 	Delete(ctx context.Context, id string) error
 }
 
-func NewService(storage platformstorage.Storage, repo *Repository, enricher *enrichment.Enricher, trackSvc trackCatalogService) *Service {
+func NewService(storage platformstorage.Storage, repo *Repository, enricher *enrichment.Enricher, trackSvc trackCatalogService, logger *zap.Logger) *Service {
 	return &Service{
 		storage:  storage,
 		repo:     repo,
 		enricher: enricher,
 		trackSvc: trackSvc,
+		logger:   logger,
 	}
 }
 
@@ -82,25 +83,25 @@ func (s *Service) EnrichDraft(ctx context.Context, draftID string, scope ...enri
 }
 
 func (s *Service) enrichAsync(draftID, title, artist, album string, durationSeconds int, scope ...enrichment.EnrichScope) {
-	defer func() {
-		if r := recover(); r != nil {
-			zap.L().Error("enrichment panicked", zap.String("draft_id", draftID), zap.Any("recover", r))
+		defer func() {
+			if r := recover(); r != nil {
+				s.logger.Error("enrichment panicked", zap.String("draft_id", draftID), zap.Any("recover", r))
+			}
+		}()
+
+		ctx := context.Background()
+
+		result, err := s.enricher.Enrich(ctx, title, artist, album, durationSeconds, scope...)
+		if err != nil {
+			s.logger.Error("enrichment failed", zap.String("draft_id", draftID), zap.Error(err))
+			_ = s.repo.UpdateDraftStatus(ctx, draftID, DraftStatusEnrichmentFailed)
+			return
 		}
-	}()
-
-	ctx := context.Background()
-
-	result, err := s.enricher.Enrich(ctx, title, artist, album, durationSeconds, scope...)
-	if err != nil {
-		zap.L().Error("enrichment failed", zap.String("draft_id", draftID), zap.Error(err))
-		_ = s.repo.UpdateDraftStatus(ctx, draftID, DraftStatusEnrichmentFailed)
-		return
-	}
 
 	if result.Spotify != nil {
 		if result.Spotify.AlbumCoverURL != "" {
 			if localURL, err := s.downloadAndStoreImage(ctx, result.Spotify.AlbumCoverURL, draftID, "album-cover"); err != nil {
-				zap.L().Warn("failed to download album cover", zap.String("draft_id", draftID), zap.Error(err))
+				s.logger.Warn("failed to download album cover", zap.String("draft_id", draftID), zap.Error(err))
 			} else {
 				result.Spotify.AlbumCoverURL = localURL
 				for i, sug := range result.Suggestions {
@@ -114,7 +115,7 @@ func (s *Service) enrichAsync(draftID, title, artist, album string, durationSeco
 		}
 		if result.Spotify.ArtistImageURL != "" {
 			if localURL, err := s.downloadAndStoreImage(ctx, result.Spotify.ArtistImageURL, draftID, "artist-image"); err != nil {
-				zap.L().Warn("failed to download artist image", zap.String("draft_id", draftID), zap.Error(err))
+				s.logger.Warn("failed to download artist image", zap.String("draft_id", draftID), zap.Error(err))
 			} else {
 				result.Spotify.ArtistImageURL = localURL
 				for i, sug := range result.Suggestions {
@@ -131,7 +132,7 @@ func (s *Service) enrichAsync(draftID, title, artist, album string, durationSeco
 	if result.Spotify == nil || result.Spotify.ArtistImageURL == "" {
 		if result.LastFM != nil && result.LastFM.ArtistImageURL != "" {
 			if localURL, err := s.downloadAndStoreImage(ctx, result.LastFM.ArtistImageURL, draftID, "artist-image-lfm"); err != nil {
-				zap.L().Warn("failed to download last.fm artist image", zap.String("draft_id", draftID), zap.Error(err))
+				s.logger.Warn("failed to download last.fm artist image", zap.String("draft_id", draftID), zap.Error(err))
 			} else {
 				result.LastFM.ArtistImageURL = localURL
 				for i, sug := range result.Suggestions {
@@ -147,7 +148,7 @@ func (s *Service) enrichAsync(draftID, title, artist, album string, durationSeco
 
 	if (result.Spotify == nil || result.Spotify.AlbumCoverURL == "") && result.LastFM != nil && result.LastFM.AlbumCoverURL != "" {
 		if localURL, err := s.downloadAndStoreImage(ctx, result.LastFM.AlbumCoverURL, draftID, "album-cover-lfm"); err != nil {
-			zap.L().Warn("failed to download last.fm album cover", zap.String("draft_id", draftID), zap.Error(err))
+			s.logger.Warn("failed to download last.fm album cover", zap.String("draft_id", draftID), zap.Error(err))
 		} else {
 			result.LastFM.AlbumCoverURL = localURL
 			for i, sug := range result.Suggestions {
@@ -162,7 +163,7 @@ func (s *Service) enrichAsync(draftID, title, artist, album string, durationSeco
 
 	enrichedJSON, err := enrichment.SerializeResult(result)
 	if err != nil {
-		zap.L().Error("failed to serialize enrichment", zap.String("draft_id", draftID), zap.Error(err))
+		s.logger.Error("failed to serialize enrichment", zap.String("draft_id", draftID), zap.Error(err))
 		_ = s.repo.UpdateDraftStatus(ctx, draftID, DraftStatusEnrichmentFailed)
 		return
 	}
@@ -170,7 +171,7 @@ func (s *Service) enrichAsync(draftID, title, artist, album string, durationSeco
 	newStatus := DraftStatusReview
 
 	if err := s.repo.UpdateDraftEnrichedMetadata(ctx, draftID, enrichedJSON, newStatus); err != nil {
-		zap.L().Error("failed to save enrichment", zap.String("draft_id", draftID), zap.Error(err))
+		s.logger.Error("failed to save enrichment", zap.String("draft_id", draftID), zap.Error(err))
 		_ = s.repo.UpdateDraftStatus(ctx, draftID, DraftStatusEnrichmentFailed)
 		return
 	}
@@ -185,7 +186,7 @@ func (s *Service) createAsset(ctx context.Context, draftID, assetType, url, sour
 		Source:    source,
 	})
 	if err != nil {
-		zap.L().Warn("failed to create asset", zap.String("draft_id", draftID), zap.String("asset_type", assetType), zap.Error(err))
+		s.logger.Warn("failed to create asset", zap.String("draft_id", draftID), zap.String("asset_type", assetType), zap.Error(err))
 	}
 }
 
@@ -284,14 +285,14 @@ func (s *Service) Upload(ctx context.Context, file multipart.File, header *multi
 
 	existing, err := s.repo.SearchByFileHash(ctx, fileHash)
 	if err != nil {
-		zap.L().Warn("failed to check duplicate hash", zap.Error(err))
+		s.logger.Warn("failed to check duplicate hash", zap.Error(err))
 	} else if len(existing) > 0 {
 		for _, ex := range existing {
 			if ex.Status == DraftStatusPublished {
 				return nil, ErrDuplicateFile
 			}
 		}
-		zap.L().Warn("potential duplicate file (draft already exists)",
+		s.logger.Warn("potential duplicate file (draft already exists)",
 			zap.String("existing_draft", existing[0].ID),
 		)
 	}
@@ -312,7 +313,7 @@ func (s *Service) Upload(ctx context.Context, file multipart.File, header *multi
 
 	result, err := extractMetadata(header.Filename, bytes.NewReader(content))
 	if err != nil {
-		zap.L().Warn("metadata extraction failed", zap.String("filename", header.Filename), zap.Error(err))
+		s.logger.Warn("metadata extraction failed", zap.String("filename", header.Filename), zap.Error(err))
 		result = &extractionResult{
 			Tags: &ExtractedTags{Format: format},
 		}
@@ -372,7 +373,7 @@ func (s *Service) Upload(ctx context.Context, file multipart.File, header *multi
 		coverMime := detectCoverMime(coverExt)
 
 		if err := s.storage.Upload(ctx, coverKey, bytes.NewReader(result.CoverArt), int64(len(result.CoverArt)), coverMime); err != nil {
-			zap.L().Warn("failed to store embedded cover art",
+			s.logger.Warn("failed to store embedded cover art",
 				zap.String("draft_id", draftID),
 				zap.Int("cover_size", len(result.CoverArt)),
 				zap.String("cover_ext", coverExt),
@@ -381,7 +382,7 @@ func (s *Service) Upload(ctx context.Context, file multipart.File, header *multi
 		} else {
 			coverURL, err := s.storage.GetURL(ctx, coverKey)
 			if err != nil {
-				zap.L().Warn("failed to get cover art URL",
+				s.logger.Warn("failed to get cover art URL",
 					zap.String("draft_id", draftID),
 					zap.String("cover_key", coverKey),
 					zap.Error(err),
@@ -452,11 +453,11 @@ func (s *Service) PrepareUpload(ctx context.Context, filename, contentType strin
 	presignTTL := 10 * time.Minute
 	uploadURL, err := s.storage.PresignPut(ctx, key, contentType, presignTTL)
 	if err != nil {
-		zap.L().Error("presign put failed", zap.String("step", uploadStepPresign), zap.String("key", key), zap.Error(err))
+		s.logger.Error("presign put failed", zap.String("step", uploadStepPresign), zap.String("key", key), zap.Error(err))
 		return nil, fmt.Errorf("%w: %v", ErrStorageFailed, err)
 	}
 
-	zap.L().Info("presigned upload url created",
+	s.logger.Info("presigned upload url created",
 		zap.String("step", uploadStepPresign),
 		zap.String("draft_id", draftID),
 		zap.String("key", key),
@@ -484,18 +485,18 @@ func (s *Service) CompleteUpload(ctx context.Context, draftID, key, uploadedBy s
 	// Verify the object exists in S3
 	exists, err := s.storage.Exists(ctx, key)
 	if err != nil {
-		zap.L().Error("s3 head object failed", zap.String("step", "s3_head_object"), zap.String("key", key), zap.Error(err))
+		s.logger.Error("s3 head object failed", zap.String("step", "s3_head_object"), zap.String("key", key), zap.Error(err))
 		return nil, fmt.Errorf("%w: %v", ErrStorageFailed, err)
 	}
 	if !exists {
-		zap.L().Error("s3 object not found", zap.String("step", "s3_head_object"), zap.String("key", key))
+		s.logger.Error("s3 object not found", zap.String("step", "s3_head_object"), zap.String("key", key))
 		return nil, ErrNoFileProvided
 	}
 
 	// Download the object for hash + metadata extraction
 	content, err := s.storage.Get(ctx, key)
 	if err != nil {
-		zap.L().Error("s3 get object failed", zap.String("step", "s3_get_object"), zap.String("key", key), zap.Error(err))
+		s.logger.Error("s3 get object failed", zap.String("step", "s3_get_object"), zap.String("key", key), zap.Error(err))
 		return nil, fmt.Errorf("%w: %v", ErrStorageFailed, err)
 	}
 
@@ -520,21 +521,21 @@ func (s *Service) CompleteUpload(ctx context.Context, draftID, key, uploadedBy s
 
 	existing, err := s.repo.SearchByFileHash(ctx, fileHash)
 	if err != nil {
-		zap.L().Warn("failed to check duplicate hash", zap.Error(err))
+		s.logger.Warn("failed to check duplicate hash", zap.Error(err))
 	} else if len(existing) > 0 {
 		for _, ex := range existing {
 			if ex.Status == DraftStatusPublished {
 				return nil, ErrDuplicateFile
 			}
 		}
-		zap.L().Warn("potential duplicate file (draft already exists)",
+		s.logger.Warn("potential duplicate file (draft already exists)",
 			zap.String("existing_draft", existing[0].ID),
 		)
 	}
 
 	result, err := extractMetadata(filename, bytes.NewReader(content))
 	if err != nil {
-		zap.L().Warn("metadata extraction failed", zap.String("filename", filename), zap.Error(err))
+		s.logger.Warn("metadata extraction failed", zap.String("filename", filename), zap.Error(err))
 		result = &extractionResult{
 			Tags: &ExtractedTags{Format: format},
 		}
@@ -600,7 +601,7 @@ func (s *Service) CompleteUpload(ctx context.Context, draftID, key, uploadedBy s
 		coverMime := detectCoverMime(coverExt)
 
 		if err := s.storage.Upload(ctx, coverKey, bytes.NewReader(result.CoverArt), int64(len(result.CoverArt)), coverMime); err != nil {
-			zap.L().Warn("failed to store embedded cover art",
+			s.logger.Warn("failed to store embedded cover art",
 				zap.String("draft_id", draftID),
 				zap.Int("cover_size", len(result.CoverArt)),
 				zap.String("cover_ext", coverExt),
@@ -609,7 +610,7 @@ func (s *Service) CompleteUpload(ctx context.Context, draftID, key, uploadedBy s
 		} else {
 			coverURL, err := s.storage.GetURL(ctx, coverKey)
 			if err != nil {
-				zap.L().Warn("failed to get cover art URL",
+				s.logger.Warn("failed to get cover art URL",
 					zap.String("draft_id", draftID),
 					zap.String("cover_key", coverKey),
 					zap.Error(err),
@@ -638,7 +639,7 @@ func (s *Service) CompleteUpload(ctx context.Context, draftID, key, uploadedBy s
 
 	go s.enrichAsync(draftID, result.Tags.Title, result.Tags.Artist, result.Tags.Album, int(result.Tags.Duration))
 
-	zap.L().Info("upload complete (direct S3)",
+	s.logger.Info("upload complete (direct S3)",
 		zap.String("step", uploadStepDBCreate),
 		zap.String("draft_id", draftID),
 		zap.String("user_id", uploadedBy),
@@ -857,7 +858,7 @@ func (s *Service) GetCoverImage(ctx context.Context, key string) (io.ReadCloser,
 
 	result, err := s.storage.GetObject(ctx, key)
 	if err != nil {
-		log.Println("storage.GetObject error:", err)
+		s.logger.Warn("storage.GetObject error", zap.Error(err))
 		return nil, "", err
 	}
 
@@ -964,7 +965,7 @@ func (s *Service) UploadDraftImage(ctx context.Context, draftID, entityType stri
 
 	// Save cover URL to draft record
 	if err := s.repo.UpdateDraftCoverURL(ctx, draftID, imageURL); err != nil {
-		zap.L().Warn("failed to save cover URL to draft", zap.String("draft_id", draftID), zap.Error(err))
+		s.logger.Warn("failed to save cover URL to draft", zap.String("draft_id", draftID), zap.Error(err))
 	}
 
 	// Clean up the original format key if new format succeeded
@@ -1013,7 +1014,7 @@ func (s *Service) DeleteDraft(ctx context.Context, id, requestingUserID string) 
 	// If the draft was published to the catalog, delete the catalog track too.
 	if draft.TrackID != nil && *draft.TrackID != "" {
 		if err := s.trackSvc.Delete(ctx, *draft.TrackID); err != nil {
-			zap.L().Warn("failed to delete catalog track",
+			s.logger.Warn("failed to delete catalog track",
 				zap.String("draft_id", id),
 				zap.String("track_id", *draft.TrackID),
 				zap.Error(err),
@@ -1025,7 +1026,7 @@ func (s *Service) DeleteDraft(ctx context.Context, id, requestingUserID string) 
 	// Clean up storage files associated with the draft.
 	if draft.FilePath != "" {
 		if err := s.storage.Delete(ctx, draft.FilePath); err != nil {
-			zap.L().Warn("failed to delete draft audio file from storage",
+			s.logger.Warn("failed to delete draft audio file from storage",
 				zap.String("draft_id", id),
 				zap.String("file_path", draft.FilePath),
 				zap.Error(err),
@@ -1036,14 +1037,14 @@ func (s *Service) DeleteDraft(ctx context.Context, id, requestingUserID string) 
 	// Clean up assets (cover art, images, etc.)
 	assets, err := s.repo.GetAssetsByDraftID(ctx, id)
 	if err != nil {
-		zap.L().Warn("failed to fetch assets for cleanup", zap.String("draft_id", id), zap.Error(err))
+		s.logger.Warn("failed to fetch assets for cleanup", zap.String("draft_id", id), zap.Error(err))
 	} else {
 		for _, a := range assets {
 			if a.URL != "" {
 				// Extract storage key from URL if needed
 				if key, ok := extractStorageKey(a.URL); ok {
 					if err := s.storage.Delete(ctx, key); err != nil {
-						zap.L().Warn("failed to delete asset from storage",
+						s.logger.Warn("failed to delete asset from storage",
 							zap.String("draft_id", id),
 							zap.String("asset_url", a.URL),
 							zap.Error(err),

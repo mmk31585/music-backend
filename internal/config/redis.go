@@ -1,7 +1,6 @@
 package config
 
 import (
-	"log/slog"
 	"os"
 	"strconv"
 	"time"
@@ -34,7 +33,6 @@ func loadRedisConfig() RedisConfig {
 	}
 
 	if redisURL != "" {
-		slog.Info("redis", "url", redisURL)
 		opts, err := redis.ParseURL(redisURL)
 		if err != nil {
 			// Malformed URL — treat as not configured rather than dialing localhost.
@@ -56,7 +54,6 @@ func loadRedisConfig() RedisConfig {
 		// No Redis configured — skip entirely. Never dial localhost in production.
 		return RedisConfig{}
 	}
-	slog.Info("redis", "addr", addr)
 
 	return RedisConfig{
 		Addr:        addr,

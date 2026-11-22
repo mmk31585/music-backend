@@ -51,6 +51,11 @@ type Config struct {
 func Load() (*Config, error) {
 	_ = godotenv.Load()
 
+	storageCfg, err := loadStorageConfig()
+	if err != nil {
+		return nil, fmt.Errorf("storage config: %w", err)
+	}
+
 	cfg := &Config{
 		App:        loadAppConfig(),
 		Postgres:   loadPostgresConfig(),
@@ -60,7 +65,7 @@ func Load() (*Config, error) {
 		Auth:       loadAuthConfig(),
 		Media:      loadMediaConfig(),
 		OpenSearch: loadOpenSearchConfig(),
-		Storage:    loadStorageConfig(),
+		Storage:    storageCfg,
 		Enrichment: loadEnrichmentConfig(),
 		Features:   loadFeaturesConfig(),
 		AI:         loadAIConfig(),
@@ -68,6 +73,18 @@ func Load() (*Config, error) {
 		MLService:  loadMLServiceConfig(),
 		OpenRouter: loadOpenRouterConfig(),
 		Sentry:     loadSentryConfig(),
+
+		// Legacy song module compatibility. The active upload path lives in
+		// internal/modules/media, but these keep old packages buildable until the
+		// legacy module is either migrated or explicitly removed.
+		AllowedAudioExt: map[string]bool{
+			".mp3":  true,
+			".ogg":  true,
+			".flac": true,
+			".wav":  true,
+			".m4a":  true,
+			".aac":  true,
+		},
 	}
 
 	// Resolve ${VAR} references in all connection URLs so platforms like Vercel
