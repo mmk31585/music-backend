@@ -5,6 +5,7 @@ import (
 	"errors"
 	"mime/multipart"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -15,8 +16,8 @@ import (
 
 // ServiceInterface defines the service methods needed by the HTTP handler.
 type ServiceInterface interface {
-	Upload(ctx context.Context, category UploadCategory, file multipart.File, header *multipart.FileHeader, createdBy *uuid.UUID) (*UploadResponse, error)
-	ListMedia(ctx context.Context) ([]MediaAsset, error)
+	Upload(ctx context.Context, category UploadCategory, file multipart.File, header *multipart.FileHeader, createdBy *uuid.UUID, idempotencyKey *string) (*UploadResponse, error)
+	ListMedia(ctx context.Context, limit, offset int) ([]MediaAsset, error)
 	DeleteMedia(ctx context.Context, id uuid.UUID) error
 }
 
@@ -80,7 +81,13 @@ func (h *Handler) UploadAdminMedia(c *gin.Context) {
 	}(file)
 	createdBy := getUserIDFromContext(c)
 
-	res, err := h.service.Upload(c.Request.Context(), category, file, header, createdBy)
+	// Optional idempotency key from header
+	var idempotencyKey *string
+	if ik := c.GetHeader("Idempotency-Key"); ik != "" {
+		idempotencyKey = &ik
+	}
+
+	res, err := h.service.Upload(c.Request.Context(), category, file, header, createdBy, idempotencyKey)
 
 	if err != nil {
 		switch {
@@ -116,7 +123,21 @@ func (h *Handler) UploadAdminMedia(c *gin.Context) {
 // @Failure 500 {object} response.ErrorResponse
 // @Router /admin/media [get]
 func (h *Handler) ListAdminMedia(c *gin.Context) {
-	items, err := h.service.ListMedia(c.Request.Context())
+	limit := 50
+	offset := 0
+
+	if v := c.Query("limit"); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
+			limit = parsed
+		}
+	}
+	if v := c.Query("offset"); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed >= 0 {
+			offset = parsed
+		}
+	}
+
+	items, err := h.service.ListMedia(c.Request.Context(), limit, offset)
 	if err != nil {
 		response.Error(c, appErr.New(http.StatusInternalServerError, appErr.CodeInternal, "failed to list media", err))
 		return

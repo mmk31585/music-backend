@@ -11,3 +11,10 @@ var (
 	ErrMultipleFiles    = errors.New("multiple upload fields provided")
 	ErrEmptyFile        = errors.New("uploaded file is empty")
 )
+
+// Media asset status lifecycle values.
+const (
+	StatusPending  = "pending"
+	StatusReady    = "ready"
+	StatusDeleting = "deleting"
+)

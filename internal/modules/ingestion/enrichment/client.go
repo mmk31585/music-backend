@@ -1,6 +1,9 @@
 package enrichment
 
-import "context"
+import (
+	"context"
+	"strings"
+)
 
 type Source string
 
@@ -23,6 +26,22 @@ const (
 	ConfidenceFuzzy    Confidence = "fuzzy"
 	ConfidenceFallback Confidence = "fallback"
 )
+
+type SourceStatus string
+
+const (
+	SourceStatusSuccess       SourceStatus = "success"
+	SourceStatusFailed        SourceStatus = "failed"
+	SourceStatusSkipped       SourceStatus = "skipped"
+	SourceStatusNotConfigured SourceStatus = "not_configured"
+)
+
+type SourceResult struct {
+	Source Source        `json:"source"`
+	Status SourceStatus  `json:"status"`
+	Result interface{}   `json:"result,omitempty"`
+	Err    string        `json:"error,omitempty"`
+}
 
 type TrackQuery struct {
 	Title    string
@@ -75,6 +94,7 @@ type EnrichmentResult struct {
 	LRCLib      *LRCLibResult        `json:"lrclib,omitempty"`
 	Suggestions []EnrichedSuggestion `json:"suggestions"`
 	Attempted   bool                 `json:"enrichment_attempted"`
+	SourceResults []SourceResult     `json:"source_results,omitempty"`
 }
 
 type MusicBrainzClient interface {
@@ -98,4 +118,60 @@ type DeezerClient interface {
 
 type CoverArtClient interface {
 	SearchAlbumCover(ctx context.Context, albumTitle, artistName string) (string, error)
+}
+
+// ParseScope converts a query string scope (e.g. "all", "lyrics", "cover", "artist",
+// or a comma-separated list of source names) into an EnrichScope.
+// An empty or unrecognised scope defaults to running all sources.
+func ParseScope(scope string) EnrichScope {
+	if scope == "" {
+		return nil
+	}
+	parts := splitComma(scope)
+	out := make(EnrichScope, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		switch strings.ToLower(p) {
+		case "all":
+			out = append(out, SourceMusicBrainz, SourceLastFM, SourceSpotify, SourceLRCLib)
+		case "lyrics":
+			out = append(out, SourceLRCLib)
+		case "cover":
+			out = append(out, SourceMusicBrainz, SourceLastFM, SourceSpotify, SourceLRCLib)
+		case "artist":
+			out = append(out, SourceLastFM, SourceSpotify)
+		default:
+			out = append(out, Source(p))
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func splitComma(s string) []string {
+	var out []string
+	start := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] == ',' {
+			out = append(out, s[start:i])
+			start = i + 1
+		}
+	}
+	out = append(out, s[start:])
+	return out
+}
+
+// ScopeContains reports whether the given EnrichScope includes the source.
+func ScopeContains(scope EnrichScope, s Source) bool {
+	for _, src := range scope {
+		if src == s {
+			return true
+		}
+	}
+	return false
 }

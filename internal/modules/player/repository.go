@@ -4,12 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"log"
+	"net/http"
 
 	"github.com/jmoiron/sqlx"
+
+	apperrors "music/internal/common/errors"
 )
 
-var ErrTrackNotFound = errors.New("track not found")
+var ErrTrackNotFound = apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "track not found", nil)
 
 type Repository struct {
 	db *sqlx.DB
@@ -51,7 +53,6 @@ func (r *Repository) GetTrackForPlayback(ctx context.Context, id string) (*Playb
 		&track.IsPublic,
 		&track.CreatedAt,
 	)
-	log.Print(track)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrTrackNotFound

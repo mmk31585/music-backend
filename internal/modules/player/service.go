@@ -2,17 +2,18 @@ package player
 
 import (
 	"context"
+	"errors"
 	"io"
-	"log"
 	"mime"
 	"net/http"
 	"net/url"
 	"path/filepath"
 	"strings"
 
-	apperrors "music/internal/common/errors"
 	"github.com/google/uuid"
+	apperrors "music/internal/common/errors"
 
+	"go.uber.org/zap"
 	"music/internal/platform/events"
 	platformstorage "music/internal/platform/storage"
 )
@@ -26,21 +27,62 @@ var (
 )
 
 type Service struct {
-	repo      *Repository
-	storage   platformstorage.Storage
-	publisher events.Publisher
+	repo       *Repository
+	storage    platformstorage.Storage
+	publisher  events.Publisher
+	logger     *zap.Logger
+	streamMode string
 }
 
 func NewService(
 	repo *Repository,
 	storage platformstorage.Storage,
 	publisher events.Publisher,
+	logger *zap.Logger,
+	streamMode string,
 ) *Service {
 	return &Service{
-		repo:      repo,
-		storage:   storage,
-		publisher: publisher,
+		repo:       repo,
+		storage:    storage,
+		publisher:  publisher,
+		logger:     logger,
+		streamMode: streamMode,
 	}
+}
+
+// Storage returns the underlying storage provider.
+func (s *Service) Storage() platformstorage.Storage {
+	return s.storage
+}
+
+// StreamMode returns the configured stream delivery mode: "redirect" or "proxy".
+func (s *Service) StreamMode() string {
+	return s.streamMode
+}
+
+// RedirectStreamTrack resolves the storage key, verifies the object exists, and
+// returns a presigned URL for direct client-to-storage access. Used in redirect mode
+// where the Go server replies 302 instead of proxying audio bytes.
+func (s *Service) RedirectStreamTrack(ctx context.Context, audioURL string) (string, error) {
+	key, err := s.ResolveAudioStorageKey(audioURL)
+	if err != nil {
+		return "", err
+	}
+
+	_, err = s.storage.Stat(ctx, key)
+	if err != nil {
+		if errors.Is(err, platformstorage.ErrNotFound) {
+			return "", ErrAudioNotFound
+		}
+		return "", ErrAudioNotFound
+	}
+
+	url, err := s.storage.GetURL(ctx, key)
+	if err != nil {
+		return "", ErrAudioNotFound
+	}
+
+	return url, nil
 }
 
 func (s *Service) GetPlaybackTrack(ctx context.Context, id string) (*PlaybackTrack, error) {
@@ -59,17 +101,17 @@ func (s *Service) getPlaybackTrack(ctx context.Context, id string, requirePublic
 
 	track, err := s.repo.GetTrackForPlayback(ctx, id)
 	if err != nil {
-		log.Println("error getting playback track:", err)
+		s.logger.Warn("error getting playback track", zap.Error(err))
 		return nil, err
 	}
 
 	if strings.TrimSpace(track.AudioURL) == "" {
-		log.Println("error getting playback track: audio url is empty")
+		s.logger.Warn("error getting playback track: audio url is empty")
 		return nil, ErrAudioNotFound
 	}
 
 	if requirePublic && !track.IsPublic {
-		log.Println("error getting playback track: playback is not public")
+		s.logger.Warn("error getting playback track: playback is not public")
 		return nil, ErrPrivateTrack
 	}
 
@@ -77,6 +119,18 @@ func (s *Service) getPlaybackTrack(ctx context.Context, id string, requirePublic
 }
 
 func (s *Service) BuildPlaybackResponse(track *PlaybackTrack) PlaybackTrackResponse {
+	streamURL := track.AudioURL
+	if streamURL == "" {
+		streamURL = "/api/v1/public/media/audio/" + track.ID
+	}
+	if s.streamMode == "redirect" {
+		// Resolve the presigned URL directly so the frontend can play it
+		// without needing to send auth cookies to a /stream endpoint.
+		if url, err := s.RedirectStreamTrack(context.Background(), track.AudioURL); err == nil {
+			streamURL = url
+		}
+	}
+
 	return PlaybackTrackResponse{
 		ID:              track.ID,
 		Title:           track.Title,
@@ -85,12 +139,24 @@ func (s *Service) BuildPlaybackResponse(track *PlaybackTrack) PlaybackTrackRespo
 		CoverURL:        track.CoverURL,
 		DurationSeconds: track.DurationSeconds,
 
-		// Served by the public media handler (no auth) at /api/v1/public/media/audio/:id.
-		StreamURL: "/api/v1/public/media/audio/" + track.ID,
+		StreamURL: streamURL,
+	}
+	zap.L().Debug("BuildPlaybackResponse", zap.String("track_id", track.ID), zap.String("stream_url", streamURL), zap.String("audio_url", track.AudioURL), zap.String("stream_mode", s.streamMode))
+	return PlaybackTrackResponse{
+		ID:              track.ID,
+		Title:           track.Title,
+		ArtistName:      track.ArtistName,
+		AlbumTitle:      track.AlbumTitle,
+		CoverURL:        track.CoverURL,
+		DurationSeconds: track.DurationSeconds,
+
+		StreamURL: streamURL,
 	}
 }
 
 func (s *Service) BuildAdminPlaybackResponse(track *PlaybackTrack) PlaybackTrackResponse {
+	streamURL := "/api/v1/admin/player/tracks/" + track.ID + "/stream"
+
 	return PlaybackTrackResponse{
 		ID:              track.ID,
 		Title:           track.Title,
@@ -99,8 +165,7 @@ func (s *Service) BuildAdminPlaybackResponse(track *PlaybackTrack) PlaybackTrack
 		CoverURL:        track.CoverURL,
 		DurationSeconds: track.DurationSeconds,
 
-		// Private/admin stream URL.
-		StreamURL: "/api/v1/admin/player/tracks/" + track.ID + "/stream",
+		StreamURL: streamURL,
 	}
 }
 
@@ -108,14 +173,14 @@ func (s *Service) BuildAdminPlaybackResponse(track *PlaybackTrack) PlaybackTrack
 //
 // Examples:
 //
-// http://localhost:8080/uploads/track-audio/file.mp3
-// -> track-audio/file.mp3
+//	http://localhost:8080/uploads/track-audio/file.mp3
+//	-> track-audio/file.mp3
 //
-// /uploads/track-audio/file.mp3
-// -> track-audio/file.mp3
+//	/uploads/track-audio/file.mp3
+//	-> track-audio/file.mp3
 //
-// track-audio/file.mp3
-// -> track-audio/file.mp3
+//	track-audio/file.mp3
+//	-> track-audio/file.mp3
 func (s *Service) ResolveAudioStorageKey(audioURL string) (string, error) {
 	audioURL = strings.TrimSpace(audioURL)
 	if audioURL == "" {
@@ -152,7 +217,7 @@ func (s *Service) ResolveAudioStorageKey(audioURL string) (string, error) {
 }
 
 func (s *Service) ResolveAudioURL(ctx context.Context, audioURL string) (string, error) {
-	log.Println("ResolveAudioURL input:", audioURL)
+	s.logger.Debug("ResolveAudioURL input", zap.String("audioURL", audioURL))
 
 	if ctx.Err() != nil {
 		return "", ctx.Err()
@@ -160,19 +225,19 @@ func (s *Service) ResolveAudioURL(ctx context.Context, audioURL string) (string,
 
 	key, err := s.ResolveAudioStorageKey(audioURL)
 	if err != nil {
-		log.Println("ResolveAudioStorageKey error:", err)
+		s.logger.Warn("ResolveAudioStorageKey error", zap.Error(err))
 		return "", err
 	}
 
-	log.Println("resolved storage key:", key)
+	s.logger.Debug("resolved storage key", zap.String("key", key))
 
 	exists, err := s.storage.Exists(ctx, key)
 	if err != nil {
-		log.Println("storage.Exists error:", err)
+		s.logger.Warn("storage.Exists error", zap.Error(err))
 		return "", ErrAudioNotFound
 	}
 
-	log.Println("storage.Exists result:", exists)
+	s.logger.Debug("storage.Exists result", zap.Bool("exists", exists))
 
 	if !exists {
 		return "", ErrAudioNotFound
@@ -180,11 +245,11 @@ func (s *Service) ResolveAudioURL(ctx context.Context, audioURL string) (string,
 
 	resolvedURL, err := s.storage.GetURL(ctx, key)
 	if err != nil {
-		log.Println("storage.GetURL error:", err)
+		s.logger.Warn("storage.GetURL error", zap.Error(err))
 		return "", ErrAudioNotFound
 	}
 
-	log.Println("storage.GetURL result:", resolvedURL)
+	s.logger.Debug("storage.GetURL result", zap.String("resolvedURL", resolvedURL))
 
 	return resolvedURL, nil
 }
@@ -202,15 +267,15 @@ func (s *Service) GetCoverContent(ctx context.Context, coverURL string) (io.Read
 
 	key, err := s.ResolveAudioStorageKey(coverURL)
 	if err != nil {
-		log.Println("ResolveCoverStorageKey error:", err)
+		s.logger.Warn("ResolveCoverStorageKey error", zap.Error(err))
 		return nil, "", ErrAudioNotFound
 	}
 
-	log.Println("resolved cover storage key:", key)
+	s.logger.Debug("resolved cover storage key", zap.String("key", key))
 
 	exists, err := s.storage.Exists(ctx, key)
 	if err != nil {
-		log.Println("storage.Exists error for cover:", err)
+		s.logger.Warn("storage.Exists error for cover", zap.Error(err))
 		return nil, "", ErrAudioNotFound
 	}
 	if !exists {
@@ -219,7 +284,7 @@ func (s *Service) GetCoverContent(ctx context.Context, coverURL string) (io.Read
 
 	result, err := s.storage.GetObject(ctx, key)
 	if err != nil {
-		log.Println("storage.GetObject error for cover:", err)
+		s.logger.Warn("storage.GetObject error for cover", zap.Error(err))
 		return nil, "", ErrAudioNotFound
 	}
 
@@ -255,7 +320,7 @@ func (s *Service) GetAudioContent(ctx context.Context, audioURL string) (io.Read
 	// Get the object from S3 as a stream
 	result, err := s.storage.GetObject(ctx, key)
 	if err != nil {
-		log.Println("storage.GetObject error:", err)
+		s.logger.Warn("storage.GetObject error", zap.Error(err))
 		return nil, "", ErrAudioNotFound
 	}
 

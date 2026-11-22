@@ -20,16 +20,16 @@ type mockMediaService struct {
 	mock.Mock
 }
 
-func (m *mockMediaService) Upload(ctx context.Context, category UploadCategory, file multipart.File, header *multipart.FileHeader, createdBy *uuid.UUID) (*UploadResponse, error) {
-	args := m.Called(ctx, category, file, header, createdBy)
+func (m *mockMediaService) Upload(ctx context.Context, category UploadCategory, file multipart.File, header *multipart.FileHeader, createdBy *uuid.UUID, idempotencyKey *string) (*UploadResponse, error) {
+	args := m.Called(ctx, category, file, header, createdBy, idempotencyKey)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
 	}
 	return args.Get(0).(*UploadResponse), args.Error(1)
 }
 
-func (m *mockMediaService) ListMedia(ctx context.Context) ([]MediaAsset, error) {
-	args := m.Called(ctx)
+func (m *mockMediaService) ListMedia(ctx context.Context, limit, offset int) ([]MediaAsset, error) {
+	args := m.Called(ctx, limit, offset)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
 	}
@@ -91,7 +91,7 @@ func TestListAdminMedia_Success(t *testing.T) {
 		{ID: uuid.MustParse("00000000-0000-0000-0000-000000000001"), MediaType: "image"},
 		{ID: uuid.MustParse("00000000-0000-0000-0000-000000000002"), MediaType: "audio"},
 	}
-	mockSvc.On("ListMedia", mock.Anything).Return(expected, nil)
+	mockSvc.On("ListMedia", mock.Anything, mock.Anything, mock.Anything).Return(expected, nil)
 
 	r.GET("/admin/media", h.ListAdminMedia)
 
@@ -106,7 +106,7 @@ func TestListAdminMedia_Success(t *testing.T) {
 func TestListAdminMedia_Error(t *testing.T) {
 	h, mockSvc, r := setupMediaHandlerTest()
 
-	mockSvc.On("ListMedia", mock.Anything).Return(nil, errors.New("db error"))
+	mockSvc.On("ListMedia", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.New("db error"))
 
 	r.GET("/admin/media", h.ListAdminMedia)
 

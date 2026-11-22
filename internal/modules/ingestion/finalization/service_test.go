@@ -11,6 +11,8 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/jmoiron/sqlx"
 	"go.uber.org/zap"
+
+	platformstorage "music/internal/platform/storage"
 )
 
 type mockStorage struct {
@@ -42,6 +44,14 @@ func (m *mockStorage) PresignPut(ctx context.Context, key string, contentType st
 
 func (m *mockStorage) GetObject(ctx context.Context, key string) (io.ReadCloser, error) {
 	return io.NopCloser(bytes.NewReader([]byte("mock audio data"))), nil
+}
+
+func (m *mockStorage) GetObjectRange(ctx context.Context, key string, start, length int64) (io.ReadCloser, error) {
+	return io.NopCloser(bytes.NewReader([]byte("mock audio data"))), nil
+}
+
+func (m *mockStorage) Stat(ctx context.Context, key string) (platformstorage.ObjectInfo, error) {
+	return platformstorage.ObjectInfo{}, nil
 }
 
 func TestSplitGenres(t *testing.T) {

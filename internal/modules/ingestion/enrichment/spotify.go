@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"go.uber.org/zap"
 )
 
 // ErrSpotifyNotConfigured signals the optional Spotify integration is disabled.
@@ -22,12 +24,14 @@ type spotifyClient struct {
 	mu          sync.Mutex
 	token       string
 	tokenExpiry time.Time
+	logger      *zap.Logger
 }
 
-func NewSpotifyClient(cfg SpotifyConfig) SpotifyClient {
+func NewSpotifyClient(cfg SpotifyConfig, logger *zap.Logger) SpotifyClient {
 	return &spotifyClient{
 		httpClient: &http.Client{Timeout: 10 * time.Second},
 		cfg:        cfg,
+		logger:     logger,
 	}
 }
 
@@ -64,7 +68,7 @@ func (c *spotifyClient) SearchTrack(ctx context.Context, query TrackQuery) (*Spo
 		c.mu.Lock()
 		c.token = ""
 		c.mu.Unlock()
-		return c.SearchTrack(ctx, query)
+		return c.retrySearchTrack(ctx, query, 1)
 	}
 
 	if resp.StatusCode != http.StatusOK {
@@ -110,10 +114,25 @@ func (c *spotifyClient) SearchTrack(ctx context.Context, query TrackQuery) (*Spo
 	}
 
 	if len(item.Artists) > 0 && item.Artists[0].ID != "" {
-		result.ArtistImageURL = c.fetchArtistImage(ctx, item.Artists[0].ID)
+		imgURL, err := c.fetchArtistImage(ctx, item.Artists[0].ID)
+		if err != nil {
+			c.logger.Warn("failed to fetch spotify artist image",
+				zap.String("artist_id", item.Artists[0].ID),
+				zap.Error(err),
+			)
+		} else {
+			result.ArtistImageURL = imgURL
+		}
 	}
 
 	return result, nil
+}
+
+func (c *spotifyClient) retrySearchTrack(ctx context.Context, query TrackQuery, attempt int) (*SpotifyResult, error) {
+	if attempt > 1 {
+		return nil, fmt.Errorf("spotify auth retry exhausted")
+	}
+	return c.SearchTrack(ctx, query)
 }
 
 func (c *spotifyClient) ensureToken(ctx context.Context) error {
@@ -198,7 +217,7 @@ func (c *spotifyClient) SearchArtistImage(ctx context.Context, name string) (str
 		c.mu.Lock()
 		c.token = ""
 		c.mu.Unlock()
-		return c.SearchArtistImage(ctx, name)
+		return c.retrySearchArtistImage(ctx, name, 1)
 	}
 
 	if resp.StatusCode != http.StatusOK {
@@ -244,6 +263,13 @@ func (c *spotifyClient) SearchArtistImage(ctx context.Context, name string) (str
 	return "", nil
 }
 
+func (c *spotifyClient) retrySearchArtistImage(ctx context.Context, name string, attempt int) (string, error) {
+	if attempt > 1 {
+		return "", fmt.Errorf("spotify artist image auth retry exhausted")
+	}
+	return c.SearchArtistImage(ctx, name)
+}
+
 func bestSpotifyImage(images []struct {
 	URL string `json:"url"`
 }) string {
@@ -256,23 +282,23 @@ func bestSpotifyImage(images []struct {
 	return ""
 }
 
-func (c *spotifyClient) fetchArtistImage(ctx context.Context, artistID string) string {
+func (c *spotifyClient) fetchArtistImage(ctx context.Context, artistID string) (string, error) {
 	u := fmt.Sprintf("%s/artists/%s", c.cfg.BaseURL, artistID)
 
 	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("create artist request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("artist request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return ""
+		return "", fmt.Errorf("artist request returned %d", resp.StatusCode)
 	}
 
 	var artistResp struct {
@@ -282,11 +308,11 @@ func (c *spotifyClient) fetchArtistImage(ctx context.Context, artistID string) s
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(&artistResp); err != nil {
-		return ""
+		return "", fmt.Errorf("decode artist response: %w", err)
 	}
 
 	if len(artistResp.Images) > 0 {
-		return artistResp.Images[0].URL
+		return artistResp.Images[0].URL, nil
 	}
-	return ""
+	return "", nil
 }

@@ -98,6 +98,35 @@ func (s *LocalStorage) Exists(ctx context.Context, key string) (bool, error) {
 	return true, nil
 }
 
+// Stat returns metadata for a local file. It returns ErrNotFound when the
+// file does not exist. Keys are sanitized via safePath to prevent path
+// traversal and absolute paths.
+func (s *LocalStorage) Stat(ctx context.Context, key string) (ObjectInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return ObjectInfo{}, err
+	}
+
+	path, err := s.safePath(key)
+	if err != nil {
+		return ObjectInfo{}, err
+	}
+
+	fi, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return ObjectInfo{}, ErrNotFound
+		}
+		return ObjectInfo{}, err
+	}
+
+	info := ObjectInfo{
+		Size:    fi.Size(),
+		ModTime: fi.ModTime(),
+	}
+
+	return info, nil
+}
+
 func (s *LocalStorage) GetURL(ctx context.Context, key string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err

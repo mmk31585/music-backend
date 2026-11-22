@@ -14,24 +14,16 @@ import (
 type musicBrainzClient struct {
 	httpClient *http.Client
 	cfg        MusicBrainzConfig
-	rateLimit  <-chan time.Time
 }
 
 func NewMusicBrainzClient(cfg MusicBrainzConfig) MusicBrainzClient {
 	return &musicBrainzClient{
 		httpClient: &http.Client{Timeout: 15 * time.Second},
 		cfg:        cfg,
-		rateLimit:  time.Tick(time.Second),
 	}
 }
 
 func (c *musicBrainzClient) SearchRecording(ctx context.Context, query TrackQuery) (*MusicBrainzResult, error) {
-	select {
-	case <-c.rateLimit:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-
 	params := url.Values{}
 	queryParts := []string{}
 	if query.Title != "" {

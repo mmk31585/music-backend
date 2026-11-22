@@ -1,25 +1,27 @@
 package player
 
 import (
-	"fmt"
-	"io"
-	"log"
 	"net/http"
-	"strconv"
-	"strings"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"go.uber.org/zap"
 
 	apperrors "music/internal/common/errors"
 	"music/internal/common/response"
-	"github.com/gin-gonic/gin"
+	"music/internal/platform/streaming"
 )
 
+// Handler handles player-related HTTP requests.
 type Handler struct {
 	service *Service
+	limiter *streaming.Limiter
 }
 
-func NewHandler(service *Service) *Handler {
+func NewHandler(service *Service, limiter *streaming.Limiter) *Handler {
 	return &Handler{
 		service: service,
+		limiter: limiter,
 	}
 }
 
@@ -39,7 +41,11 @@ func NewHandler(service *Service) *Handler {
 func (h *Handler) GetPlaybackTrack(c *gin.Context) {
 	track, err := h.service.GetPlaybackTrack(c.Request.Context(), c.Param("id"))
 	if err != nil {
-		response.Error(c, err)
+		if appErr, ok := err.(*apperrors.AppError); ok {
+			response.Error(c, appErr)
+		} else {
+			response.Error(c, err)
+		}
 		return
 	}
 
@@ -72,230 +78,150 @@ func (h *Handler) GetAdminPlaybackTrack(c *gin.Context) {
 // StreamTrack godoc
 //
 //	@Summary		Stream track audio
-//	@Description	Serves the audio file directly instead of redirecting to a storage URL.
+//	@Description	Serves the audio file directly or redirects to a presigned URL depending on STREAM_MODE.
 //	@Tags			Player
 //	@Produce		plain
 //	@Param			id	path		string	true	"Track ID"
 //	@Success		200	"Audio file content"
+//	@Success		302	"Redirect to presigned storage URL"
 //	@Failure		400	{object}	ErrorResponse	"Invalid Track ID"
 //	@Failure		403	{object}	ErrorResponse	"Track is private"
 //	@Failure		404	{object}	ErrorResponse	"Track or audio not found"
 //	@Failure		500	{object}	ErrorResponse	"Internal server error"
 //	@Router			/player/tracks/{id}/stream [get]
 func (h *Handler) StreamTrack(c *gin.Context) {
-	log.Println("StreamTrack handler hit, id:", c.Param("id"))
+	trackID := c.Param("id")
+	log := zap.L().With(
+		zap.String("step", "stream_track"),
+		zap.String("track_id", trackID),
+		zap.String("path", c.Request.URL.Path),
+		zap.String("method", c.Request.Method),
+		zap.String("range", c.Request.Header.Get("Range")),
+	)
 
-	track, err := h.service.GetPlaybackTrack(c.Request.Context(), c.Param("id"))
+	log.Debug("stream track request received")
+
+	track, err := h.service.GetPlaybackTrack(c.Request.Context(), trackID)
 	if err != nil {
-		log.Println("GetPlaybackTrack error:", err)
+		log.Debug("stream track: get playback track failed", zap.Error(err))
 		response.Error(c, err)
 		return
 	}
 
-	log.Println("StreamTrack track audio_url:", track.AudioURL)
+	log.Debug("stream track: playback track resolved", zap.String("audio_url", track.AudioURL))
 
-	stream, contentType, err := h.service.GetAudioContent(c.Request.Context(), track.AudioURL)
+	key, err := h.service.ResolveAudioStorageKey(track.AudioURL)
 	if err != nil {
-		log.Println("GetAudioContent error:", err)
-		response.Error(c, err)
-		return
-	}
-	defer stream.Close()
-
-	c.Header("Content-Type", contentType)
-	c.Header("Accept-Ranges", "bytes")
-	c.Header("Cache-Control", "public, max-age=3600, immutable")
-	c.Header("Access-Control-Expose-Headers", "Accept-Ranges, Content-Range, Content-Length")
-	c.Header("Cross-Origin-Resource-Policy", "cross-origin")
-
-	// Read the full stream into memory to support Range requests.
-	// For large files this uses memory; a production implementation should
-	// use storage-level range reads (e.g. S3 GetObject Range header).
-	data, err := io.ReadAll(stream)
-	if err != nil {
-		log.Println("read stream error:", err)
+		log.Debug("stream track: resolve storage key failed", zap.Error(err))
 		response.Error(c, err)
 		return
 	}
 
-	size := int64(len(data))
+	log.Debug("stream track: storage key resolved", zap.String("key", key))
 
-	rangeHeader := c.GetHeader("Range")
-	if rangeHeader == "" {
-		c.Header("Content-Length", strconv.FormatInt(size, 10))
-		c.Status(http.StatusOK)
-		_, _ = c.Writer.Write(data)
+	info, err := h.service.Storage().Stat(c.Request.Context(), key)
+	if err != nil {
+		log.Debug("stream track: stat object failed", zap.Error(err))
+		response.Error(c, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "track audio not found", err))
 		return
 	}
 
-	// Parse "bytes=start-end" or "bytes=start-"
-	if !strings.HasPrefix(rangeHeader, "bytes=") {
-		c.Status(http.StatusRequestedRangeNotSatisfiable)
-		c.Header("Content-Range", fmt.Sprintf("bytes */%d", size))
-		return
-	}
+	log.Debug("stream track: object stat resolved", zap.String("key", key), zap.Int64("size", info.Size), zap.String("mime", info.ContentType))
 
-	ranges := strings.TrimPrefix(rangeHeader, "bytes=")
-	parts := strings.Split(ranges, "-")
-	if len(parts) != 2 {
-		c.Status(http.StatusRequestedRangeNotSatisfiable)
-		c.Header("Content-Range", fmt.Sprintf("bytes */%d", size))
-		return
-	}
+	log.Debug("stream track: calling streaming.Serve")
+	streaming.Serve(c.Writer, c.Request, streaming.Source{
+		Storage: h.service.Storage(),
+		Key:     key,
+		Info:    info,
+	}, streaming.ServeOpts{
+		Limiter: h.limiter,
+	})
 
-	startStr := strings.TrimSpace(parts[0])
-	endStr := strings.TrimSpace(parts[1])
-
-	var start, end int64
-	if startStr == "" {
-		n, err := strconv.ParseInt(endStr, 10, 64)
-		if err != nil || n < 0 {
-			c.Status(http.StatusRequestedRangeNotSatisfiable)
-			c.Header("Content-Range", fmt.Sprintf("bytes */%d", size))
-			return
-		}
-		start = size - n
-		if start < 0 {
-			start = 0
-		}
-		end = size - 1
-	} else {
-		start, err = strconv.ParseInt(startStr, 10, 64)
-		if err != nil || start < 0 || start >= size {
-			c.Status(http.StatusRequestedRangeNotSatisfiable)
-			c.Header("Content-Range", fmt.Sprintf("bytes */%d", size))
-			return
-		}
-		if endStr == "" {
-			end = size - 1
-		} else {
-			end, err = strconv.ParseInt(endStr, 10, 64)
-			if err != nil || end < start {
-				c.Status(http.StatusRequestedRangeNotSatisfiable)
-				c.Header("Content-Range", fmt.Sprintf("bytes */%d", size))
-				return
-			}
-			if end >= size {
-				end = size - 1
-			}
-		}
-	}
-
-	contentLength := end - start + 1
-	c.Header("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
-	c.Header("Content-Length", strconv.FormatInt(contentLength, 10))
-	c.Status(http.StatusPartialContent)
-	_, _ = c.Writer.Write(data[start : end+1])
+	log.Debug("stream track: streaming.Serve returned")
 }
 
 // StreamAdminTrack godoc
 //
 //	@Summary		Stream admin track audio
-//	@Description	Serves the audio file directly including private tracks.
+//	@Description	Serves the audio file directly or redirects to a presigned URL depending on STREAM_MODE.
 //	@Tags			Player Admin
 //	@Produce		plain
 //	@Security		BearerAuth
 //	@Param			id	path		string	true	"Track ID"
 //	@Success		200	"Audio file content"
+//	@Success		302	"Redirect to presigned storage URL"
 //	@Failure		400	{object}	ErrorResponse	"Invalid Track ID"
 //	@Failure		404	{object}	ErrorResponse	"Track or audio not found"
 //	@Failure		500	{object}	ErrorResponse	"Internal server error"
 //	@Router			/admin/player/tracks/{id}/stream [get]
 func (h *Handler) StreamAdminTrack(c *gin.Context) {
-	track, err := h.service.GetAdminPlaybackTrack(c.Request.Context(), c.Param("id"))
+	trackID := c.Param("id")
+	log := zap.L().With(
+		zap.String("step", "stream_admin_track"),
+		zap.String("track_id", trackID),
+		zap.String("path", c.Request.URL.Path),
+		zap.String("method", c.Request.Method),
+		zap.String("range", c.Request.Header.Get("Range")),
+	)
+
+	log.Debug("stream admin track request received")
+
+	track, err := h.service.GetAdminPlaybackTrack(c.Request.Context(), trackID)
+	if err != nil {
+		log.Debug("stream admin track: get playback track failed", zap.Error(err))
+		response.Error(c, err)
+		return
+	}
+
+	log.Debug("stream admin track: playback track resolved", zap.String("audio_url", track.AudioURL))
+
+	key, err := h.service.ResolveAudioStorageKey(track.AudioURL)
+	if err != nil {
+		log.Debug("stream admin track: resolve storage key failed", zap.Error(err))
+		response.Error(c, err)
+		return
+	}
+
+	log.Debug("stream admin track: storage key resolved", zap.String("key", key))
+
+	info, err := h.service.Storage().Stat(c.Request.Context(), key)
+	if err != nil {
+		log.Debug("stream admin track: stat object failed", zap.Error(err))
+		response.Error(c, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "track audio not found", err))
+		return
+	}
+
+	log.Debug("stream admin track: object stat resolved", zap.String("key", key), zap.Int64("size", info.Size), zap.String("mime", info.ContentType))
+
+	log.Debug("stream admin track: calling streaming.Serve")
+	streaming.Serve(c.Writer, c.Request, streaming.Source{
+		Storage: h.service.Storage(),
+		Key:     key,
+		Info:    info,
+	}, streaming.ServeOpts{
+		Limiter: h.limiter,
+	})
+
+	log.Debug("stream admin track: streaming.Serve returned")
+}
+
+// redirectStream replies with a 302 redirect to a presigned storage URL and records
+// a play event so play counting does not depend on byte proxying.
+func (h *Handler) redirectStream(c *gin.Context, track *PlaybackTrack) {
+	url, err := h.service.RedirectStreamTrack(c.Request.Context(), track.AudioURL)
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
 
-	stream, contentType, err := h.service.GetAudioContent(c.Request.Context(), track.AudioURL)
-	if err != nil {
-		log.Println("GetAudioContent error:", err)
-		response.Error(c, err)
-		return
-	}
-	defer stream.Close()
-
-	c.Header("Content-Type", contentType)
-	c.Header("Accept-Ranges", "bytes")
-	c.Header("Cache-Control", "public, max-age=3600, immutable")
-	c.Header("Access-Control-Expose-Headers", "Accept-Ranges, Content-Range, Content-Length")
-	c.Header("Cross-Origin-Resource-Policy", "cross-origin")
-
-	data, err := io.ReadAll(stream)
-	if err != nil {
-		log.Println("read stream error:", err)
-		response.Error(c, err)
-		return
+	// Record play event: redirect mode doesn't proxy bytes, so count the play here.
+	userID := getUserIDFromContext(c)
+	if userID != nil {
+		h.service.TrackPlayed(c.Request.Context(), userID.String(), track, 0, false, "redirect")
 	}
 
-	size := int64(len(data))
-
-	rangeHeader := c.GetHeader("Range")
-	if rangeHeader == "" {
-		c.Header("Content-Length", strconv.FormatInt(size, 10))
-		c.Status(http.StatusOK)
-		_, _ = c.Writer.Write(data)
-		return
-	}
-
-	if !strings.HasPrefix(rangeHeader, "bytes=") {
-		c.Status(http.StatusRequestedRangeNotSatisfiable)
-		c.Header("Content-Range", fmt.Sprintf("bytes */%d", size))
-		return
-	}
-
-	ranges := strings.TrimPrefix(rangeHeader, "bytes=")
-	parts := strings.Split(ranges, "-")
-	if len(parts) != 2 {
-		c.Status(http.StatusRequestedRangeNotSatisfiable)
-		c.Header("Content-Range", fmt.Sprintf("bytes */%d", size))
-		return
-	}
-
-	startStr := strings.TrimSpace(parts[0])
-	endStr := strings.TrimSpace(parts[1])
-
-	var start, end int64
-	if startStr == "" {
-		n, err := strconv.ParseInt(endStr, 10, 64)
-		if err != nil || n < 0 {
-			c.Status(http.StatusRequestedRangeNotSatisfiable)
-			c.Header("Content-Range", fmt.Sprintf("bytes */%d", size))
-			return
-		}
-		start = size - n
-		if start < 0 {
-			start = 0
-		}
-		end = size - 1
-	} else {
-		start, err = strconv.ParseInt(startStr, 10, 64)
-		if err != nil || start < 0 || start >= size {
-			c.Status(http.StatusRequestedRangeNotSatisfiable)
-			c.Header("Content-Range", fmt.Sprintf("bytes */%d", size))
-			return
-		}
-		if endStr == "" {
-			end = size - 1
-		} else {
-			end, err = strconv.ParseInt(endStr, 10, 64)
-			if err != nil || end < start {
-				c.Status(http.StatusRequestedRangeNotSatisfiable)
-				c.Header("Content-Range", fmt.Sprintf("bytes */%d", size))
-				return
-			}
-			if end >= size {
-				end = size - 1
-			}
-		}
-	}
-
-	contentLength := end - start + 1
-	c.Header("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
-	c.Header("Content-Length", strconv.FormatInt(contentLength, 10))
-	c.Status(http.StatusPartialContent)
-	_, _ = c.Writer.Write(data[start : end+1])
+	c.Header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length")
+	c.Redirect(http.StatusFound, url)
 }
 
 // StreamCoverTrack godoc
@@ -312,28 +238,95 @@ func (h *Handler) StreamAdminTrack(c *gin.Context) {
 //	@Failure		500	{object}	ErrorResponse	"Internal server error"
 //	@Router			/player/tracks/{id}/cover [get]
 func (h *Handler) StreamCoverTrack(c *gin.Context) {
-	track, err := h.service.GetPlaybackTrack(c.Request.Context(), c.Param("id"))
+	trackID := c.Param("id")
+	log := zap.L().With(
+		zap.String("step", "stream_cover_track"),
+		zap.String("track_id", trackID),
+		zap.String("path", c.Request.URL.Path),
+		zap.String("method", c.Request.Method),
+	)
+
+	log.Debug("stream cover track request received")
+
+	track, err := h.service.GetPlaybackTrack(c.Request.Context(), trackID)
 	if err != nil {
-		log.Println("StreamCoverTrack GetPlaybackTrack error:", err)
+		log.Debug("stream cover track: get playback track failed", zap.Error(err))
 		response.Error(c, err)
 		return
 	}
 
+	log.Debug("stream cover track: playback track resolved", zap.String("cover_url", derefString(track.CoverURL)))
+
 	if track.CoverURL == nil || *track.CoverURL == "" {
+		log.Debug("stream cover track: no cover URL")
 		response.Error(c, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "track has no cover image", nil))
 		return
 	}
 
-	stream, contentType, err := h.service.GetCoverContent(c.Request.Context(), *track.CoverURL)
+	key, err := h.service.ResolveAudioStorageKey(*track.CoverURL)
 	if err != nil {
-		log.Println("GetCoverContent error:", err)
+		log.Debug("stream cover track: resolve storage key failed", zap.Error(err))
 		response.Error(c, err)
 		return
 	}
-	defer stream.Close()
 
-	c.Header("Content-Type", contentType)
-	c.Header("Cache-Control", "public, max-age=3600, immutable")
-	c.Header("Cross-Origin-Resource-Policy", "cross-origin")
-	io.Copy(c.Writer, stream)
+	log.Debug("stream cover track: storage key resolved", zap.String("key", key))
+
+	info, err := h.service.Storage().Stat(c.Request.Context(), key)
+	if err != nil {
+		log.Debug("stream cover track: stat object failed", zap.Error(err))
+		response.Error(c, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "track cover not found", err))
+		return
+	}
+
+	log.Debug("stream cover track: object stat resolved", zap.String("key", key), zap.Int64("size", info.Size), zap.String("mime", info.ContentType))
+
+	log.Debug("stream cover track: calling streaming.Serve")
+	streaming.Serve(c.Writer, c.Request, streaming.Source{
+		Storage: h.service.Storage(),
+		Key:     key,
+		Info:    info,
+	}, streaming.ServeOpts{
+		Limiter: h.limiter,
+	})
+
+	log.Debug("stream cover track: streaming.Serve returned")
+}
+
+// getUserIDFromContext extracts the authenticated user ID from the Gin context.
+// It checks common context keys set by auth middleware.
+func getUserIDFromContext(c *gin.Context) *uuid.UUID {
+	keys := []string{"auth_user_id", "user_id", "userID", "userId", "sub"}
+
+	for _, key := range keys {
+		raw, exists := c.Get(key)
+		if !exists || raw == nil {
+			continue
+		}
+
+		switch v := raw.(type) {
+		case uuid.UUID:
+			return &v
+		case *uuid.UUID:
+			return v
+		case string:
+			if v == "" {
+				continue
+			}
+			parsed, err := uuid.Parse(v)
+			if err == nil {
+				return &parsed
+			}
+		}
+	}
+
+	return nil
+}
+
+// derefString returns the string value of a *string, or empty string if nil.
+func derefString(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }

@@ -1,7 +1,9 @@
 package upload
 
 import (
+	"bytes"
 	"fmt"
+	"image"
 	"io"
 	"net/http"
 	"strconv"
@@ -37,6 +39,24 @@ var allowedAudioMime = map[string]bool{
 	"audio/aac":       true,
 	"application/ogg": true,
 }
+
+// allowedImageExt is the allowlist of image file extensions for cover uploads.
+var allowedImageExt = map[string]bool{
+	".jpg":  true,
+	".jpeg": true,
+	".png":  true,
+	".webp": true,
+}
+
+// allowedImageMime is the allowlist of image MIME types detected by magic bytes.
+var allowedImageMime = map[string]bool{
+	"image/jpeg": true,
+	"image/png":  true,
+	"image/webp": true,
+}
+
+// maxCoverSize is the maximum size for an uploaded cover image (10 MB).
+const maxCoverSize = 10 << 20
 
 type Handler struct {
 	svc     ServiceInterface
@@ -82,49 +102,105 @@ func (h *Handler) UploadDraftFile(c *gin.Context) error {
 		return apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "file too large or invalid multipart form", err)
 	}
 
-	file, header, err := c.Request.FormFile("audio")
+	// ── Audio (required) ──
+	audioFile, audioHeader, err := c.Request.FormFile("audio")
 	if err != nil {
 		return apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "no audio file provided in 'audio' field", err)
 	}
-	defer file.Close()
+	defer audioFile.Close()
 
-	// Verify content type is audio
 	buf := make([]byte, 512)
-	if _, err := io.ReadFull(file, buf); err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+	if _, err := io.ReadFull(audioFile, buf); err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
 		return apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "failed to read uploaded file", err)
 	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
+	if _, err := audioFile.Seek(0, io.SeekStart); err != nil {
 		return apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "failed to rewind uploaded file", err)
 	}
-	contentType := http.DetectContentType(buf)
-	if !allowedAudioMime[contentType] {
+	audioContentType := http.DetectContentType(buf)
+	if !allowedAudioMime[audioContentType] {
 		return apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid file type; audio files only", nil)
 	}
 
-	ext := filepathExt(header.Filename)
-	if !allowedAudioExt[ext] {
+	audioExt := filepathExt(audioHeader.Filename)
+	if !allowedAudioExt[audioExt] {
 		return apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid file extension; audio files only", nil)
 	}
 
-	key := fmt.Sprintf("uploads/listener/%s/%d%s", userID, time.Now().UnixMilli(), ext)
+	audioKey := fmt.Sprintf("uploads/listener/%s/audio/%d%s", userID, time.Now().UnixMilli(), audioExt)
 
-	if err := h.storage.Upload(c.Request.Context(), key, file, header.Size, contentType); err != nil {
-		return apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "failed to store file", err)
+	if err := h.storage.Upload(c.Request.Context(), audioKey, audioFile, audioHeader.Size, audioContentType); err != nil {
+		return apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "failed to store audio file", err)
 	}
 
-	url, err := h.storage.GetURL(c.Request.Context(), key)
+	audioURL, err := h.storage.GetURL(c.Request.Context(), audioKey)
 	if err != nil {
-		return apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "failed to get file URL", err)
+		return apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "failed to get audio URL", err)
 	}
 
-	if err := h.svc.AttachFile(c.Request.Context(), draftID, userID, key, url, header.Size); err != nil {
+	if err := h.svc.AttachFile(c.Request.Context(), draftID, userID, audioKey, audioURL, audioHeader.Size); err != nil {
 		return err
 	}
 
+	// ── Cover (optional) ──
+	var coverURL, coverKey string
+	var coverSize int64
+	var coverWidth, coverHeight *int
+
+	if coverFile, coverHeader, err := c.Request.FormFile("cover"); err == nil {
+		defer coverFile.Close()
+
+		if coverHeader.Size > maxCoverSize {
+			return apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "cover image too large; max 10 MB", nil)
+		}
+
+		coverBuf := make([]byte, 512)
+		if _, err := io.ReadFull(coverFile, coverBuf); err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			return apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "failed to read cover image", err)
+		}
+		if _, err := coverFile.Seek(0, io.SeekStart); err != nil {
+			return apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "failed to rewind cover image", err)
+		}
+		coverContentType := http.DetectContentType(coverBuf)
+		if !allowedImageMime[coverContentType] {
+			return apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid cover image type; jpg, png, webp only", nil)
+		}
+
+		coverExt := filepathExt(coverHeader.Filename)
+		if !allowedImageExt[coverExt] {
+			return apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid cover image extension; jpg, png, webp only", nil)
+		}
+
+		coverKey = fmt.Sprintf("uploads/listener/%s/covers/%d%s", userID, time.Now().UnixMilli(), coverExt)
+		coverSize = coverHeader.Size
+
+		if err := h.storage.Upload(c.Request.Context(), coverKey, coverFile, coverHeader.Size, coverContentType); err != nil {
+			return apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "failed to store cover image", err)
+		}
+
+		coverURL, err = h.storage.GetURL(c.Request.Context(), coverKey)
+		if err != nil {
+			return apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "failed to get cover URL", err)
+		}
+
+		if err := h.svc.AttachCover(c.Request.Context(), draftID, userID, coverKey, coverURL); err != nil {
+			return err
+		}
+
+		// Extract image dimensions from the cover bytes
+		if w, h, err := decodeImageDimensions(coverBuf); err == nil {
+			coverWidth = &w
+			coverHeight = &h
+		}
+	}
+
 	response.Success(c, http.StatusOK, "file uploaded", map[string]any{
-		"draftId":  draftID,
-		"fileUrl":  url,
-		"fileSize": header.Size,
+		"draftId":     draftID,
+		"fileUrl":     audioURL,
+		"fileSize":    audioHeader.Size,
+		"coverUrl":    coverURL,
+		"coverSize":   coverSize,
+		"imageWidth":  coverWidth,
+		"imageHeight": coverHeight,
 	})
 	return nil
 }
@@ -136,6 +212,16 @@ func filepathExt(filename string) string {
 		}
 	}
 	return ".bin"
+}
+
+// decodeImageDimensions reads image config from the first bytes of an image
+// to extract width and height. Returns zero values if the format is unknown.
+func decodeImageDimensions(buf []byte) (int, int, error) {
+	config, _, err := image.DecodeConfig(bytes.NewReader(buf))
+	if err != nil {
+		return 0, 0, err
+	}
+	return config.Width, config.Height, nil
 }
 
 func (h *Handler) GetDraft(c *gin.Context) error {

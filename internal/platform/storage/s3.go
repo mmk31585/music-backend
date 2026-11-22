@@ -14,7 +14,9 @@ import (
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/aws/smithy-go"
 	"go.uber.org/zap"
 )
 
@@ -45,6 +47,7 @@ type S3Storage struct {
 const (
 	s3StepPut     = "s3_put_object"
 	s3StepHead    = "s3_head_object"
+	s3StepStat    = "s3_stat_object"
 	s3StepPresign = "s3_presign_put_object"
 	s3StepDelete  = "s3_delete_object"
 	s3StepGet     = "s3_get_object"
@@ -195,11 +198,7 @@ func (s *S3Storage) Exists(ctx context.Context, key string) (bool, error) {
 	})
 
 	if err != nil {
-		// Keep this simple.
-		// If you want exact 404 handling, inspect smithy.APIError.
-		if strings.Contains(err.Error(), "NotFound") ||
-			strings.Contains(err.Error(), "404") ||
-			strings.Contains(err.Error(), "NoSuchKey") {
+		if isS3NotFound(err) {
 			return false, nil
 		}
 
@@ -208,6 +207,62 @@ func (s *S3Storage) Exists(ctx context.Context, key string) (bool, error) {
 	}
 
 	return true, nil
+}
+
+// isS3NotFound reports whether err is an S3 "object not found" error,
+// detected via typed AWS error codes rather than string matching.
+// Transient errors (5xx, network, access-denied) are NOT reported as not-found.
+func isS3NotFound(err error) bool {
+	var apiErr smithy.APIError
+	if errors.As(err, &apiErr) {
+		switch apiErr.ErrorCode() {
+		case "NotFound", "NoSuchKey", "NoSuchBucket":
+			return true
+		}
+	}
+
+	var noSuchKey *types.NoSuchKey
+	if errors.As(err, &noSuchKey) {
+		return true
+	}
+
+	return false
+}
+
+// Stat returns metadata for an S3 object. It returns ErrNotFound when the
+// object does not exist, detected via typed AWS error codes.
+func (s *S3Storage) Stat(ctx context.Context, key string) (ObjectInfo, error) {
+	key = strings.TrimLeft(key, "/")
+
+	log := zap.L().With(
+		zap.String("step", s3StepStat),
+		zap.String("bucket", s.bucket),
+		zap.String("key", key),
+	)
+
+	result, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		if isS3NotFound(err) {
+			return ObjectInfo{}, ErrNotFound
+		}
+
+		log.Error("s3 head object failed", zap.Error(err))
+		return ObjectInfo{}, err
+	}
+
+	info := ObjectInfo{
+		Size:    aws.ToInt64(result.ContentLength),
+		ETag:    aws.ToString(result.ETag),
+		ModTime: aws.ToTime(result.LastModified),
+	}
+	if result.ContentType != nil {
+		info.ContentType = *result.ContentType
+	}
+
+	return info, nil
 }
 
 func (s *S3Storage) Copy(ctx context.Context, srcKey, dstKey string) error {
