@@ -80,20 +80,20 @@ func main() {
 	// Release mode on serverless: disables debug info in error responses.
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
-	router.MaxMultipartMemory = 50 << 20 // 50 MB
+	router.MaxMultipartMemory = 100 << 20 // 100 MB
 	router.Use(
 		middleware.RequestIDGin(),
 		middleware.SecurityHeaders(),
 		middleware.CORS(application.Config.CORS.AllowedOrigins, log),
 		middleware.OIDCTokenMiddleware(),
 		middleware.GinRequestID(),
-		middleware.BodyLimit(50*1024*1024),
+		middleware.BodyLimit(100*1024*1024),
 		otelgin.Middleware("music-api"),
 		// Never log /ws query strings (bearer token leaks into access logs).
 		middleware.GinZapLogger(log, "/api/v1/ws"),
 		middleware.GinZapRecovery(log),
 		middleware.Sentry(),
-		middleware.MaxBodySize(10<<20), // 10 MB global ingress limit
+		middleware.MaxBodySize(100<<20), // 100 MB global ingress limit (music uploads can exceed 10 MB)
 	)
 
 	// Lightweight health check that touches neither Redis nor the DB,
