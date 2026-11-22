@@ -86,7 +86,7 @@ func main() {
 		middleware.SecurityHeaders(),
 		middleware.CORS(application.Config.CORS.AllowedOrigins, log),
 		middleware.OIDCTokenMiddleware(),
-		middleware.BodyLimit(50 * 1024 * 1024),
+		middleware.BodyLimit(50*1024*1024),
 		otelgin.Middleware("music-api"),
 		middleware.GinZapLogger(log),
 		middleware.GinZapRecovery(log),
@@ -100,13 +100,18 @@ func main() {
 	})
 
 	// Serve uploaded media from local storage
-	app.RegisterMediaRoutes(router, application.Config.Storage.Local.BaseDir)
+	// (handled inside RegisterRoutes via RegisterMediaRoutes)
 
 	// Register swagger endpoint
 	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	// Register all application routes (exactly one call)
 	application.RegisterRoutes(router)
+
+	// Serve uploaded media from local storage (GET/PUT /uploads/*filepath).
+	// For local driver, this serves files directly from disk. For S3 driver
+	// on serverless, it returns a configuration error.
+	app.RegisterMediaRoutes(router, application.Config.Storage.Local.BaseDir)
 
 	application.Router = router
 	application.HTTPServer = application.NewHTTPServer()

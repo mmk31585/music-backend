@@ -62,7 +62,7 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 
 	// Public media (no auth) — cover images and audio previews for guests
 	public := api.Group("/public")
-	publicmedia.RegisterPublicRoutes(public, c.PublicMediaHandler)
+	publicmedia.RegisterPublicRoutes(public, c.PublicMediaHandler, c.RDB)
 	dashboard.RegisterRoutes(api, c.DashboardHandler)
 	auth.RegisterRoutes(api, c.AuthHandler, c.AuthMW, c.AdminMW, c.RDB)
 	permissions.RegisterRoutes(api, c.PermissionHandler, c.AuthMW, c.AdminMW, c.PermissionService)
@@ -83,6 +83,16 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 	}
 
 	catalog.RegisterPublicRoutes(api, catalogHandlers, c.OptionalAuthMW, middleware.RateLimitOptional(c.RDB, 60))
+
+	// Alias for frontend compatibility: /tracks → /catalog/tracks
+	tracks := api.Group("/tracks")
+	tracks.Use(c.OptionalAuthMW, middleware.RateLimitOptional(c.RDB, 60))
+	tracks.GET("", catalogHandlers.Track.ListPublic)
+	tracks.GET("/random", catalogHandlers.Track.Random)
+	tracks.GET("/:trackId", catalogHandlers.Track.Get)
+	tracks.GET("/:trackId/credits", catalogHandlers.Track.Credits)
+	tracks.GET("/:trackId/artists", catalogHandlers.Track.Artists)
+
 	catalog.RegisterAdminRoutes(api, catalogHandlers, c.AuthMW, c.AdminMW)
 
 	lyrics.RegisterRoutes(api, c.LyricsHandler, c.AuthMW, c.AdminMW)
@@ -166,6 +176,9 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 			c.startPeriodicEnrichment(enrichCtx)
 		}()
 	}
+
+	// Register media file serving routes is handled in cmd/api/main.go
+	// (RegisterMediaRoutes registers GET/PUT on /uploads/*filepath).
 }
 
 // startPeriodicEnrichment runs enrichment on a 6-hour loop until the context is cancelled.
