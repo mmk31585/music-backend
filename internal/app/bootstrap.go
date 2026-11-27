@@ -28,7 +28,7 @@ func Bootstrap(ctx context.Context) (*App, error) {
 		return nil, fmt.Errorf("load config: %w", err)
 	}
 
-	log, err := platformLogger.New(cfg.App.Env, cfg.Log.Level)
+	log, err := platformLogger.New(cfg.App.Env, cfg.Log.Level, cfg.Log.Dir)
 	if err != nil {
 		return nil, fmt.Errorf("init logger: %w", err)
 	}

@@ -4,6 +4,7 @@ import "os"
 
 type LogConfig struct {
 	Level string
+	Dir   string
 }
 
 func loadLogConfig() LogConfig {
@@ -11,7 +12,12 @@ func loadLogConfig() LogConfig {
 	if level == "" {
 		level = "debug"
 	}
+	dir := os.Getenv("LOG_DIR")
+	if dir == "" {
+		dir = "log"
+	}
 	return LogConfig{
 		Level: level,
+		Dir:   dir,
 	}
 }

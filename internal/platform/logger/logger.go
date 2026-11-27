@@ -2,13 +2,15 @@ package logger
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 )
 
-func New(env string, level string) (*zap.Logger, error) {
+func New(env string, level string, logDir string) (*zap.Logger, error) {
 	config := zap.NewDevelopmentConfig()
 	if strings.ToLower(env) == "production" {
 		config = zap.NewProductionConfig()
@@ -55,6 +57,16 @@ func New(env string, level string) (*zap.Logger, error) {
 		config.OutputPaths = []string{"stdout"}
 		config.ErrorOutputPaths = []string{"stderr"}
 		config.Development = true
+	}
+
+	// Always also write to a log file in the configured directory.
+	if logDir != "" {
+		if err := os.MkdirAll(logDir, 0o755); err != nil {
+			return nil, fmt.Errorf("create log dir %q: %w", logDir, err)
+		}
+		logFile := filepath.Join(logDir, "app.log")
+		config.OutputPaths = append(config.OutputPaths, logFile)
+		config.ErrorOutputPaths = append(config.ErrorOutputPaths, logFile)
 	}
 
 	logger, err := config.Build()
