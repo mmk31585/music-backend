@@ -7,7 +7,7 @@ PORT         ?= 8080
 APP_NAME=musicapp
 DOCKER_COMPOSE=docker compose --env-file .env -f docker-compose.yml
 
-.PHONY: help swagger docs run api build build-worker build-all migrate-up migrate-down migrate-status migrate dev dev-worker tidy fmt lint lint-go test test-integration test-coverage cover-html cover-ci lint-frontend infra-up infra-down infra-restart infra-logs docker-up docker-down docker-logs docker-rebuild
+.PHONY: help swagger docs run api build build-worker build-all migrate-up migrate-down migrate-status migrate dev dev-worker tidy fmt lint lint-go test test-auth-regression test-integration test-coverage cover-html cover-ci lint-frontend infra-up infra-down infra-restart infra-logs docker-up docker-down docker-logs docker-rebuild
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-22s\033[0m %s\n", $$1, $$2}'
@@ -64,6 +64,9 @@ lint-go: ## golangci-lint (alias)
 
 test: ## go test
 	go test ./... -race -count=1
+
+test-auth-regression: ## Run auth regression (characterization) tests
+	go test ./internal/modules/auth/ -run TestLegacyAuth -race -count=1
 
 test-integration: ## go test with integration tag
 	go test -tags integration -count=1 ./internal/testutil/...

@@ -149,3 +149,12 @@
 - **Vercel env config required**: `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY` (or `VERCEL_OIDC_TOKEN`) plus `S3_PUBLIC_BASE_URL` (or `S3_PRESIGN_URLS=true`) must be set in the Vercel dashboard for media URLs to resolve.
 - Frontend `TrackFormDialog.vue` committed to `music-frontend` as `92671e7`; submodule bumped in backend as `d72cf35`.
 - `go build ./...`, `go vet ./...`, `go test ./... -race` all clean; `vue-tsc --noEmit` clean.
+
+## Session 2026-11-30 — T-01 auth characterization tests + feature flags
+
+- Added `internal/modules/auth/legacy_auth_test.go`: 18 `TestLegacyAuth_*` characterization tests (httptest + mockRepo + real TokenManager/Service/AuthMiddleware) covering register/login/wrong-password/refresh/rotation-reuse/logout/me/inactive-403/role-re-read-from-DB/admin-403/admin-401 plus validation failure paths.
+- Added `internal/config/auth.go` flags: AUTH_PHONE_OTP_ENABLED (default OFF), AUTH_PASSWORD_LOGIN_ENABLED (default ON), AUTH_OTP_DEV_MODE (default OFF; panics at startup if ON && APP_ENV=production). Additive; no behavior change to production paths.
+- Added `internal/config/auth_config_test.go`: flag defaults, overrides, and the production hard-fail.
+- Added `make test-auth-regression` target (`go test ./internal/modules/auth/ -run TestLegacyAuth -race -count=1`) and registered it in docs/agent/REGRESSION.md.
+- Gates: gofmt clean for changed files; `go vet ./...` clean; `make test` green (exit 0); `make test-auth-regression` green; `docs/swagger.json` unchanged.
+- `golangci-lint` not installed in this environment (`make lint-go` exit 127) — pre-existing env gap, not caused by this change.
