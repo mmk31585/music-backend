@@ -158,3 +158,13 @@
 - Added `make test-auth-regression` target (`go test ./internal/modules/auth/ -run TestLegacyAuth -race -count=1`) and registered it in docs/agent/REGRESSION.md.
 - Gates: gofmt clean for changed files; `go vet ./...` clean; `make test` green (exit 0); `make test-auth-regression` green; `docs/swagger.json` unchanged.
 - `golangci-lint` not installed in this environment (`make lint-go` exit 127) — pre-existing env gap, not caused by this change.
+
+## Session 2026-11-30 — T-03 OTP core service
+
+- `migrations/000068_create_otp_tables.sql` — additive `otp_requests` + `sms_deliveries` tables (4 indexes).
+- `internal/config/auth.go` — `OTPPepper` (panic at startup if missing/<32 bytes), `OTPCodeTTL` (120s), `OTPResendMinInterval` (60s), `OTPMaxAttempts` (5), `OTPRequestCapPerWindow` (5), `OTPRequestCapWindow` (15m). Additive; defaults preserve current behavior.
+- `internal/modules/auth/otp/` — new package: `service.go` (Issue/Verify atomic tx, HMAC-stored codes, rejection-sampling 6-digit codes), `repository.go` (parameterized SQL, guarded atomic increment, atomic consume RETURNING phone), `hmac.go` (HMAC-SHA256 constant-time compare), `errors.go` (7 typed errors), `otp_test.go` (unit + DB-backed integration gated on `OTP_TEST_DSN`, 50-goroutine same-code race).
+- `internal/config/config_test.go` — `AUTH_OTP_PEPPER` set in `TestLoad_PopulatesFeatures` setup.
+- `docs/agent/AUTH_LOOP_LOG.md`, `docs/agent/REGRESSION.md` — T-03 plan, slices, gates, regression ledger entries.
+- No AuthUser/handler/route change; `docs/swagger.json` unchanged.
+- Gates: gofmt clean, `go vet ./...` EXIT=0, `go build ./...` EXIT=0, `go test ./... -race -count=1` EXIT=0 (incl. otp + config packages).

@@ -18,6 +18,14 @@ type AuthConfig struct {
 	PhoneOTPEnabled      bool
 	PasswordLoginEnabled bool
 	OTPDevMode           bool
+
+	// OTP configuration (additive; gating is done by callers, not here).
+	OTPPepper              string
+	OTPCodeTTL             time.Duration
+	OTPResendMinInterval   time.Duration
+	OTPMaxAttempts         int
+	OTPRequestCapPerWindow int
+	OTPRequestCapWindow    time.Duration
 }
 
 func loadAuthConfig() AuthConfig {
@@ -68,14 +76,62 @@ func loadAuthConfig() AuthConfig {
 		panic("AUTH_OTP_DEV_MODE is enabled but APP_ENV=production; refusing to start (dev-mode OTP bypasses SMS delivery)")
 	}
 
+	// AUTH_OTP_PEPPER — required for HMACing OTP codes. Panic at startup if
+	// missing or shorter than 32 bytes so a weak pepper never reaches production.
+	otpPepper := os.Getenv("AUTH_OTP_PEPPER")
+	if otpPepper == "" || len(otpPepper) < 32 {
+		panic("AUTH_OTP_PEPPER must be set to at least 32 bytes")
+	}
+
+	otpCodeTTL := 120 * time.Second
+	if v := os.Getenv("AUTH_OTP_CODE_TTL_SECONDS"); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
+			otpCodeTTL = time.Duration(parsed) * time.Second
+		}
+	}
+
+	otpResendMinInterval := 60 * time.Second
+	if v := os.Getenv("AUTH_OTP_RESEND_MIN_INTERVAL_SECONDS"); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
+			otpResendMinInterval = time.Duration(parsed) * time.Second
+		}
+	}
+
+	otpMaxAttempts := 5
+	if v := os.Getenv("AUTH_OTP_MAX_ATTEMPTS"); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
+			otpMaxAttempts = parsed
+		}
+	}
+
+	otpRequestCapPerWindow := 5
+	if v := os.Getenv("AUTH_OTP_REQUEST_CAP_PER_WINDOW"); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
+			otpRequestCapPerWindow = parsed
+		}
+	}
+
+	otpRequestCapWindow := 15 * time.Minute
+	if v := os.Getenv("AUTH_OTP_REQUEST_CAP_WINDOW_SECONDS"); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
+			otpRequestCapWindow = time.Duration(parsed) * time.Second
+		}
+	}
+
 	return AuthConfig{
-		JWTAccessSecret:      jwtAccessSecret,
-		JWTRefreshSecret:     jwtRefreshSecret,
-		AccessTTL:            time.Duration(accessTTL) * time.Minute,
-		RefreshTTL:           time.Duration(refreshTTL) * 24 * time.Hour,
-		PhoneOTPEnabled:      phoneOTPEnabled,
-		PasswordLoginEnabled: passwordLoginEnabled,
-		OTPDevMode:           otpDevMode,
+		JWTAccessSecret:        jwtAccessSecret,
+		JWTRefreshSecret:       jwtRefreshSecret,
+		AccessTTL:              time.Duration(accessTTL) * time.Minute,
+		RefreshTTL:             time.Duration(refreshTTL) * 24 * time.Hour,
+		PhoneOTPEnabled:        phoneOTPEnabled,
+		PasswordLoginEnabled:   passwordLoginEnabled,
+		OTPDevMode:             otpDevMode,
+		OTPPepper:              otpPepper,
+		OTPCodeTTL:             otpCodeTTL,
+		OTPResendMinInterval:   otpResendMinInterval,
+		OTPMaxAttempts:         otpMaxAttempts,
+		OTPRequestCapPerWindow: otpRequestCapPerWindow,
+		OTPRequestCapWindow:    otpRequestCapWindow,
 	}
 }
 

@@ -14,8 +14,10 @@ func TestLoad_PopulatesFeatures(t *testing.T) {
 
 	os.Setenv("JWT_ACCESS_SECRET", "test-access-secret-that-is-at-least-32-bytes-long")
 	os.Setenv("JWT_REFRESH_SECRET", "test-refresh-secret-that-is-at-least-32-byte")
+	os.Setenv("AUTH_OTP_PEPPER", "test-pepper-0123456789-test-pepper-0123456789")
 	defer os.Unsetenv("JWT_ACCESS_SECRET")
 	defer os.Unsetenv("JWT_REFRESH_SECRET")
+	defer os.Unsetenv("AUTH_OTP_PEPPER")
 
 	os.Setenv("FEATURE_SOCIAL_ENABLED", "false")
 	os.Setenv("FEATURE_GAMIFICATION_ENABLED", "false")
