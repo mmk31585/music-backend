@@ -168,3 +168,23 @@
 - `docs/agent/AUTH_LOOP_LOG.md`, `docs/agent/REGRESSION.md` — T-03 plan, slices, gates, regression ledger entries.
 - No AuthUser/handler/route change; `docs/swagger.json` unchanged.
 - Gates: gofmt clean, `go vet ./...` EXIT=0, `go build ./...` EXIT=0, `go test ./... -race -count=1` EXIT=0 (incl. otp + config packages).
+
+## Session 2026-11-30 — T-02 (Phone column, status enum, phone normalizer) — COMMITTED
+
+- `migrations/000067_add_phone_status_to_users.sql` (new, additive): users.phone VARCHAR(32), phone_verified_at TIMESTAMPTZ, status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (active|suspended|disabled|deleted), backfill status from is_active, partial unique index idx_users_phone_unique (phone IS NOT NULL), index idx_users_status. Down drops indexes/columns. Not run against production.
+- `internal/common/phone/phone.go` (new): Normalize/ValidateIranianMobile — Iranian mobile E.164 (+989XXXXXXXXXX), Persian/Arabic digit normalization, accepted forms 09/9/989/+98/0098, prefix allowlist (90/91/92/93/99), masked display form, typed errors (ErrEmpty/ErrInvalidPhone/ErrUnsupportedCountry), idempotent E.164 output.
+- `internal/common/phone/phone_test.go` (new): 40-case table-driven (valid Iranian forms incl. Persian/Arabic digits, separators, ZWNJ/LRM; invalid empty/letters/length/landline/non-98/non-mobile-prefix), per-case idempotence, FuzzNormalize 22-seed corpus.
+- Scope: commit ONLY these three files. Pre-existing unrelated working-tree changes left uncommitted: internal/app/routes.go, internal/config/auth_config_test.go, internal/modules/auth/{model,service,handler_test,legacy_auth_test,service_test}.go, internal/modules/player/{handler,repository,routes,service}.go, TODO.md.
+- docs/swagger.json unchanged; no AuthUser/handler/route changes (deferred to later slices). No production migration run.
+- Gates: gofmt clean (Go files), go vet ./... EXIT=0, go build ./... EXIT=0, go test ./internal/common/phone/ -race EXIT=0, make test (go test ./... -race -count=1) EXIT=0 all packages. golangci-lint not installed (exit 127) — pre-existing env gap.
+
+## Session 2026-11-30 — T-04 SMS provider abstraction + Kavenegar adapter — COMMITTED
+
+- `internal/platform/sms/sms.go` (new): `sms.Provider` interface (Send/Verify/Lookup), typed errors (ErrSent/ErrTransient/ErrPermanent/ErrUnknown), `Result`/`MessageID`.
+- `internal/platform/sms/fake/` (new): in-memory fake provider + tests.
+- `internal/platform/sms/kavenegar/` (new): Kavenegar adapter implementing sms.Provider via template verify/lookup API; dedicated http.Client 5s timeout, max 1 jittered retry (50-150ms) on Transient, circuit breaker via internal/platform/circuitbreaker (open-after-N, half-open probe), masked logging (API key/full phone/code never logged; only masked phone last-4).
+- `internal/config/auth.go` + `internal/config/auth_config_test.go` (T-04 slice 1): SMSProvider (default fake), KavenegarAPIKey/Template/Sender; panic at startup when phone OTP + kavenegar with missing keys.
+- Commits: `3690313 feat(sms): add Provider interface, fake provider, and SMS config` (slice 1), `fec81ee feat(sms): add Kavenegar adapter with circuit breaker` (slice 2, self-contained on slice 1).
+- Gates: gofmt clean, `go vet ./...` EXIT=0, `go build ./...` EXIT=0, `go test ./internal/platform/sms/... -race -count=1` EXIT=0, `make test` EXIT=0. docs/swagger.json untouched.
+
+Last updated: 2026-11-30
