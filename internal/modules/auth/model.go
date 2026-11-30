@@ -12,9 +12,20 @@ type User struct {
 	Role            string
 	IsActive        bool
 	EmailVerifiedAt *time.Time
+	Phone           *string
+	PhoneVerifiedAt *time.Time
+	Status          string
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 }
+
+// UserStatus values for users.status.
+const (
+	UserStatusActive    = "active"
+	UserStatusSuspended = "suspended"
+	UserStatusDisabled  = "disabled"
+	UserStatusDeleted   = "deleted"
+)
 
 type AuthSession struct {
 	ID               string
