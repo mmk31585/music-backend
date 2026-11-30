@@ -26,6 +26,13 @@ type AuthConfig struct {
 	OTPMaxAttempts         int
 	OTPRequestCapPerWindow int
 	OTPRequestCapWindow    time.Duration
+
+	// SMS provider configuration (additive; used by T-04 phone OTP flow).
+	// SMSProvider defaults to "fake"; must be "fake" or "kavenegar".
+	SMSProvider       string
+	KavenegarAPIKey   string
+	KavenegarTemplate string
+	KavenegarSender   string
 }
 
 func loadAuthConfig() AuthConfig {
@@ -83,6 +90,27 @@ func loadAuthConfig() AuthConfig {
 		panic("AUTH_OTP_PEPPER must be set to at least 32 bytes")
 	}
 
+	// SMS provider (T-04 slice 1). Defaults to "fake" so the phone OTP flow can
+	// run in dev without a real provider. When phone OTP is enabled with
+	// "kavenegar", all KAVENEGAR_* settings are required at startup.
+	smsProvider := os.Getenv("SMS_PROVIDER")
+	if smsProvider == "" {
+		smsProvider = "fake"
+	}
+	if smsProvider != "fake" && smsProvider != "kavenegar" {
+		panic("SMS_PROVIDER must be 'fake' or 'kavenegar'")
+	}
+
+	kavenegarAPIKey := os.Getenv("KAVENEGAR_API_KEY")
+	kavenegarTemplate := os.Getenv("KAVENEGAR_TEMPLATE")
+	kavenegarSender := os.Getenv("KAVENEGAR_SENDER")
+
+	if phoneOTPEnabled && smsProvider == "kavenegar" {
+		if kavenegarAPIKey == "" || kavenegarTemplate == "" || kavenegarSender == "" {
+			panic("KAVENEGAR_API_KEY, KAVENEGAR_TEMPLATE and KAVENEGAR_SENDER are required when AUTH_PHONE_OTP_ENABLED=true and SMS_PROVIDER=kavenegar")
+		}
+	}
+
 	otpCodeTTL := 120 * time.Second
 	if v := os.Getenv("AUTH_OTP_CODE_TTL_SECONDS"); v != "" {
 		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
@@ -132,6 +160,10 @@ func loadAuthConfig() AuthConfig {
 		OTPMaxAttempts:         otpMaxAttempts,
 		OTPRequestCapPerWindow: otpRequestCapPerWindow,
 		OTPRequestCapWindow:    otpRequestCapWindow,
+		SMSProvider:            smsProvider,
+		KavenegarAPIKey:        kavenegarAPIKey,
+		KavenegarTemplate:      kavenegarTemplate,
+		KavenegarSender:        kavenegarSender,
 	}
 }
 
