@@ -33,8 +33,8 @@ func (m *mockUserRepo) FindUserByEmailOrUsername(ctx context.Context, value stri
 func (m *mockUserRepo) FindPublicUser(ctx context.Context, id string) (User, error) {
 	return User{}, apperrors.New(http.StatusNotFound, "not_found", "not found", nil)
 }
-func (m *mockUserRepo) CreateSession(ctx context.Context, userID string, refreshToken string, userAgent *string, ipAddress *string, expiresAt time.Time) error {
-	return nil
+func (m *mockUserRepo) CreateSession(ctx context.Context, userID string, refreshToken string, userAgent *string, ipAddress *string, expiresAt time.Time) (string, error) {
+	return "sess-mock", nil
 }
 func (m *mockUserRepo) FindValidSessionByRefreshToken(ctx context.Context, refreshToken string) (AuthSession, error) {
 	return AuthSession{}, apperrors.New(http.StatusUnauthorized, "unauthorized", "unauthorized", nil)
@@ -46,8 +46,8 @@ func (m *mockUserRepo) RevokeSessionByID(ctx context.Context, sessionID string) 
 	return false, nil
 }
 
-func (m *mockUserRepo) RotateSession(ctx context.Context, sessionID string, newRefreshToken string, userAgent *string, ipAddress *string, expiresAt time.Time) (bool, error) {
-	return true, nil
+func (m *mockUserRepo) RotateSession(ctx context.Context, sessionID string, newRefreshToken string, userAgent *string, ipAddress *string, expiresAt time.Time) (string, bool, error) {
+	return "sess-mock-new", true, nil
 }
 func (m *mockUserRepo) ListUsers(ctx context.Context, params ListUsersParams) ([]User, int, error) {
 	return nil, 0, nil
@@ -70,6 +70,33 @@ func (m *mockUserRepo) CreateUserWithPhone(ctx context.Context, user User) (User
 func (m *mockUserRepo) BeginTx(ctx context.Context) (pgx.Tx, error) {
 	return nil, apperrors.New(http.StatusNotImplemented, "not_implemented", "not implemented", nil)
 }
+func (m *mockUserRepo) CreateSessionWithFamily(ctx context.Context, userID, refreshToken, deviceID, deviceName, platform, userAgent, ip, maskedIP string, expiresAt time.Time, tokenFamilyID *string) (string, error) {
+	return "", nil
+}
+func (m *mockUserRepo) FindSessionByID(ctx context.Context, sessionID string) (AuthSession, error) {
+	return AuthSession{}, apperrors.New(http.StatusNotFound, "not_found", "not found", nil)
+}
+func (m *mockUserRepo) RevokeSession(ctx context.Context, sessionID string, reason string) (bool, error) {
+	return false, nil
+}
+func (m *mockUserRepo) RevokeAllSessionsForUser(ctx context.Context, userID string, reason string) (int64, error) {
+	return 0, nil
+}
+func (m *mockUserRepo) RevokeTokenFamily(ctx context.Context, tokenFamilyID string, reason string) (int64, error) {
+	return 0, nil
+}
+func (m *mockUserRepo) UpdateLastUsed(ctx context.Context, sessionID string) error {
+	return nil
+}
+func (m *mockUserRepo) ListSessionsForUser(ctx context.Context, userID string) ([]AuthSession, error) {
+	return nil, nil
+}
+func (m *mockUserRepo) CountActiveSessions(ctx context.Context, userID string) (int, error) {
+	return 0, nil
+}
+func (m *mockUserRepo) MarkSessionReplaced(ctx context.Context, sessionID string, replacedBy string) error {
+	return nil
+}
 
 func newTestTokenManager() *TokenManager {
 	return NewTokenManager(
@@ -82,7 +109,7 @@ func newTestTokenManager() *TokenManager {
 
 func TestAuthMiddleware_RejectsInactiveUser(t *testing.T) {
 	tm := newTestTokenManager()
-	token, _, err := tm.GenerateAccessToken(User{ID: "u-1", Email: "a@b.c", Role: "admin"})
+	token, _, err := tm.GenerateAccessToken(User{ID: "u-1", Email: "a@b.c", Role: "admin"}, "sess-1")
 	require.NoError(t, err)
 
 	// JWT says admin, but DB says inactive — must be rejected (403).
@@ -92,7 +119,7 @@ func TestAuthMiddleware_RejectsInactiveUser(t *testing.T) {
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(	AuthMiddleware(tm, repo, nil))
+	r.Use(AuthMiddleware(tm, repo, nil, nil))
 	r.GET("/protected", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	req := httptest.NewRequest(http.MethodGet, "/protected", nil)
@@ -106,7 +133,7 @@ func TestAuthMiddleware_RejectsInactiveUser(t *testing.T) {
 func TestAuthMiddleware_UsesDBRoleNotJWTClaim(t *testing.T) {
 	tm := newTestTokenManager()
 	// JWT claims "admin", but DB role was demoted to "user".
-	token, _, err := tm.GenerateAccessToken(User{ID: "u-1", Email: "a@b.c", Role: "admin"})
+	token, _, err := tm.GenerateAccessToken(User{ID: "u-1", Email: "a@b.c", Role: "admin"}, "sess-1")
 	require.NoError(t, err)
 
 	repo := &mockUserRepo{findUser: func(_ context.Context, id string) (User, error) {
@@ -120,7 +147,7 @@ func TestAuthMiddleware_UsesDBRoleNotJWTClaim(t *testing.T) {
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(AuthMiddleware(tm, repo, nil, fetch))
+	r.Use(AuthMiddleware(tm, repo, nil, nil, fetch))
 	r.GET("/protected", func(c *gin.Context) {
 		assert.Equal(t, "user", UserRoleFromContext(c))
 		assert.Equal(t, 10, UserHierarchyLevelFromContext(c))
@@ -137,7 +164,7 @@ func TestAuthMiddleware_UsesDBRoleNotJWTClaim(t *testing.T) {
 
 func TestAuthMiddleware_RejectsUnknownUser(t *testing.T) {
 	tm := newTestTokenManager()
-	token, _, err := tm.GenerateAccessToken(User{ID: "missing", Role: "admin"})
+	token, _, err := tm.GenerateAccessToken(User{ID: "missing", Role: "admin"}, "sess-1")
 	require.NoError(t, err)
 
 	repo := &mockUserRepo{findUser: func(_ context.Context, _ string) (User, error) {
@@ -146,7 +173,7 @@ func TestAuthMiddleware_RejectsUnknownUser(t *testing.T) {
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(	AuthMiddleware(tm, repo, nil))
+	r.Use(AuthMiddleware(tm, repo, nil, nil))
 	r.GET("/protected", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	req := httptest.NewRequest(http.MethodGet, "/protected", nil)

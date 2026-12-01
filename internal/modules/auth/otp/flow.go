@@ -276,7 +276,8 @@ func (s *OTPFlowService) VerifyOTP(ctx context.Context, requestID, rawCode, invi
 	if ip != "" {
 		ipPtr = &ip
 	}
-	if err := s.authRepo.CreateSession(ctx, user.ID, refreshToken, userAgentPtr, ipPtr, refreshExpiresAt); err != nil {
+	sessionID, err := s.authRepo.CreateSession(ctx, user.ID, refreshToken, userAgentPtr, ipPtr, refreshExpiresAt)
+	if err != nil {
 		return nil, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not create session", nil)
 	}
 
@@ -284,7 +285,7 @@ func (s *OTPFlowService) VerifyOTP(ctx context.Context, requestID, rawCode, invi
 		return nil, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not finalize session", nil)
 	}
 
-	accessToken, accessExpiresAt, err := s.tokens.GenerateAccessToken(user)
+	accessToken, accessExpiresAt, err := s.tokens.GenerateAccessToken(user, sessionID)
 	if err != nil {
 		return nil, err
 	}

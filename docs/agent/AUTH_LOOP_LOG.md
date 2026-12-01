@@ -220,3 +220,48 @@ Doing Slice 1 now: write failing tests + implement repository additions + errors
 
 - gofmt, go vet ./..., go build ./..., make test (race)
 - Contract: docs/swagger.json unchanged (no API route yet in slice 1)
+
+## T-07 Plan (Session hardening + UC-06) — BUILDER
+
+Orientation: GREEN on main. T-02/T-03/T-04/T-05/T-06 committed. `make test` EXIT=0, `go vet ./...` EXIT=0, `go build ./...` EXIT=0.
+
+## Files to touch (T-07)
+
+1. `migrations/000070_harden_auth_sessions.sql` (new additive): auth_sessions additions — device_id, device_name, platform, user_agent, ip, last_used_at, revoked_reason, token_family_id, replaced_by; indexes on token_family_id, replaced_by.
+
+2. `internal/modules/auth/model.go` — AuthSession model fields (DeviceID, DeviceName, Platform, UserAgent, IP, LastUsedAt, RevokedReason, TokenFamilyID, ReplacedBy); SessionStatus consts.
+
+3. `internal/modules/auth/repository.go` — CreateSessionWithFamily, FindSessionByID, RevokeSession, RevokeAllSessionsForUser, RevokeTokenFamily, UpdateLastUsed, ListSessionsForUser, CountActiveSessions, MarkSessionReplaced; scanSession extended.
+
+4. `internal/modules/auth/token.go` — Add `sid` (session ID) to access token claims; verify sid matches session in middleware.
+
+5. `internal/modules/auth/middleware.go` — AuthMiddleware: after JWT validation, check session not revoked (Redis revoked-set first, DB fallback); per-request is_active/status + role re-read.
+
+6. `internal/modules/auth/service.go` — Refresh rotation with reuse detection + 10s grace window; max 5 active sessions per user (evict LRU); AdminRevokeAllSessionsForUser; session creation with token family.
+
+7. `internal/modules/auth/handler.go` — GET /sessions, DELETE /sessions/{id}, DELETE /sessions handlers; Logout idempotent.
+
+8. `internal/modules/auth/routes.go` — Session routes (GET /sessions, DELETE /sessions/{id}, DELETE /sessions).
+
+9. `internal/app/container.go` — Wire session repository methods; pass Redis to auth middleware for revoked-set check.
+
+10. `internal/modules/auth/session_handler_test.go` (new): IDOR on session id; revoke other device → refresh fails + access token rejected within one request; concurrent refresh ×10; reuse after grace window; 6th session eviction; Redis down fallback; expired refresh; logout twice.
+
+## Estimated changed lines
+
+~600-700 lines total (> ~200). Splitting into slices:
+
+- Slice 1 (~200 lines): migration + model.go + repository.go session methods
+- Slice 2 (~200 lines): token.go sid claim + middleware revocation check
+- Slice 3 (~200 lines): service.go refresh rotation + max sessions + admin revoke all
+- Slice 4 (~200 lines): handler.go + routes.go session endpoints + container wiring
+- Slice 5 (~200 lines): session_handler_test.go + REGRESSION.md + STATE.md
+
+Tests (httptest): IDOR on session id; revoke other device → that device's refresh fails and its access token is rejected within one request; concurrent refresh ×10; reuse after grace; 6th session eviction; Redis down fallback; expired refresh; logout twice.
+
+Doing Slice 1 now: migration + model + repository session methods.
+
+## Slice 1 gates (pending)
+
+- gofmt, go vet ./..., go build ./..., make test (race)
+- Contract: docs/swagger.json unchanged (no API yet in slice 1)

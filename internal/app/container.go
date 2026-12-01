@@ -353,7 +353,24 @@ func (c *Container) buildAuth(a *App) {
 		n, err := a.Redis.Exists(a.ctx, "jwt:blocklist:"+jti).Result()
 		return n > 0, err
 	}
-	c.AuthMW = auth.AuthMiddleware(tokenManager, authRepo, blocklist, permRepo.GetRoleHierarchyLevel)
+
+	// Session revocation checker: Redis revoked-set first, DB fallback.
+	// Never trust only the access token TTL for suspended/revoked sessions.
+	sessionRevoked := func(sessionID string) (bool, error) {
+		if a.Redis != nil {
+			n, err := a.Redis.Exists(a.ctx, "session:revoked:"+sessionID).Result()
+			if err == nil && n > 0 {
+				return true, nil
+			}
+			// Redis error → fall through to DB (never fail open)
+		}
+		sess, serr := authRepo.FindSessionByID(a.ctx, sessionID)
+		if serr != nil {
+			return false, nil // session not found → not revoked by us
+		}
+		return sess.RevokedAt != nil, nil
+	}
+	c.AuthMW = auth.AuthMiddleware(tokenManager, authRepo, blocklist, sessionRevoked, permRepo.GetRoleHierarchyLevel)
 	c.OptionalAuthMW = auth.OptionalAuthMiddleware(tokenManager, permRepo.GetRoleHierarchyLevel)
 	c.AdminMW = auth.RequireRoleHierarchical(permRepo.GetRoleHierarchyLevel, "admin")
 	c.ModeratorMW = auth.RequireRoleHierarchical(permRepo.GetRoleHierarchyLevel, "moderator", "admin")

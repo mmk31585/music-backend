@@ -52,8 +52,52 @@ func (m *mockRepo) BeginTx(ctx context.Context) (pgx.Tx, error) {
 	return args.Get(0).(pgx.Tx), args.Error(1)
 }
 
-func (m *mockRepo) CreateSession(ctx context.Context, userID, refreshToken string, userAgent, ipAddress *string, expiresAt time.Time) error {
-	return m.Called(ctx, userID, refreshToken, userAgent, ipAddress, expiresAt).Error(0)
+func (m *mockRepo) CreateSession(ctx context.Context, userID, refreshToken string, userAgent, ipAddress *string, expiresAt time.Time) (string, error) {
+	args := m.Called(ctx, userID, refreshToken, userAgent, ipAddress, expiresAt)
+	return args.String(0), args.Error(1)
+}
+
+func (m *mockRepo) CreateSessionWithFamily(ctx context.Context, userID, refreshToken, deviceID, deviceName, platform, userAgent, ip, maskedIP string, expiresAt time.Time, tokenFamilyID *string) (string, error) {
+	args := m.Called(ctx, userID, refreshToken, deviceID, deviceName, platform, userAgent, ip, maskedIP, expiresAt, tokenFamilyID)
+	return args.String(0), args.Error(1)
+}
+
+func (m *mockRepo) FindSessionByID(ctx context.Context, sessionID string) (AuthSession, error) {
+	args := m.Called(ctx, sessionID)
+	return args.Get(0).(AuthSession), args.Error(1)
+}
+
+func (m *mockRepo) RevokeSession(ctx context.Context, sessionID string, reason string) (bool, error) {
+	args := m.Called(ctx, sessionID, reason)
+	return args.Bool(0), args.Error(1)
+}
+
+func (m *mockRepo) RevokeAllSessionsForUser(ctx context.Context, userID string, reason string) (int64, error) {
+	args := m.Called(ctx, userID, reason)
+	return args.Get(0).(int64), args.Error(1)
+}
+
+func (m *mockRepo) RevokeTokenFamily(ctx context.Context, tokenFamilyID string, reason string) (int64, error) {
+	args := m.Called(ctx, tokenFamilyID, reason)
+	return args.Get(0).(int64), args.Error(1)
+}
+
+func (m *mockRepo) UpdateLastUsed(ctx context.Context, sessionID string) error {
+	return m.Called(ctx, sessionID).Error(0)
+}
+
+func (m *mockRepo) ListSessionsForUser(ctx context.Context, userID string) ([]AuthSession, error) {
+	args := m.Called(ctx, userID)
+	return args.Get(0).([]AuthSession), args.Error(1)
+}
+
+func (m *mockRepo) CountActiveSessions(ctx context.Context, userID string) (int, error) {
+	args := m.Called(ctx, userID)
+	return args.Int(0), args.Error(1)
+}
+
+func (m *mockRepo) MarkSessionReplaced(ctx context.Context, sessionID string, replacedBy string) error {
+	return m.Called(ctx, sessionID, replacedBy).Error(0)
 }
 
 func (m *mockRepo) UpdateUser(ctx context.Context, id string, updates map[string]any) error {
@@ -83,9 +127,9 @@ func (m *mockRepo) RevokeSessionByID(ctx context.Context, sessionID string) (boo
 	return args.Bool(0), args.Error(1)
 }
 
-func (m *mockRepo) RotateSession(ctx context.Context, sessionID string, newRefreshToken string, userAgent *string, ipAddress *string, expiresAt time.Time) (bool, error) {
+func (m *mockRepo) RotateSession(ctx context.Context, sessionID string, newRefreshToken string, userAgent *string, ipAddress *string, expiresAt time.Time) (string, bool, error) {
 	args := m.Called(ctx, sessionID, newRefreshToken, userAgent, ipAddress, expiresAt)
-	return args.Bool(0), args.Error(1)
+	return args.String(0), args.Bool(1), args.Error(2)
 }
 
 func (m *mockRepo) DeleteUser(ctx context.Context, id string) error {
@@ -115,7 +159,7 @@ func TestService_Register_Success(t *testing.T) {
 	})).Return(expectedUser, nil)
 
 	mockRepo.On("CreateSession", mock.Anything, "user-1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		Return(nil)
+		Return("session-1", nil)
 
 	resp, err := svc.Register(context.Background(), RegisterRequest{
 		Email:       "test@example.com",
@@ -174,7 +218,7 @@ func TestService_Login_Success(t *testing.T) {
 	}
 
 	mockRepo.On("FindUserByEmailOrUsername", mock.Anything, "login@example.com").Return(expectedUser, nil)
-	mockRepo.On("CreateSession", mock.Anything, "user-2", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	mockRepo.On("CreateSession", mock.Anything, "user-2", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return("session-2", nil)
 
 	resp, err := svc.Login(context.Background(), LoginRequest{
 		Email:    "login@example.com",
@@ -359,7 +403,7 @@ func TestService_Refresh_RotatesSessionAtomically(t *testing.T) {
 	repo.On("FindUserByID", mock.Anything, "user-1").Return(user, nil)
 	// Rotation must go through RotateSession, never CreateSession.
 	repo.On("RotateSession", mock.Anything, "session-1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		Return(true, nil)
+		Return("session-2", true, nil)
 
 	resp, err := svc.Refresh(context.Background(), RefreshRequest{RefreshToken: oldToken}, "agent", "127.0.0.1")
 	assert.NoError(t, err)
@@ -381,7 +425,7 @@ func TestService_Refresh_RejectsReusedToken(t *testing.T) {
 		Return(AuthSession{ID: "session-1", UserID: "user-1"}, nil)
 	repo.On("FindUserByID", mock.Anything, "user-1").Return(user, nil)
 	repo.On("RotateSession", mock.Anything, "session-1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		Return(false, nil)
+		Return("", false, nil)
 
 	_, err = svc.Refresh(context.Background(), RefreshRequest{RefreshToken: oldToken}, "agent", "127.0.0.1")
 	assert.Error(t, err)

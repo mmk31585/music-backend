@@ -12,6 +12,7 @@ import (
 	apperrors "music/internal/common/errors"
 	"net/http"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -24,11 +25,20 @@ type RepositoryInterface interface {
 	FindUserByPhone(ctx context.Context, phone string) (User, error)
 	FindPublicUser(ctx context.Context, id string) (User, error)
 	CreateUserWithPhone(ctx context.Context, user User) (User, error)
-	CreateSession(ctx context.Context, userID string, refreshToken string, userAgent *string, ipAddress *string, expiresAt time.Time) error
+	CreateSession(ctx context.Context, userID string, refreshToken string, userAgent *string, ipAddress *string, expiresAt time.Time) (string, error)
 	FindValidSessionByRefreshToken(ctx context.Context, refreshToken string) (AuthSession, error)
 	RevokeSessionByRefreshToken(ctx context.Context, refreshToken string) error
 	RevokeSessionByID(ctx context.Context, sessionID string) (bool, error)
-	RotateSession(ctx context.Context, sessionID string, newRefreshToken string, userAgent *string, ipAddress *string, expiresAt time.Time) (bool, error)
+	RotateSession(ctx context.Context, sessionID string, newRefreshToken string, userAgent *string, ipAddress *string, expiresAt time.Time) (string, bool, error)
+	CreateSessionWithFamily(ctx context.Context, userID, refreshToken, deviceID, deviceName, platform, userAgent, ip, maskedIP string, expiresAt time.Time, tokenFamilyID *string) (string, error)
+	FindSessionByID(ctx context.Context, sessionID string) (AuthSession, error)
+	RevokeSession(ctx context.Context, sessionID string, reason string) (bool, error)
+	RevokeAllSessionsForUser(ctx context.Context, userID string, reason string) (int64, error)
+	RevokeTokenFamily(ctx context.Context, tokenFamilyID string, reason string) (int64, error)
+	UpdateLastUsed(ctx context.Context, sessionID string) error
+	ListSessionsForUser(ctx context.Context, userID string) ([]AuthSession, error)
+	CountActiveSessions(ctx context.Context, userID string) (int, error)
+	MarkSessionReplaced(ctx context.Context, sessionID string, replacedBy string) error
 	ListUsers(ctx context.Context, params ListUsersParams) ([]User, int, error)
 	UpdateUser(ctx context.Context, id string, updates map[string]any) error
 	UpdatePassword(ctx context.Context, id string, passwordHash string) error
@@ -179,21 +189,25 @@ func (r *Repository) CreateSession(
 	userAgent *string,
 	ipAddress *string,
 	expiresAt time.Time,
-) error {
+) (string, error) {
+	sessionID := uuid.NewString()
 	query := `
-		INSERT INTO auth_sessions (user_id, refresh_token_hash, user_agent, ip_address, expires_at)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO auth_sessions (id, user_id, refresh_token_hash, user_agent, ip_address, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6)
 	`
 
 	_, err := r.db.Exec(ctx, query,
+		sessionID,
 		userID,
 		HashToken(refreshToken),
 		userAgent,
 		ipAddress,
 		expiresAt,
 	)
-
-	return err
+	if err != nil {
+		return "", err
+	}
+	return sessionID, nil
 }
 
 func (r *Repository) FindValidSessionByRefreshToken(ctx context.Context, refreshToken string) (AuthSession, error) {
@@ -258,7 +272,8 @@ func (r *Repository) RevokeSessionByID(ctx context.Context, sessionID string) (b
 }
 
 // RotateSession atomically revokes the old session and creates a new one
-// within a single transaction. Returns false if the session was already revoked.
+// within a single transaction. Returns the new session ID and false if the
+// session was already revoked.
 func (r *Repository) RotateSession(
 	ctx context.Context,
 	sessionID string,
@@ -266,10 +281,10 @@ func (r *Repository) RotateSession(
 	userAgent *string,
 	ipAddress *string,
 	expiresAt time.Time,
-) (bool, error) {
+) (newSessionID string, rotated bool, err error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
@@ -281,27 +296,203 @@ func (r *Repository) RotateSession(
 		  AND revoked_at IS NULL
 	`, sessionID)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	if tag.RowsAffected() == 0 {
-		return false, nil
+		return "", false, nil
 	}
 
 	// Create the new session, copying user_id from the revoked session.
+	newSessionID = uuid.NewString()
 	_, err = tx.Exec(ctx, `
-		INSERT INTO auth_sessions (user_id, refresh_token_hash, user_agent, ip_address, expires_at)
-		SELECT user_id, $2, $3, $4, $5
+		INSERT INTO auth_sessions (id, user_id, refresh_token_hash, user_agent, ip_address, expires_at)
+		SELECT $1, user_id, $2, $3, $4, $5
 		FROM auth_sessions
-		WHERE id = $1
-	`, sessionID, HashToken(newRefreshToken), userAgent, ipAddress, expiresAt)
+		WHERE id = $6
+	`, newSessionID, HashToken(newRefreshToken), userAgent, ipAddress, expiresAt, sessionID)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 
 	if err := tx.Commit(ctx); err != nil {
+		return "", false, err
+	}
+	return newSessionID, true, nil
+}
+
+func scanSession(row pgx.Row) (AuthSession, error) {
+	var s AuthSession
+	var tokenFamilyID, replacedBy *string
+	err := row.Scan(
+		&s.ID,
+		&s.UserID,
+		&s.RefreshTokenHash,
+		&s.UserAgent,
+		&s.IPAddress,
+		&s.MaskedIP,
+		&s.DeviceID,
+		&s.DeviceName,
+		&s.Platform,
+		&s.ExpiresAt,
+		&s.LastUsedAt,
+		&s.RevokedAt,
+		&s.RevokedReason,
+		&s.CreatedAt,
+		&tokenFamilyID,
+		&replacedBy,
+	)
+	if err != nil {
+		return AuthSession{}, err
+	}
+	s.TokenFamilyID = tokenFamilyID
+	s.ReplacedBy = replacedBy
+	return s, nil
+}
+
+// CreateSessionWithFamily inserts a new session with device metadata and an
+// optional token family ID. Returns the new session ID.
+func (r *Repository) CreateSessionWithFamily(
+	ctx context.Context,
+	userID, refreshToken, deviceID, deviceName, platform, userAgent, ip, maskedIP string,
+	expiresAt time.Time,
+	tokenFamilyID *string,
+) (string, error) {
+	var familyID interface{}
+	if tokenFamilyID != nil {
+		familyID = *tokenFamilyID
+	}
+
+	var sessionID string
+	err := r.db.QueryRow(ctx, `
+		INSERT INTO auth_sessions
+			(user_id, refresh_token_hash, device_id, device_name, platform, user_agent, ip, masked_ip, expires_at, token_family_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		RETURNING id
+	`, userID, HashToken(refreshToken), deviceID, deviceName, platform, userAgent, ip, maskedIP, expiresAt, familyID).Scan(&sessionID)
+	if err != nil {
+		return "", err
+	}
+	return sessionID, nil
+}
+
+// FindSessionByID returns a session by its ID, or pgx.ErrNoRows when absent.
+func (r *Repository) FindSessionByID(ctx context.Context, sessionID string) (AuthSession, error) {
+	query := `
+		SELECT id, user_id, refresh_token_hash, user_agent, ip_address, masked_ip,
+		       device_id, device_name, platform, expires_at, last_used_at,
+		       revoked_at, revoked_reason, created_at, token_family_id, replaced_by
+		FROM auth_sessions
+		WHERE id = $1
+		LIMIT 1
+	`
+	return scanSession(r.db.QueryRow(ctx, query, sessionID))
+}
+
+// RevokeSession marks a session revoked with an optional reason.
+func (r *Repository) RevokeSession(ctx context.Context, sessionID string, reason string) (bool, error) {
+	query := `
+		UPDATE auth_sessions
+		SET revoked_at = NOW(), revoked_reason = $2
+		WHERE id = $1
+		  AND revoked_at IS NULL
+	`
+	tag, err := r.db.Exec(ctx, query, sessionID, reason)
+	if err != nil {
 		return false, err
 	}
-	return true, nil
+	return tag.RowsAffected() > 0, nil
+}
+
+// RevokeAllSessionsForUser revokes all active sessions for a user.
+func (r *Repository) RevokeAllSessionsForUser(ctx context.Context, userID string, reason string) (int64, error) {
+	tag, err := r.db.Exec(ctx, `
+		UPDATE auth_sessions
+		SET revoked_at = NOW(), revoked_reason = $2
+		WHERE user_id = $1
+		  AND revoked_at IS NULL
+	`, userID, reason)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+// RevokeTokenFamily revokes all sessions in a token family (used on refresh
+// token reuse detection).
+func (r *Repository) RevokeTokenFamily(ctx context.Context, tokenFamilyID string, reason string) (int64, error) {
+	tag, err := r.db.Exec(ctx, `
+		UPDATE auth_sessions
+		SET revoked_at = NOW(), revoked_reason = $2
+		WHERE token_family_id = $1
+		  AND revoked_at IS NULL
+	`, tokenFamilyID, reason)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+// UpdateLastUsed updates the last_used_at timestamp for a session.
+func (r *Repository) UpdateLastUsed(ctx context.Context, sessionID string) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE auth_sessions
+		SET last_used_at = NOW()
+		WHERE id = $1
+	`, sessionID)
+	return err
+}
+
+// ListSessionsForUser returns all active (non-revoked, non-expired) sessions
+// for a user, most recently used first.
+func (r *Repository) ListSessionsForUser(ctx context.Context, userID string) ([]AuthSession, error) {
+	query := `
+		SELECT id, user_id, refresh_token_hash, user_agent, ip_address, masked_ip,
+		       device_id, device_name, platform, expires_at, last_used_at,
+		       revoked_at, revoked_reason, created_at, token_family_id, replaced_by
+		FROM auth_sessions
+		WHERE user_id = $1
+		  AND revoked_at IS NULL
+		  AND expires_at > NOW()
+		ORDER BY COALESCE(last_used_at, created_at) DESC
+	`
+	rows, err := r.db.Query(ctx, query, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var sessions []AuthSession
+	for rows.Next() {
+		s, err := scanSession(rows)
+		if err != nil {
+			return nil, err
+		}
+		sessions = append(sessions, s)
+	}
+	return sessions, rows.Err()
+}
+
+// CountActiveSessions returns the number of active sessions for a user.
+func (r *Repository) CountActiveSessions(ctx context.Context, userID string) (int, error) {
+	var count int
+	err := r.db.QueryRow(ctx, `
+		SELECT COUNT(*) FROM auth_sessions
+		WHERE user_id = $1
+		  AND revoked_at IS NULL
+		  AND expires_at > NOW()
+	`, userID).Scan(&count)
+	return count, err
+}
+
+// MarkSessionReplaced marks a session as replaced by another (used in refresh
+// rotation with grace window for concurrent tabs).
+func (r *Repository) MarkSessionReplaced(ctx context.Context, sessionID string, replacedBy string) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE auth_sessions
+		SET replaced_by = $2
+		WHERE id = $1
+	`, sessionID, replacedBy)
+	return err
 }
 
 func (r *Repository) scanUser(row pgx.Row) (User, error) {

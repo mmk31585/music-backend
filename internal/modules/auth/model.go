@@ -30,15 +30,35 @@ const (
 // Default role assigned to newly created phone-OTP users.
 const UserRoleUser = "user"
 
+// SessionStatus values for auth_sessions lifecycle.
+const (
+	SessionStatusActive   = "active"
+	SessionStatusRevoked  = "revoked"
+	SessionStatusExpired  = "expired"
+	SessionStatusReplaced = "replaced" // superseded by a rotated successor
+)
+
+// Default max active sessions per user (configurable via AUTH_MAX_ACTIVE_SESSIONS).
+const MaxActiveSessionsDefault = 5
+
 type AuthSession struct {
 	ID               string
 	UserID           string
 	RefreshTokenHash string
 	UserAgent        *string
 	IPAddress        *string
+	MaskedIP         *string
+	DeviceID         *string
+	DeviceName       *string
+	Platform         *string
 	ExpiresAt        time.Time
+	LastUsedAt       *time.Time
 	RevokedAt        *time.Time
+	RevokedReason    *string
 	CreatedAt        time.Time
+
+	TokenFamilyID *string
+	ReplacedBy    *string
 }
 
 type ListUsersParams struct {

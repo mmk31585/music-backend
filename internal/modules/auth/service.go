@@ -124,11 +124,6 @@ func (s *Service) Refresh(ctx context.Context, req RefreshRequest, userAgent, ip
 	// one within a single transaction. RowsAffected check prevents race —
 	// if already revoked, refuse.
 
-	accessToken, accessExpiresAt, err := s.tokens.GenerateAccessToken(user)
-	if err != nil {
-		return AuthResponse{}, err
-	}
-
 	refreshToken, refreshExpiresAt, err := s.tokens.GenerateRefreshToken(user)
 	if err != nil {
 		return AuthResponse{}, err
@@ -144,7 +139,7 @@ func (s *Service) Refresh(ctx context.Context, req RefreshRequest, userAgent, ip
 		ipAddressPtr = &ipAddress
 	}
 
-	rotated, err := s.repo.RotateSession(
+	newSessionID, rotated, err := s.repo.RotateSession(
 		ctx,
 		session.ID,
 		refreshToken,
@@ -160,6 +155,11 @@ func (s *Service) Refresh(ctx context.Context, req RefreshRequest, userAgent, ip
 			zap.String("user_id", session.UserID),
 			zap.String("session_id", session.ID))
 		return AuthResponse{}, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "refresh token has already been used", nil)
+	}
+
+	accessToken, accessExpiresAt, err := s.tokens.GenerateAccessToken(user, newSessionID)
+	if err != nil {
+		return AuthResponse{}, err
 	}
 
 	return AuthResponse{
@@ -221,11 +221,6 @@ func (s *Service) Me(ctx context.Context, userID string) (MeResponse, error) {
 }
 
 func (s *Service) createAuthResponse(ctx context.Context, repo RepositoryInterface, user User, userAgent, ipAddress, rotateSessionID string) (AuthResponse, error) {
-	accessToken, accessExpiresAt, err := s.tokens.GenerateAccessToken(user)
-	if err != nil {
-		return AuthResponse{}, err
-	}
-
 	refreshToken, refreshExpiresAt, err := s.tokens.GenerateRefreshToken(user)
 	if err != nil {
 		return AuthResponse{}, err
@@ -241,8 +236,9 @@ func (s *Service) createAuthResponse(ctx context.Context, repo RepositoryInterfa
 		ipAddressPtr = &ipAddress
 	}
 
+	var sessionID string
 	if rotateSessionID != "" {
-		rotated, err := repo.RotateSession(ctx, rotateSessionID, refreshToken, userAgentPtr, ipAddressPtr, refreshExpiresAt)
+		newSessionID, rotated, err := repo.RotateSession(ctx, rotateSessionID, refreshToken, userAgentPtr, ipAddressPtr, refreshExpiresAt)
 		if err != nil {
 			return AuthResponse{}, err
 		}
@@ -250,7 +246,16 @@ func (s *Service) createAuthResponse(ctx context.Context, repo RepositoryInterfa
 			zap.L().Warn("refresh token reuse detected", zap.String("user_id", user.ID), zap.String("session_id", rotateSessionID))
 			return AuthResponse{}, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "refresh token has already been used", nil)
 		}
-	} else if err := repo.CreateSession(ctx, user.ID, refreshToken, userAgentPtr, ipAddressPtr, refreshExpiresAt); err != nil {
+		sessionID = newSessionID
+	} else {
+		sessionID, err = repo.CreateSession(ctx, user.ID, refreshToken, userAgentPtr, ipAddressPtr, refreshExpiresAt)
+		if err != nil {
+			return AuthResponse{}, err
+		}
+	}
+
+	accessToken, accessExpiresAt, err := s.tokens.GenerateAccessToken(user, sessionID)
+	if err != nil {
 		return AuthResponse{}, err
 	}
 

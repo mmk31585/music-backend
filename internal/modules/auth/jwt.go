@@ -61,20 +61,22 @@ func (m *TokenManager) AccessTTL() time.Duration { return m.accessTTL }
 func (m *TokenManager) RefreshTTL() time.Duration { return m.refreshTTL }
 
 type Claims struct {
-	UserID string `json:"userId"`
-	Email  string `json:"email"`
-	Role   string `json:"role"`
+	UserID    string `json:"userId"`
+	Email     string `json:"email"`
+	Role      string `json:"role"`
+	SessionID string `json:"sid"`
 	jwt.RegisteredClaims
 }
 
-func (m *TokenManager) GenerateAccessToken(user User) (string, time.Time, error) {
+func (m *TokenManager) GenerateAccessToken(user User, sessionID string) (string, time.Time, error) {
 	now := time.Now()
 	expiresAt := now.Add(m.accessTTL)
 
 	claims := Claims{
-		UserID: user.ID,
-		Email:  user.Email,
-		Role:   user.Role,
+		UserID:    user.ID,
+		Email:     user.Email,
+		Role:      user.Role,
+		SessionID: sessionID,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ID:        uuid.NewString(),
 			Subject:   user.ID,
