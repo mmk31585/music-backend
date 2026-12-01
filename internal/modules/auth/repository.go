@@ -43,6 +43,7 @@ type RepositoryInterface interface {
 	ListUsers(ctx context.Context, params ListUsersParams) ([]User, int, error)
 	UpdateUser(ctx context.Context, id string, updates map[string]any) error
 	UpdateUserStatus(ctx context.Context, id string, status string, reason string) error
+	CountUsersByRole(ctx context.Context, role string) (int, error)
 	UpdatePassword(ctx context.Context, id string, passwordHash string) error
 	DeleteUser(ctx context.Context, id string) error
 	BeginTx(ctx context.Context) (pgx.Tx, error)
@@ -714,6 +715,12 @@ func (r *Repository) DeleteUser(ctx context.Context, id string) error {
 	query := `DELETE FROM users WHERE id = $1`
 	_, err := r.db.Exec(ctx, query, id)
 	return err
+}
+
+func (r *Repository) CountUsersByRole(ctx context.Context, role string) (int, error) {
+	var count int
+	err := r.db.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = $1`, role).Scan(&count)
+	return count, err
 }
 
 func isUniqueViolation(err error) bool {
