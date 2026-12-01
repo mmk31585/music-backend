@@ -56,6 +56,9 @@ type AuthConfig struct {
 	// Session hardening (T-07).
 	RefreshReuseGraceSeconds int // grace window for concurrent refresh reuse (default 10s)
 	MaxActiveSessions        int // max active sessions per user (default 5)
+
+	// Audit log (T-08).
+	AuditLogEnabled bool // write security events to audit_logs table (default ON)
 }
 
 func loadAuthConfig() AuthConfig {
@@ -198,6 +201,13 @@ func loadAuthConfig() AuthConfig {
 	refreshReuseGraceSeconds := parseAuthInt(os.Getenv("AUTH_REFRESH_REUSE_GRACE_SECONDS"), 10)
 	maxActiveSessions := parseAuthInt(os.Getenv("AUTH_MAX_ACTIVE_SESSIONS"), 5)
 
+	// AUTH_AUDIT_LOG_ENABLED — default ON (write security events to
+	// audit_logs table).
+	auditLogEnabled := true
+	if v := os.Getenv("AUTH_AUDIT_LOG_ENABLED"); v != "" {
+		auditLogEnabled = parseAuthBool(v)
+	}
+
 	// Validate: when the limiter is enabled, global maxes must be > 0 so the
 	// cost cap is always enforced; TrustedProxies entries are parsed as CIDR
 	// above (panic on invalid).
@@ -240,6 +250,7 @@ func loadAuthConfig() AuthConfig {
 		TrustedProxies:                      trustedProxies,
 		RefreshReuseGraceSeconds:            refreshReuseGraceSeconds,
 		MaxActiveSessions:                   maxActiveSessions,
+		AuditLogEnabled:                     auditLogEnabled,
 	}
 }
 

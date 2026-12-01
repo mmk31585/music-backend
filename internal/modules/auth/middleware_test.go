@@ -55,6 +55,9 @@ func (m *mockUserRepo) ListUsers(ctx context.Context, params ListUsersParams) ([
 func (m *mockUserRepo) UpdateUser(ctx context.Context, id string, updates map[string]any) error {
 	return nil
 }
+func (m *mockUserRepo) UpdateUserStatus(ctx context.Context, id string, status string, reason string) error {
+	return nil
+}
 func (m *mockUserRepo) UpdatePassword(ctx context.Context, id string, passwordHash string) error {
 	return nil
 }

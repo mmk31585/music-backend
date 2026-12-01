@@ -109,6 +109,10 @@ func (m *mockRepo) UpdateUser(ctx context.Context, id string, updates map[string
 	return m.Called(ctx, id, updates).Error(0)
 }
 
+func (m *mockRepo) UpdateUserStatus(ctx context.Context, id string, status string, reason string) error {
+	return m.Called(ctx, id, status, reason).Error(0)
+}
+
 func (m *mockRepo) UpdatePassword(ctx context.Context, id, passwordHash string) error {
 	return m.Called(ctx, id, passwordHash).Error(0)
 }

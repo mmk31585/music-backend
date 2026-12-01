@@ -42,6 +42,7 @@ type RepositoryInterface interface {
 	MarkSessionReplaced(ctx context.Context, sessionID string, replacedBy string) error
 	ListUsers(ctx context.Context, params ListUsersParams) ([]User, int, error)
 	UpdateUser(ctx context.Context, id string, updates map[string]any) error
+	UpdateUserStatus(ctx context.Context, id string, status string, reason string) error
 	UpdatePassword(ctx context.Context, id string, passwordHash string) error
 	DeleteUser(ctx context.Context, id string) error
 	BeginTx(ctx context.Context) (pgx.Tx, error)
@@ -630,6 +631,7 @@ func (r *Repository) ListUsers(ctx context.Context, params ListUsersParams) ([]U
 var allowedUserUpdateColumns = map[string]string{
 	"role":           "role",
 	"is_active":      "is_active",
+	"status":         "status",
 	"email_verified": "email_verified_at",
 	"display_name":   "display_name",
 	"username":       "username",
@@ -686,6 +688,19 @@ func (r *Repository) UpdateUser(ctx context.Context, id string, updates map[stri
 	args = append(args, id)
 
 	_, err := r.db.Exec(ctx, query, args...)
+	return err
+}
+
+// UpdateUserStatus sets the user's account status and keeps is_active in sync.
+// Status transitions: active <-> suspended/disabled/deleted.
+// is_active is true only when status == 'active'; otherwise false.
+func (r *Repository) UpdateUserStatus(ctx context.Context, id string, status string, reason string) error {
+	isActive := status == UserStatusActive
+	_, err := r.db.Exec(ctx, `
+		UPDATE users
+		SET status = $1, is_active = $2, updated_at = NOW()
+		WHERE id = $3
+	`, status, isActive, id)
 	return err
 }
 
