@@ -85,15 +85,16 @@ func (s *Service) RedirectStreamTrack(ctx context.Context, audioURL string) (str
 	return url, nil
 }
 
-func (s *Service) GetPlaybackTrack(ctx context.Context, id string) (*PlaybackTrack, error) {
-	return s.getPlaybackTrack(ctx, id, true)
+func (s *Service) GetPlaybackTrack(ctx context.Context, id string, userID string) (*PlaybackTrack, error) {
+	return s.getPlaybackTrack(ctx, id, userID)
 }
 
 func (s *Service) GetAdminPlaybackTrack(ctx context.Context, id string) (*PlaybackTrack, error) {
-	return s.getPlaybackTrack(ctx, id, false)
+	// Admin can access all tracks, pass empty userID to bypass access check
+	return s.getPlaybackTrack(ctx, id, "")
 }
 
-func (s *Service) getPlaybackTrack(ctx context.Context, id string, requirePublic bool) (*PlaybackTrack, error) {
+func (s *Service) getPlaybackTrack(ctx context.Context, id string, userID string) (*PlaybackTrack, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return nil, ErrInvalidTrackID
@@ -110,9 +111,22 @@ func (s *Service) getPlaybackTrack(ctx context.Context, id string, requirePublic
 		return nil, ErrAudioNotFound
 	}
 
-	if requirePublic && !track.IsPublic {
-		s.logger.Warn("error getting playback track: playback is not public")
-		return nil, ErrPrivateTrack
+	// If track is private, check user access
+	if !track.IsPublic {
+		if userID == "" {
+			s.logger.Warn("error getting playback track: playback is not public and no user")
+			return nil, ErrPrivateTrack
+		}
+		// Check if user has access to this private track
+		hasAccess, err := s.repo.UserHasTrackAccess(ctx, userID, id)
+		if err != nil {
+			s.logger.Warn("error checking track access", zap.Error(err))
+			return nil, err
+		}
+		if !hasAccess {
+			s.logger.Warn("error getting playback track: user does not have access to private track")
+			return nil, ErrPrivateTrack
+		}
 	}
 
 	return track, nil

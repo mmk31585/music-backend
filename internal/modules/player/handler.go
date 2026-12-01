@@ -9,6 +9,7 @@ import (
 
 	apperrors "music/internal/common/errors"
 	"music/internal/common/response"
+	"music/internal/modules/auth"
 	"music/internal/platform/streaming"
 )
 
@@ -32,14 +33,15 @@ func NewHandler(service *Service, limiter *streaming.Limiter) *Handler {
 //	@Tags			Player
 //	@Produce		json
 //	@Param			id	path		string	true	"Track ID"
-//	@Success		200	{object}	PlaybackResponse
+//	@Success		200	{object}	PlaybackTrackResponse
 //	@Failure		400	{object}	ErrorResponse	"Invalid Track ID"
 //	@Failure		403	{object}	ErrorResponse	"Track is private"
 //	@Failure		404	{object}	ErrorResponse	"Track not found"
 //	@Failure		500	{object}	ErrorResponse	"Internal server error"
 //	@Router			/player/tracks/{id} [get]
 func (h *Handler) GetPlaybackTrack(c *gin.Context) {
-	track, err := h.service.GetPlaybackTrack(c.Request.Context(), c.Param("id"))
+	userID := auth.UserIDFromContext(c)
+	track, err := h.service.GetPlaybackTrack(c.Request.Context(), c.Param("id"), userID)
 	if err != nil {
 		if appErr, ok := err.(*apperrors.AppError); ok {
 			response.Error(c, appErr)
@@ -60,7 +62,7 @@ func (h *Handler) GetPlaybackTrack(c *gin.Context) {
 //	@Produce		json
 //	@Security		BearerAuth
 //	@Param			id	path		string	true	"Track ID"
-//	@Success		200	{object}	PlaybackResponse
+//	@Success		200	{object}	PlaybackTrackResponse
 //	@Failure		400	{object}	ErrorResponse	"Invalid Track ID"
 //	@Failure		404	{object}	ErrorResponse	"Track not found"
 //	@Failure		500	{object}	ErrorResponse	"Internal server error"
@@ -91,17 +93,20 @@ func (h *Handler) GetAdminPlaybackTrack(c *gin.Context) {
 //	@Router			/player/tracks/{id}/stream [get]
 func (h *Handler) StreamTrack(c *gin.Context) {
 	trackID := c.Param("id")
+	userID := auth.UserIDFromContext(c)
+
 	log := zap.L().With(
 		zap.String("step", "stream_track"),
 		zap.String("track_id", trackID),
 		zap.String("path", c.Request.URL.Path),
 		zap.String("method", c.Request.Method),
 		zap.String("range", c.Request.Header.Get("Range")),
+		zap.String("user_id", userID),
 	)
 
 	log.Debug("stream track request received")
 
-	track, err := h.service.GetPlaybackTrack(c.Request.Context(), trackID)
+	track, err := h.service.GetPlaybackTrack(c.Request.Context(), trackID, userID)
 	if err != nil {
 		log.Debug("stream track: get playback track failed", zap.Error(err))
 		response.Error(c, err)
@@ -249,7 +254,8 @@ func (h *Handler) StreamCoverTrack(c *gin.Context) {
 
 	log.Debug("stream cover track request received")
 
-	track, err := h.service.GetPlaybackTrack(c.Request.Context(), trackID)
+	userID := auth.UserIDFromContext(c)
+	track, err := h.service.GetPlaybackTrack(c.Request.Context(), trackID, userID)
 	if err != nil {
 		log.Debug("stream cover track: get playback track failed", zap.Error(err))
 		response.Error(c, err)

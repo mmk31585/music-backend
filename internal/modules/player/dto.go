@@ -1,5 +1,10 @@
 package player
 
+import "music/internal/common/response"
+
+// ErrorResponse is an alias for the standard error response
+type ErrorResponse = response.ErrorResponse
+
 type PlaybackTrackResponse struct {
 	ID              string  `json:"id"`
 	Title           string  `json:"title"`

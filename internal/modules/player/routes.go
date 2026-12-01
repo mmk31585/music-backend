@@ -4,11 +4,11 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func RegisterPublicRoutes(router *gin.RouterGroup, handler *Handler, authMW gin.HandlerFunc) {
+func RegisterPublicRoutes(router *gin.RouterGroup, handler *Handler, authMW gin.HandlerFunc, optionalAuthMW gin.HandlerFunc) {
 	playerGroup := router.Group("/player")
 	{
 		playerGroup.GET("/tracks/:id", handler.GetPlaybackTrack)
-		playerGroup.GET("/tracks/:id/stream", handler.StreamTrack)
+		playerGroup.GET("/tracks/:id/stream", optionalAuthMW, handler.StreamTrack)
 		playerGroup.GET("/tracks/:id/cover", authMW, handler.StreamCoverTrack)
 	}
 }

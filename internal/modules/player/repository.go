@@ -70,6 +70,20 @@ func (r *Repository) IncrementPlayCount(ctx context.Context, trackID string) err
 	return err
 }
 
+// UserHasTrackAccess checks if a user has access to a private track.
+// Access is granted if the track is in the user's liked_tracks (library).
+func (r *Repository) UserHasTrackAccess(ctx context.Context, userID, trackID string) (bool, error) {
+	var exists bool
+	err := r.db.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM liked_tracks WHERE user_id = $1::uuid AND track_id = $2::uuid)`,
+		userID, trackID,
+	).Scan(&exists)
+	if err != nil {
+		return false, err
+	}
+	return exists, nil
+}
+
 // RecordPlay atomically increments play_count and records the play in
 // listening_history within a single transaction.
 func (r *Repository) RecordPlay(ctx context.Context, trackID, userID string, duration int, completed bool) error {
