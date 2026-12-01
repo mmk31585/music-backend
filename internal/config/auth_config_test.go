@@ -32,11 +32,24 @@ func unsetAuthFlags(t *testing.T) {
 		"AUTH_OTP_MAX_ATTEMPTS",
 		"AUTH_OTP_REQUEST_CAP_PER_WINDOW",
 		"AUTH_OTP_REQUEST_CAP_WINDOW_SECONDS",
+		"AUTH_LIMITER_ENABLED",
+		"AUTH_OTP_RESEND_COOLDOWN_SECONDS",
+		"AUTH_OTP_MAX_SENDS_PER_PHONE_PER_WINDOW",
+		"AUTH_OTP_MAX_SENDS_PER_PHONE_WINDOW_SECONDS",
+		"AUTH_OTP_LOCKOUT_ESCALATION_SECONDS",
+		"AUTH_OTP_MAX_SENDS_PER_DEVICE_PER_HOUR",
+		"AUTH_OTP_MAX_SENDS_PER_IP_PER_HOUR",
+		"AUTH_OTP_MAX_DISTINCT_PHONES_PER_IP_PER_HOUR",
+		"AUTH_OTP_GLOBAL_MAX_SENDS_PER_HOUR",
+		"AUTH_OTP_GLOBAL_MAX_SENDS_PER_DAY",
+		"AUTH_OTP_VERIFY_MAX_FAILURES_PER_PHONE_PER_HOUR",
+		"AUTH_OTP_VERIFY_LOCK_DURATION_SECONDS",
 		"APP_ENV",
 		"SMS_PROVIDER",
 		"KAVENEGAR_API_KEY",
 		"KAVENEGAR_TEMPLATE",
 		"KAVENEGAR_SENDER",
+		"TRUSTED_PROXIES",
 	} {
 		os.Unsetenv(k)
 	}
@@ -51,11 +64,24 @@ func unsetAuthFlags(t *testing.T) {
 			"AUTH_OTP_MAX_ATTEMPTS",
 			"AUTH_OTP_REQUEST_CAP_PER_WINDOW",
 			"AUTH_OTP_REQUEST_CAP_WINDOW_SECONDS",
+			"AUTH_LIMITER_ENABLED",
+			"AUTH_OTP_RESEND_COOLDOWN_SECONDS",
+			"AUTH_OTP_MAX_SENDS_PER_PHONE_PER_WINDOW",
+			"AUTH_OTP_MAX_SENDS_PER_PHONE_WINDOW_SECONDS",
+			"AUTH_OTP_LOCKOUT_ESCALATION_SECONDS",
+			"AUTH_OTP_MAX_SENDS_PER_DEVICE_PER_HOUR",
+			"AUTH_OTP_MAX_SENDS_PER_IP_PER_HOUR",
+			"AUTH_OTP_MAX_DISTINCT_PHONES_PER_IP_PER_HOUR",
+			"AUTH_OTP_GLOBAL_MAX_SENDS_PER_HOUR",
+			"AUTH_OTP_GLOBAL_MAX_SENDS_PER_DAY",
+			"AUTH_OTP_VERIFY_MAX_FAILURES_PER_PHONE_PER_HOUR",
+			"AUTH_OTP_VERIFY_LOCK_DURATION_SECONDS",
 			"APP_ENV",
 			"SMS_PROVIDER",
 			"KAVENEGAR_API_KEY",
 			"KAVENEGAR_TEMPLATE",
 			"KAVENEGAR_SENDER",
+			"TRUSTED_PROXIES",
 		} {
 			os.Unsetenv(k)
 		}
@@ -251,4 +277,137 @@ func TestLoadAuthConfig_KavenegarAllowedWithoutPhoneOTP(t *testing.T) {
 
 	assert.Equal(t, "kavenegar", cfg.SMSProvider)
 	assert.Empty(t, cfg.KavenegarAPIKey)
+}
+
+// --- T-05 slice 1: limiter config tests ---
+
+func TestLoadAuthConfig_LimiterDefaults(t *testing.T) {
+	unsetAuthFlags(t)
+	setStrongJWTSecrets(t)
+
+	cfg := loadAuthConfig()
+
+	assert.False(t, cfg.LimiterEnabled, "AUTH_LIMITER_ENABLED defaults to OFF")
+	assert.Equal(t, 60, cfg.OTPResendCooldownSeconds, "OTPResendCooldownSeconds defaults to 60s")
+	assert.Equal(t, 5, cfg.OTPMaxSendsPerPhonePerWindow, "OTPMaxSendsPerPhonePerWindow defaults to 5")
+	assert.Equal(t, 900, cfg.OTPMaxSendsPerPhoneWindowSeconds, "OTPMaxSendsPerPhoneWindowSeconds defaults to 900s")
+	assert.Equal(t, []time.Duration{15 * time.Minute, time.Hour, 24 * time.Hour}, cfg.OTPLockoutEscalationDurations, "OTPLockoutEscalationDurations defaults to 15m,1h,24h")
+	assert.Equal(t, 10, cfg.OTPMaxSendsPerDevicePerHour, "OTPMaxSendsPerDevicePerHour defaults to 10")
+	assert.Equal(t, 30, cfg.OTPMaxSendsPerIPPerHour, "OTPMaxSendsPerIPPerHour defaults to 30")
+	assert.Equal(t, 10, cfg.OTPMaxDistinctPhonesPerIPPerHour, "OTPMaxDistinctPhonesPerIPPerHour defaults to 10")
+	assert.Equal(t, 1000, cfg.OTPGlobalMaxSendsPerHour, "OTPGlobalMaxSendsPerHour defaults to 1000")
+	assert.Equal(t, 20000, cfg.OTPGlobalMaxSendsPerDay, "OTPGlobalMaxSendsPerDay defaults to 20000")
+	assert.Equal(t, 10, cfg.OTPVerifyMaxFailuresPerPhonePerHour, "OTPVerifyMaxFailuresPerPhonePerHour defaults to 10")
+	assert.Equal(t, 900, cfg.OTPVerifyLockDurationSeconds, "OTPVerifyLockDurationSeconds defaults to 900s")
+	assert.Empty(t, cfg.TrustedProxies, "TrustedProxies defaults to empty")
+}
+
+func TestLoadAuthConfig_LimiterOverrides(t *testing.T) {
+	unsetAuthFlags(t)
+	setStrongJWTSecrets(t)
+
+	os.Setenv("AUTH_LIMITER_ENABLED", "true")
+	os.Setenv("AUTH_OTP_RESEND_COOLDOWN_SECONDS", "30")
+	os.Setenv("AUTH_OTP_MAX_SENDS_PER_PHONE_PER_WINDOW", "3")
+	os.Setenv("AUTH_OTP_MAX_SENDS_PER_PHONE_WINDOW_SECONDS", "600")
+	os.Setenv("AUTH_OTP_LOCKOUT_ESCALATION_SECONDS", "300,7200,86400")
+	os.Setenv("AUTH_OTP_MAX_SENDS_PER_DEVICE_PER_HOUR", "5")
+	os.Setenv("AUTH_OTP_MAX_SENDS_PER_IP_PER_HOUR", "20")
+	os.Setenv("AUTH_OTP_MAX_DISTINCT_PHONES_PER_IP_PER_HOUR", "5")
+	os.Setenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_HOUR", "500")
+	os.Setenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_DAY", "10000")
+	os.Setenv("AUTH_OTP_VERIFY_MAX_FAILURES_PER_PHONE_PER_HOUR", "5")
+	os.Setenv("AUTH_OTP_VERIFY_LOCK_DURATION_SECONDS", "600")
+	os.Setenv("TRUSTED_PROXIES", "10.0.0.0/8, 192.168.0.0/16")
+
+	cfg := loadAuthConfig()
+
+	assert.True(t, cfg.LimiterEnabled)
+	assert.Equal(t, 30, cfg.OTPResendCooldownSeconds)
+	assert.Equal(t, 3, cfg.OTPMaxSendsPerPhonePerWindow)
+	assert.Equal(t, 600, cfg.OTPMaxSendsPerPhoneWindowSeconds)
+	assert.Equal(t, []time.Duration{300 * time.Second, 7200 * time.Second, 86400 * time.Second}, cfg.OTPLockoutEscalationDurations)
+	assert.Equal(t, 5, cfg.OTPMaxSendsPerDevicePerHour)
+	assert.Equal(t, 20, cfg.OTPMaxSendsPerIPPerHour)
+	assert.Equal(t, 5, cfg.OTPMaxDistinctPhonesPerIPPerHour)
+	assert.Equal(t, 500, cfg.OTPGlobalMaxSendsPerHour)
+	assert.Equal(t, 10000, cfg.OTPGlobalMaxSendsPerDay)
+	assert.Equal(t, 5, cfg.OTPVerifyMaxFailuresPerPhonePerHour)
+	assert.Equal(t, 600, cfg.OTPVerifyLockDurationSeconds)
+	assert.Equal(t, []string{"10.0.0.0/8", "192.168.0.0/16"}, cfg.TrustedProxies)
+}
+
+func TestLoadAuthConfig_GlobalMaxZeroPanicsWhenLimiterEnabled(t *testing.T) {
+	unsetAuthFlags(t)
+	setStrongJWTSecrets(t)
+
+	os.Setenv("AUTH_LIMITER_ENABLED", "true")
+	os.Setenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_HOUR", "0")
+
+	assert.Panics(t, func() {
+		loadAuthConfig()
+	}, "global max per hour must be > 0 when limiter enabled")
+}
+
+func TestLoadAuthConfig_GlobalMaxValidWhenLimiterEnabled(t *testing.T) {
+	unsetAuthFlags(t)
+	setStrongJWTSecrets(t)
+
+	os.Setenv("AUTH_LIMITER_ENABLED", "true")
+	os.Setenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_HOUR", "500")
+	os.Setenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_DAY", "10000")
+
+	cfg := loadAuthConfig()
+	assert.True(t, cfg.LimiterEnabled)
+	assert.Equal(t, 500, cfg.OTPGlobalMaxSendsPerHour)
+	assert.Equal(t, 10000, cfg.OTPGlobalMaxSendsPerDay)
+}
+
+func TestLoadAuthConfig_GlobalMaxOKWhenLimiterDisabled(t *testing.T) {
+	unsetAuthFlags(t)
+	setStrongJWTSecrets(t)
+
+	// Limiter disabled: validation is skipped, zero values are preserved
+	// (parseAuthInt returns 0 when explicitly set, not the default).
+	os.Setenv("AUTH_LIMITER_ENABLED", "false")
+	os.Setenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_HOUR", "0")
+	os.Setenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_DAY", "0")
+
+	cfg := loadAuthConfig()
+	assert.False(t, cfg.LimiterEnabled)
+	assert.Equal(t, 0, cfg.OTPGlobalMaxSendsPerHour)
+	assert.Equal(t, 0, cfg.OTPGlobalMaxSendsPerDay)
+}
+
+func TestLoadAuthConfig_TrustedProxiesValid(t *testing.T) {
+	unsetAuthFlags(t)
+	setStrongJWTSecrets(t)
+
+	os.Setenv("TRUSTED_PROXIES", "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16")
+
+	cfg := loadAuthConfig()
+
+	assert.Equal(t, []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"}, cfg.TrustedProxies)
+}
+
+func TestLoadAuthConfig_TrustedProxiesInvalidPanics(t *testing.T) {
+	unsetAuthFlags(t)
+	setStrongJWTSecrets(t)
+
+	os.Setenv("TRUSTED_PROXIES", "not-a-cidr")
+
+	assert.Panics(t, func() {
+		loadAuthConfig()
+	}, "invalid TRUSTED_PROXIES CIDR must panic at startup")
+}
+
+func TestLoadAuthConfig_LockoutEscalationInvalidPanics(t *testing.T) {
+	unsetAuthFlags(t)
+	setStrongJWTSecrets(t)
+
+	os.Setenv("AUTH_OTP_LOCKOUT_ESCALATION_SECONDS", "900,abc,3600")
+
+	assert.Panics(t, func() {
+		loadAuthConfig()
+	}, "invalid lockout escalation entry must panic at startup")
 }

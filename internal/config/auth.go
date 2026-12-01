@@ -1,8 +1,11 @@
 package config
 
 import (
+	"fmt"
+	"net"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -33,6 +36,22 @@ type AuthConfig struct {
 	KavenegarAPIKey   string
 	KavenegarTemplate string
 	KavenegarSender   string
+
+	// OTP abuse/cost protection limiter (additive; gated by LimiterEnabled,
+	// default OFF so existing behavior is unchanged unless opted in).
+	LimiterEnabled                      bool
+	OTPResendCooldownSeconds            int
+	OTPMaxSendsPerPhonePerWindow        int
+	OTPMaxSendsPerPhoneWindowSeconds    int
+	OTPLockoutEscalationDurations       []time.Duration
+	OTPMaxSendsPerDevicePerHour         int
+	OTPMaxSendsPerIPPerHour             int
+	OTPMaxDistinctPhonesPerIPPerHour    int
+	OTPGlobalMaxSendsPerHour            int
+	OTPGlobalMaxSendsPerDay             int
+	OTPVerifyMaxFailuresPerPhonePerHour int
+	OTPVerifyLockDurationSeconds        int
+	TrustedProxies                      []string
 }
 
 func loadAuthConfig() AuthConfig {
@@ -146,25 +165,132 @@ func loadAuthConfig() AuthConfig {
 		}
 	}
 
-	return AuthConfig{
-		JWTAccessSecret:        jwtAccessSecret,
-		JWTRefreshSecret:       jwtRefreshSecret,
-		AccessTTL:              time.Duration(accessTTL) * time.Minute,
-		RefreshTTL:             time.Duration(refreshTTL) * 24 * time.Hour,
-		PhoneOTPEnabled:        phoneOTPEnabled,
-		PasswordLoginEnabled:   passwordLoginEnabled,
-		OTPDevMode:             otpDevMode,
-		OTPPepper:              otpPepper,
-		OTPCodeTTL:             otpCodeTTL,
-		OTPResendMinInterval:   otpResendMinInterval,
-		OTPMaxAttempts:         otpMaxAttempts,
-		OTPRequestCapPerWindow: otpRequestCapPerWindow,
-		OTPRequestCapWindow:    otpRequestCapWindow,
-		SMSProvider:            smsProvider,
-		KavenegarAPIKey:        kavenegarAPIKey,
-		KavenegarTemplate:      kavenegarTemplate,
-		KavenegarSender:        kavenegarSender,
+	// --- OTP abuse/cost protection limiter (T-05 slice 1) ---
+	limiterEnabled := false
+	if v := os.Getenv("AUTH_LIMITER_ENABLED"); v != "" {
+		limiterEnabled = parseAuthBool(v)
 	}
+
+	otpResendCooldownSeconds := parseAuthInt(os.Getenv("AUTH_OTP_RESEND_COOLDOWN_SECONDS"), 60)
+	otpMaxSendsPerPhonePerWindow := parseAuthInt(os.Getenv("AUTH_OTP_MAX_SENDS_PER_PHONE_PER_WINDOW"), 5)
+	otpMaxSendsPerPhoneWindowSeconds := parseAuthInt(os.Getenv("AUTH_OTP_MAX_SENDS_PER_PHONE_WINDOW_SECONDS"), 900)
+
+	otpLockoutEscalationDurations := parseAuthDurationList(
+		os.Getenv("AUTH_OTP_LOCKOUT_ESCALATION_SECONDS"),
+		[]time.Duration{15 * time.Minute, time.Hour, 24 * time.Hour},
+	)
+
+	otpMaxSendsPerDevicePerHour := parseAuthInt(os.Getenv("AUTH_OTP_MAX_SENDS_PER_DEVICE_PER_HOUR"), 10)
+	otpMaxSendsPerIPPerHour := parseAuthInt(os.Getenv("AUTH_OTP_MAX_SENDS_PER_IP_PER_HOUR"), 30)
+	otpMaxDistinctPhonesPerIPPerHour := parseAuthInt(os.Getenv("AUTH_OTP_MAX_DISTINCT_PHONES_PER_IP_PER_HOUR"), 10)
+
+	otpGlobalMaxSendsPerHour := parseAuthInt(os.Getenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_HOUR"), 1000)
+	otpGlobalMaxSendsPerDay := parseAuthInt(os.Getenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_DAY"), 20000)
+
+	otpVerifyMaxFailuresPerPhonePerHour := parseAuthInt(os.Getenv("AUTH_OTP_VERIFY_MAX_FAILURES_PER_PHONE_PER_HOUR"), 10)
+	otpVerifyLockDurationSeconds := parseAuthInt(os.Getenv("AUTH_OTP_VERIFY_LOCK_DURATION_SECONDS"), 900)
+
+	trustedProxies := parseAuthCIDRs(os.Getenv("TRUSTED_PROXIES"))
+
+	// Validate: when the limiter is enabled, global maxes must be > 0 so the
+	// cost cap is always enforced; TrustedProxies entries are parsed as CIDR
+	// above (panic on invalid).
+	if limiterEnabled {
+		if otpGlobalMaxSendsPerHour <= 0 || otpGlobalMaxSendsPerDay <= 0 {
+			panic("AUTH_OTP_GLOBAL_MAX_SENDS_PER_HOUR and AUTH_OTP_GLOBAL_MAX_SENDS_PER_DAY must be > 0 when AUTH_LIMITER_ENABLED=true")
+		}
+	}
+
+	return AuthConfig{
+		JWTAccessSecret:                     jwtAccessSecret,
+		JWTRefreshSecret:                    jwtRefreshSecret,
+		AccessTTL:                           time.Duration(accessTTL) * time.Minute,
+		RefreshTTL:                          time.Duration(refreshTTL) * 24 * time.Hour,
+		PhoneOTPEnabled:                     phoneOTPEnabled,
+		PasswordLoginEnabled:                passwordLoginEnabled,
+		OTPDevMode:                          otpDevMode,
+		OTPPepper:                           otpPepper,
+		OTPCodeTTL:                          otpCodeTTL,
+		OTPResendMinInterval:                otpResendMinInterval,
+		OTPMaxAttempts:                      otpMaxAttempts,
+		OTPRequestCapPerWindow:              otpRequestCapPerWindow,
+		OTPRequestCapWindow:                 otpRequestCapWindow,
+		SMSProvider:                         smsProvider,
+		KavenegarAPIKey:                     kavenegarAPIKey,
+		KavenegarTemplate:                   kavenegarTemplate,
+		KavenegarSender:                     kavenegarSender,
+		LimiterEnabled:                      limiterEnabled,
+		OTPResendCooldownSeconds:            otpResendCooldownSeconds,
+		OTPMaxSendsPerPhonePerWindow:        otpMaxSendsPerPhonePerWindow,
+		OTPMaxSendsPerPhoneWindowSeconds:    otpMaxSendsPerPhoneWindowSeconds,
+		OTPLockoutEscalationDurations:       otpLockoutEscalationDurations,
+		OTPMaxSendsPerDevicePerHour:         otpMaxSendsPerDevicePerHour,
+		OTPMaxSendsPerIPPerHour:             otpMaxSendsPerIPPerHour,
+		OTPMaxDistinctPhonesPerIPPerHour:    otpMaxDistinctPhonesPerIPPerHour,
+		OTPGlobalMaxSendsPerHour:            otpGlobalMaxSendsPerHour,
+		OTPGlobalMaxSendsPerDay:             otpGlobalMaxSendsPerDay,
+		OTPVerifyMaxFailuresPerPhonePerHour: otpVerifyMaxFailuresPerPhonePerHour,
+		OTPVerifyLockDurationSeconds:        otpVerifyLockDurationSeconds,
+		TrustedProxies:                      trustedProxies,
+	}
+}
+
+// parseAuthInt returns the parsed int when v is a valid integer, otherwise def.
+// Unlike the existing > 0 convention, zero and negative values are preserved so
+// the limiter validation can reject them meaningfully.
+func parseAuthInt(v string, def int) int {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return def
+	}
+	parsed, err := strconv.Atoi(v)
+	if err != nil {
+		return def
+	}
+	return parsed
+}
+
+// parseAuthDurationList parses a comma-separated list of durations in seconds.
+// Empty input returns def; any non-positive or non-numeric entry panics.
+func parseAuthDurationList(v string, def []time.Duration) []time.Duration {
+	if strings.TrimSpace(v) == "" {
+		return def
+	}
+	parts := strings.Split(v, ",")
+	out := make([]time.Duration, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		seconds, err := strconv.Atoi(p)
+		if err != nil || seconds <= 0 {
+			panic(fmt.Sprintf("duration list must be comma-separated positive integers (seconds), got %q", v))
+		}
+		out = append(out, time.Duration(seconds)*time.Second)
+	}
+	return out
+}
+
+// parseAuthCIDRs parses a comma-separated list of CIDRs. Empty input returns
+// nil; any entry that does not parse as a CIDR panics at startup.
+func parseAuthCIDRs(v string) []string {
+	if strings.TrimSpace(v) == "" {
+		return nil
+	}
+	parts := strings.Split(v, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if _, _, err := net.ParseCIDR(p); err != nil {
+			panic(fmt.Sprintf("TRUSTED_PROXIES entry %q is not a valid CIDR: %v", p, err))
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 // parseAuthBool mirrors the convention used by loadFeaturesConfig: only the
