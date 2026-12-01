@@ -82,6 +82,11 @@ func (m *mockRepo) RevokeTokenFamily(ctx context.Context, tokenFamilyID string, 
 	return args.Get(0).(int64), args.Error(1)
 }
 
+func (m *mockRepo) FindSessionByRefreshTokenAny(ctx context.Context, refreshToken string) (AuthSession, error) {
+	args := m.Called(ctx, refreshToken)
+	return args.Get(0).(AuthSession), args.Error(1)
+}
+
 func (m *mockRepo) UpdateLastUsed(ctx context.Context, sessionID string) error {
 	return m.Called(ctx, sessionID).Error(0)
 }
@@ -398,8 +403,9 @@ func TestService_Refresh_RotatesSessionAtomically(t *testing.T) {
 	oldToken, _, err := tokens.GenerateRefreshToken(user)
 	assert.NoError(t, err)
 
-	repo.On("FindValidSessionByRefreshToken", mock.Anything, oldToken).
+	repo.On("FindSessionByRefreshTokenAny", mock.Anything, oldToken).
 		Return(AuthSession{ID: "session-1", UserID: "user-1"}, nil)
+	repo.On("CountActiveSessions", mock.Anything, "user-1").Return(0, nil)
 	repo.On("FindUserByID", mock.Anything, "user-1").Return(user, nil)
 	// Rotation must go through RotateSession, never CreateSession.
 	repo.On("RotateSession", mock.Anything, "session-1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
@@ -421,11 +427,15 @@ func TestService_Refresh_RejectsReusedToken(t *testing.T) {
 	oldToken, _, err := tokens.GenerateRefreshToken(user)
 	assert.NoError(t, err)
 
-	repo.On("FindValidSessionByRefreshToken", mock.Anything, oldToken).
-		Return(AuthSession{ID: "session-1", UserID: "user-1"}, nil)
+	revokedAt := time.Now().Add(-time.Minute)
+
+	repo.On("FindSessionByRefreshTokenAny", mock.Anything, oldToken).
+		Return(AuthSession{ID: "session-1", UserID: "user-1", RevokedAt: &revokedAt}, nil)
+	repo.On("CountActiveSessions", mock.Anything, "user-1").Return(0, nil)
 	repo.On("FindUserByID", mock.Anything, "user-1").Return(user, nil)
 	repo.On("RotateSession", mock.Anything, "session-1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return("", false, nil)
+	repo.On("RevokeSession", mock.Anything, "session-1", "refresh token reuse").Return(true, nil)
 
 	_, err = svc.Refresh(context.Background(), RefreshRequest{RefreshToken: oldToken}, "agent", "127.0.0.1")
 	assert.Error(t, err)

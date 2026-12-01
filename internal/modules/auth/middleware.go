@@ -100,6 +100,12 @@ func AuthMiddleware(tokens *TokenManager, userRepo RepositoryInterface, blocklis
 		c.Set(UserIDContextKey, claims.UserID)
 		c.Set(UserRoleKey, user.Role)
 
+		// Store the session ID (sid claim) in context so session endpoints
+		// can mark the current session.
+		if claims.SessionID != "" {
+			c.Set("current_session_id", claims.SessionID)
+		}
+
 		// Hierarchy level from the DB role, not the stale claim
 		var roleLevel int
 		if user.Role != "" && len(fetchHierarchy) > 0 && fetchHierarchy[0] != nil {

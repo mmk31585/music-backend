@@ -97,6 +97,9 @@ func (m *mockUserRepo) CountActiveSessions(ctx context.Context, userID string) (
 func (m *mockUserRepo) MarkSessionReplaced(ctx context.Context, sessionID string, replacedBy string) error {
 	return nil
 }
+func (m *mockUserRepo) FindSessionByRefreshTokenAny(ctx context.Context, refreshToken string) (AuthSession, error) {
+	return AuthSession{}, apperrors.New(http.StatusNotFound, "not_found", "not found", nil)
+}
 
 func newTestTokenManager() *TokenManager {
 	return NewTokenManager(

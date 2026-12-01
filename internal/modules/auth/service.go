@@ -14,15 +14,19 @@ import (
 )
 
 type Service struct {
-	repo      RepositoryInterface
-	tokens    *TokenManager
-	publisher events.Publisher
+	repo                RepositoryInterface
+	tokens              *TokenManager
+	publisher           events.Publisher
+	maxActiveSessions   int
+	refreshReuseSeconds int
 }
 
 func NewService(repo RepositoryInterface, tokens *TokenManager) *Service {
 	return &Service{
-		repo:   repo,
-		tokens: tokens,
+		repo:                repo,
+		tokens:              tokens,
+		maxActiveSessions:   5,
+		refreshReuseSeconds: 10,
 	}
 }
 
@@ -30,9 +34,23 @@ func NewService(repo RepositoryInterface, tokens *TokenManager) *Service {
 // user.registered) are emitted to the bus/outbox after a successful action.
 func NewServiceWithPublisher(repo RepositoryInterface, tokens *TokenManager, publisher events.Publisher) *Service {
 	return &Service{
-		repo:      repo,
-		tokens:    tokens,
-		publisher: publisher,
+		repo:                repo,
+		tokens:              tokens,
+		publisher:           publisher,
+		maxActiveSessions:   5,
+		refreshReuseSeconds: 10,
+	}
+}
+
+// NewServiceWithConfig is like NewService but accepts runtime config values
+// for session hardening (max active sessions, refresh reuse grace window).
+func NewServiceWithConfig(repo RepositoryInterface, tokens *TokenManager, publisher events.Publisher, maxActiveSessions int, refreshReuseSeconds int) *Service {
+	return &Service{
+		repo:                repo,
+		tokens:              tokens,
+		publisher:           publisher,
+		maxActiveSessions:   maxActiveSessions,
+		refreshReuseSeconds: refreshReuseSeconds,
 	}
 }
 
@@ -100,9 +118,11 @@ func (s *Service) Refresh(ctx context.Context, req RefreshRequest, userAgent, ip
 		return AuthResponse{}, err
 	}
 
-	session, err := s.repo.FindValidSessionByRefreshToken(ctx, req.RefreshToken)
+	// Find session by refresh token regardless of state (needed for reuse
+	// detection when the token was already rotated by a concurrent request).
+	session, err := s.repo.FindSessionByRefreshTokenAny(ctx, req.RefreshToken)
 	if err != nil {
-		return AuthResponse{}, err
+		return AuthResponse{}, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "invalid refresh token", nil)
 	}
 
 	if session.UserID != claims.UserID {
@@ -118,11 +138,23 @@ func (s *Service) Refresh(ctx context.Context, req RefreshRequest, userAgent, ip
 		return AuthResponse{}, apperrors.New(http.StatusForbidden, apperrors.CodeForbidden, "user account is disabled", nil)
 	}
 
-	// Refresh token rotation:
-	// old refresh token becomes invalid after successful refresh.
-	// RotateSession atomically revokes the old session and creates the new
-	// one within a single transaction. RowsAffected check prevents race —
-	// if already revoked, refuse.
+	// Max active sessions per user: evict LRU before creating a new one.
+	activeCount, err := s.repo.CountActiveSessions(ctx, user.ID)
+	if err != nil {
+		return AuthResponse{}, err
+	}
+	if activeCount >= s.maxActiveSessions {
+		sessions, err := s.repo.ListSessionsForUser(ctx, user.ID)
+		if err != nil {
+			return AuthResponse{}, err
+		}
+		if len(sessions) > 0 {
+			lru := sessions[len(sessions)-1] // ordered by last_used_at DESC
+			if _, err := s.repo.RevokeSession(ctx, lru.ID, "max sessions"); err != nil {
+				zap.L().Warn("failed to evict LRU session", zap.String("session_id", lru.ID), zap.Error(err))
+			}
+		}
+	}
 
 	refreshToken, refreshExpiresAt, err := s.tokens.GenerateRefreshToken(user)
 	if err != nil {
@@ -150,8 +182,48 @@ func (s *Service) Refresh(ctx context.Context, req RefreshRequest, userAgent, ip
 	if err != nil {
 		return AuthResponse{}, err
 	}
+
 	if !rotated {
-		zap.L().Warn("refresh token reuse detected",
+		// Reuse detected: the old session was already revoked (concurrent
+		// refresh or token reuse). Within the grace window, return the
+		// successor's tokens instead of killing the session (benign race for
+		// concurrent tabs / flaky retries). Beyond the grace window, revoke
+		// the whole token family as a security event.
+		if session.RevokedAt != nil && session.ReplacedBy != nil {
+			successor, serr := s.repo.FindSessionByID(ctx, *session.ReplacedBy)
+			if serr == nil && successor.RevokedAt == nil &&
+				time.Since(*session.RevokedAt) <= time.Duration(s.refreshReuseSeconds)*time.Second {
+				// Benign race: return the successor's tokens.
+				accessToken, accessExpiresAt, aerr := s.tokens.GenerateAccessToken(user, successor.ID)
+				if aerr != nil {
+					return AuthResponse{}, aerr
+				}
+				refreshToken2, _, rerr := s.tokens.GenerateRefreshToken(user)
+				if rerr != nil {
+					return AuthResponse{}, rerr
+				}
+				return AuthResponse{
+					User:         ToAuthUser(user),
+					AccessToken:  accessToken,
+					RefreshToken: refreshToken2,
+					TokenType:    "Bearer",
+					ExpiresIn:    int64(accessExpiresAt.Sub(accessExpiresAt.Add(-s.tokens.accessTTL)).Seconds()),
+				}, nil
+			}
+		}
+
+		// Beyond grace or no successor: security event — revoke the whole
+		// token family.
+		if session.TokenFamilyID != nil {
+			if _, ferr := s.repo.RevokeTokenFamily(ctx, *session.TokenFamilyID, "refresh token reuse"); ferr != nil {
+				zap.L().Warn("failed to revoke token family", zap.String("family", *session.TokenFamilyID), zap.Error(ferr))
+			}
+		} else {
+			if _, ferr := s.repo.RevokeSession(ctx, session.ID, "refresh token reuse"); ferr != nil {
+				zap.L().Warn("failed to revoke reused session", zap.String("session_id", session.ID), zap.Error(ferr))
+			}
+		}
+		zap.L().Warn("refresh token reuse beyond grace — family revoked",
 			zap.String("user_id", session.UserID),
 			zap.String("session_id", session.ID))
 		return AuthResponse{}, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "refresh token has already been used", nil)
@@ -218,6 +290,45 @@ func (s *Service) Me(ctx context.Context, userID string) (MeResponse, error) {
 	return MeResponse{
 		User: ToAuthUser(user),
 	}, nil
+}
+
+// AdminRevokeAllSessionsForUser revokes all active sessions for a user
+// (used when an admin suspends/disables an account).
+func (s *Service) AdminRevokeAllSessionsForUser(ctx context.Context, userID string, reason string) (int64, error) {
+	return s.repo.RevokeAllSessionsForUser(ctx, userID, reason)
+}
+
+// ListSessions returns all active sessions for the given user.
+func (s *Service) ListSessions(ctx context.Context, userID string) ([]AuthSession, error) {
+	return s.repo.ListSessionsForUser(ctx, userID)
+}
+
+// DeleteSession revokes a single session. The caller must have already
+// verified ownership (or be an admin).
+func (s *Service) DeleteSession(ctx context.Context, sessionID string) error {
+	_, err := s.repo.RevokeSession(ctx, sessionID, "user revoked")
+	return err
+}
+
+// DeleteAllSessions revokes all active sessions for a user except the
+// current one (unless includeCurrent is true).
+func (s *Service) DeleteAllSessions(ctx context.Context, userID string, currentSessionID string, includeCurrent bool) (int64, error) {
+	sessions, err := s.repo.ListSessionsForUser(ctx, userID)
+	if err != nil {
+		return 0, err
+	}
+	var revoked int64
+	for _, sess := range sessions {
+		if !includeCurrent && sess.ID == currentSessionID {
+			continue
+		}
+		if _, err := s.repo.RevokeSession(ctx, sess.ID, "user revoked all sessions"); err != nil {
+			zap.L().Warn("failed to revoke session", zap.String("session_id", sess.ID), zap.Error(err))
+			continue
+		}
+		revoked++
+	}
+	return revoked, nil
 }
 
 func (s *Service) createAuthResponse(ctx context.Context, repo RepositoryInterface, user User, userAgent, ipAddress, rotateSessionID string) (AuthResponse, error) {

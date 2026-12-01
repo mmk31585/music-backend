@@ -52,6 +52,10 @@ type AuthConfig struct {
 	OTPVerifyMaxFailuresPerPhonePerHour int
 	OTPVerifyLockDurationSeconds        int
 	TrustedProxies                      []string
+
+	// Session hardening (T-07).
+	RefreshReuseGraceSeconds int // grace window for concurrent refresh reuse (default 10s)
+	MaxActiveSessions        int // max active sessions per user (default 5)
 }
 
 func loadAuthConfig() AuthConfig {
@@ -191,6 +195,8 @@ func loadAuthConfig() AuthConfig {
 	otpVerifyLockDurationSeconds := parseAuthInt(os.Getenv("AUTH_OTP_VERIFY_LOCK_DURATION_SECONDS"), 900)
 
 	trustedProxies := parseAuthCIDRs(os.Getenv("TRUSTED_PROXIES"))
+	refreshReuseGraceSeconds := parseAuthInt(os.Getenv("AUTH_REFRESH_REUSE_GRACE_SECONDS"), 10)
+	maxActiveSessions := parseAuthInt(os.Getenv("AUTH_MAX_ACTIVE_SESSIONS"), 5)
 
 	// Validate: when the limiter is enabled, global maxes must be > 0 so the
 	// cost cap is always enforced; TrustedProxies entries are parsed as CIDR
@@ -232,6 +238,8 @@ func loadAuthConfig() AuthConfig {
 		OTPVerifyMaxFailuresPerPhonePerHour: otpVerifyMaxFailuresPerPhonePerHour,
 		OTPVerifyLockDurationSeconds:        otpVerifyLockDurationSeconds,
 		TrustedProxies:                      trustedProxies,
+		RefreshReuseGraceSeconds:            refreshReuseGraceSeconds,
+		MaxActiveSessions:                   maxActiveSessions,
 	}
 }
 

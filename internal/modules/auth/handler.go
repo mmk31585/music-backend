@@ -2,10 +2,12 @@ package auth
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -31,6 +33,10 @@ type ServiceInterface interface {
 	UpdateProfile(ctx context.Context, userID string, req UpdateProfileRequest) error
 	ChangePassword(ctx context.Context, userID string, req ChangePasswordRequest) error
 	GetPublicProfile(ctx context.Context, id string) (*User, error)
+	ListSessions(ctx context.Context, userID string) ([]AuthSession, error)
+	DeleteSession(ctx context.Context, sessionID string) error
+	DeleteAllSessions(ctx context.Context, userID string, currentSessionID string, includeCurrent bool) (int64, error)
+	AdminRevokeAllSessionsForUser(ctx context.Context, userID string, reason string) (int64, error)
 }
 
 type Handler struct {
@@ -406,6 +412,130 @@ func (h *Handler) AdminDeleteUser(c *gin.Context) {
 	}
 
 	response.Success[any](c, http.StatusOK, "user deleted", nil)
+}
+
+// ListSessionsHandler godoc
+// @Summary List active sessions for current user
+// @Description Returns the user's active sessions with device info and last used.
+// @Tags sessions
+// @Produce json
+// @Security Bearer
+// @Success 200 {object} response.SuccessResponse
+// @Failure 401 {object} response.ErrorResponse
+// @Router /sessions [get]
+func (h *Handler) ListSessionsHandler(c *gin.Context) {
+	userID := UserIDFromContext(c)
+	if userID == "" {
+		response.Error(c, ErrUnauthorized())
+		return
+	}
+	sessions, err := h.service.ListSessions(c.Request.Context(), userID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	type sessionView struct {
+		ID         string     `json:"id"`
+		DeviceID   *string    `json:"deviceId,omitempty"`
+		DeviceName *string    `json:"deviceName,omitempty"`
+		Platform   *string    `json:"platform,omitempty"`
+		IPAddress  *string    `json:"ip,omitempty"`
+		LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+		CreatedAt  time.Time  `json:"createdAt"`
+		IsCurrent  bool       `json:"isCurrent"`
+	}
+	currentSessionID := c.GetString("current_session_id")
+	views := make([]sessionView, 0, len(sessions))
+	for _, s := range sessions {
+		views = append(views, sessionView{
+			ID:         s.ID,
+			DeviceID:   s.DeviceID,
+			DeviceName: s.DeviceName,
+			Platform:   s.Platform,
+			IPAddress:  s.MaskedIP,
+			LastUsedAt: s.LastUsedAt,
+			CreatedAt:  s.CreatedAt,
+			IsCurrent:  s.ID == currentSessionID,
+		})
+	}
+	response.Success(c, http.StatusOK, "sessions retrieved", views)
+}
+
+// DeleteSessionHandler godoc
+// @Summary Revoke a session
+// @Description Revokes the session with the given ID. Returns 404 if the session
+// does not belong to the current user.
+// @Tags sessions
+// @Produce json
+// @Security Bearer
+// @Param id path string true "Session ID"
+// @Success 200 {object} response.SuccessResponse
+// @Failure 401 {object} response.ErrorResponse
+// @Failure 404 {object} response.ErrorResponse
+// @Router /sessions/{id} [delete]
+func (h *Handler) DeleteSessionHandler(c *gin.Context) {
+	userID := UserIDFromContext(c)
+	if userID == "" {
+		response.Error(c, ErrUnauthorized())
+		return
+	}
+	sessionID := c.Param("id")
+	if sessionID == "" {
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "session id is required", nil))
+		return
+	}
+
+	// Verify ownership before revoking.
+	sess, err := h.service.ListSessions(c.Request.Context(), userID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	owned := false
+	for _, s := range sess {
+		if s.ID == sessionID {
+			owned = true
+			break
+		}
+	}
+	if !owned {
+		response.Error(c, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "session not found", nil))
+		return
+	}
+
+	if err := h.service.DeleteSession(c.Request.Context(), sessionID); err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success[any](c, http.StatusOK, "session revoked", nil)
+}
+
+// DeleteAllSessionsHandler godoc
+// @Summary Revoke all sessions
+// @Description Revokes all active sessions for the current user except the
+// current one (use ?include_current=true to revoke all).
+// @Tags sessions
+// @Produce json
+// @Security Bearer
+// @Param include_current query bool false "Also revoke the current session"
+// @Success 200 {object} response.SuccessResponse
+// @Failure 401 {object} response.ErrorResponse
+// @Router /sessions [delete]
+func (h *Handler) DeleteAllSessionsHandler(c *gin.Context) {
+	userID := UserIDFromContext(c)
+	if userID == "" {
+		response.Error(c, ErrUnauthorized())
+		return
+	}
+	includeCurrent := c.Query("include_current") == "true"
+	currentSessionID := c.GetString("current_session_id")
+
+	count, err := h.service.DeleteAllSessions(c.Request.Context(), userID, currentSessionID, includeCurrent)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success(c, http.StatusOK, fmt.Sprintf("%d session(s) revoked", count), map[string]int64{"revoked": count})
 }
 
 func (h *Handler) UpdateProfile(c *gin.Context) {

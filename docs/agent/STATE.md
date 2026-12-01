@@ -212,5 +212,15 @@ Last updated: 2026-12-01
 - `internal/app/container.go`: wire OTPFlow service (limiter, SMS provider fake/kavenegar, audit recorder, invite code); trusted proxies parsing.
 - `internal/modules/auth/otp_handler_test.go` (new): 11 httptest tests — happy path new user; invalid phone; rate-limited; verify happy path; wrong code ×5 then fail; expired; resend invalidates old; resend not found; concurrent verify same OTP (20 parallel → no panic); SMS provider down; suspended account.
 - Legacy email/password regression: `make test-auth-regression` green (18 TestLegacyAuth_* all pass).
-- Commits: pending (T-06 single commit).
-- Gates: gofmt clean, `go vet ./...` EXIT=0, `go build ./...` EXIT=0, `go test ./... -race -count=1` EXIT=0 (all packages ok). docs/swagger.json untouched (OTP routes are new endpoints).
+- Commits: `79e9b78 feat(auth): add phone+OTP HTTP flow (UC-01/UC-02/UC-03) behind AUTH_PHONE_OTP_ENABLED` + `c070265 feat(auth): session hardening — sid claim, revocation check, harder session model (T-07 slices 1-2)`.
+- Gates: gofmt clean, `go vet ./...` EXIT=0, `go build ./...` EXIT=0, `go test ./... -race -count=1` EXIT=0 (all packages ok). docs/swagger.json untouched.
+
+Last updated: 2026-12-01
+
+## Session 2026-12-01 — T-07 Session hardening + UC-06 — COMMITTED (slice 3)
+
+- `internal/modules/auth/service.go`: Refresh reuse detection with grace window (successor tokens within grace; revoke token family beyond grace); max active sessions per user (LRU eviction); AdminRevokeAllSessionsForUser, ListSessions, DeleteSession, DeleteAllSessions service methods; NewServiceWithConfig constructor.
+- `internal/modules/auth/handler.go`: ListSessionsHandler, DeleteSessionHandler (404 for other user's session, not 403), DeleteAllSessionsHandler (?include_current=true); ServiceInterface extended; current_session_id from sid claim set in context.
+- `internal/modules/auth/routes.go`: Session routes at /sessions (GET, DELETE, DELETE/{id}) under authMW.
+- `internal/modules/auth/session_handler_test.go` (new): ListSessions empty/with sessions; DeleteSession IDOR (404 not 403); DeleteAllSessions.
+- Pending commit: T-07 slice 3.

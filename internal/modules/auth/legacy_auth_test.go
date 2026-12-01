@@ -51,7 +51,7 @@ func newLegacyAuthRouter(t *testing.T) (*Handler, *mockRepo, *TokenManager, *gin
 			return 10, nil
 		}
 	}
-	authMW := AuthMiddleware(tokens, repo, blocklist, hierarchy)
+	authMW := AuthMiddleware(tokens, repo, blocklist, nil, hierarchy)
 	adminMW := RequireRoleHierarchical(hierarchy, "admin")
 
 	r := gin.New()
@@ -115,7 +115,7 @@ func dataMap(t *testing.T, m map[string]interface{}) map[string]interface{} {
 
 func mustToken(t *testing.T, tokens *TokenManager, user User) string {
 	t.Helper()
-	tok, _, err := tokens.GenerateAccessToken(user)
+	tok, _, err := tokens.GenerateAccessToken(user, "sess-1")
 	require.NoError(t, err)
 	return tok
 }
@@ -135,7 +135,7 @@ func TestLegacyAuth_Register_Success(t *testing.T) {
 	repo.On("CreateUser", mock.Anything, mock.MatchedBy(func(u User) bool {
 		return u.Email == "test@example.com" && u.Username == "testuser" && u.PasswordHash != ""
 	})).Return(created, nil)
-	repo.On("CreateSession", mock.Anything, "user-1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	repo.On("CreateSession", mock.Anything, "user-1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return("session-1", nil)
 
 	w := postJSON(t, r, "/api/v1/auth/register", RegisterRequest{
 		Email: "test@example.com", Username: "testuser", DisplayName: "Test User", Password: "SecurePass123!",
@@ -188,7 +188,7 @@ func TestLegacyAuth_Login_Success(t *testing.T) {
 	user := User{ID: "user-2", Email: "login@example.com", Username: "loginuser", DisplayName: "Login User", PasswordHash: hash, Role: "user", IsActive: true}
 
 	repo.On("FindUserByEmailOrUsername", mock.Anything, "login@example.com").Return(user, nil)
-	repo.On("CreateSession", mock.Anything, "user-2", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	repo.On("CreateSession", mock.Anything, "user-2", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return("session-2", nil)
 
 	w := postJSON(t, r, "/api/v1/auth/login", LoginRequest{Email: "login@example.com", Password: "correct-password"})
 
@@ -237,11 +237,12 @@ func TestLegacyAuth_Refresh_Success(t *testing.T) {
 	oldToken, _, err := tokens.GenerateRefreshToken(user)
 	require.NoError(t, err)
 
-	repo.On("FindValidSessionByRefreshToken", mock.Anything, oldToken).
+	repo.On("FindSessionByRefreshTokenAny", mock.Anything, oldToken).
 		Return(AuthSession{ID: "session-1", UserID: "user-1"}, nil)
+	repo.On("CountActiveSessions", mock.Anything, "user-1").Return(0, nil)
 	repo.On("FindUserByID", mock.Anything, "user-1").Return(user, nil)
 	repo.On("RotateSession", mock.Anything, "session-1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		Return(true, nil)
+		Return("session-2", true, nil)
 
 	w := postJSON(t, r, "/api/v1/auth/refresh", RefreshRequest{RefreshToken: oldToken})
 
@@ -263,11 +264,15 @@ func TestLegacyAuth_Refresh_ReusedToken(t *testing.T) {
 	oldToken, _, err := tokens.GenerateRefreshToken(user)
 	require.NoError(t, err)
 
-	repo.On("FindValidSessionByRefreshToken", mock.Anything, oldToken).
-		Return(AuthSession{ID: "session-1", UserID: "user-1"}, nil)
+	revokedAt := time.Now().Add(-time.Minute)
+
+	repo.On("FindSessionByRefreshTokenAny", mock.Anything, oldToken).
+		Return(AuthSession{ID: "session-1", UserID: "user-1", RevokedAt: &revokedAt}, nil)
+	repo.On("CountActiveSessions", mock.Anything, "user-1").Return(0, nil)
 	repo.On("FindUserByID", mock.Anything, "user-1").Return(user, nil)
 	repo.On("RotateSession", mock.Anything, "session-1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		Return(false, nil) // reuse detected
+		Return("", false, nil) // reuse detected
+	repo.On("RevokeSession", mock.Anything, "session-1", "refresh token reuse").Return(true, nil)
 
 	w := postJSON(t, r, "/api/v1/auth/refresh", RefreshRequest{RefreshToken: oldToken})
 
@@ -292,7 +297,7 @@ func TestLegacyAuth_Refresh_SessionNotFound(t *testing.T) {
 	oldToken, _, err := tokens.GenerateRefreshToken(user)
 	require.NoError(t, err)
 
-	repo.On("FindValidSessionByRefreshToken", mock.Anything, oldToken).
+	repo.On("FindSessionByRefreshTokenAny", mock.Anything, oldToken).
 		Return(AuthSession{}, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "invalid refresh token", nil))
 
 	w := postJSON(t, r, "/api/v1/auth/refresh", RefreshRequest{RefreshToken: oldToken})
@@ -341,7 +346,7 @@ func TestLegacyAuth_Me_Success(t *testing.T) {
 	m := bodyMap(t, w)
 	assert.True(t, m["success"].(bool))
 	u := dataMap(t, m)["user"].(map[string]interface{})
-	assert.Equal(t, "me@example.com", u["email"])
+	assert.Equal(t, "meuser", u["username"])
 	assert.Equal(t, "user", u["role"])
 	repo.AssertExpectations(t)
 }

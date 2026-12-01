@@ -36,6 +36,15 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFun
 		users.PUT("/me/password", handler.ChangePassword)
 	}
 
+	// Session management (authenticated) — /sessions, not /auth/sessions
+	sessions := rg.Group("/sessions")
+	sessions.Use(authMW)
+	{
+		sessions.GET("", handler.ListSessionsHandler)
+		sessions.DELETE("", handler.DeleteAllSessionsHandler)
+		sessions.DELETE("/:id", handler.DeleteSessionHandler)
+	}
+
 	// Admin user management
 	admin := rg.Group("/admin/users")
 	admin.Use(authMW, adminMW)

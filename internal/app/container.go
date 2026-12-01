@@ -340,7 +340,7 @@ func (c *Container) buildAuth(a *App) {
 	).WithRedis(a.Redis)
 
 	authRepo := auth.NewRepository(a.DB)
-	c.AuthService = auth.NewServiceWithPublisher(authRepo, tokenManager, c.Bus)
+	c.AuthService = auth.NewServiceWithConfig(authRepo, tokenManager, c.Bus, a.Config.Auth.MaxActiveSessions, a.Config.Auth.RefreshReuseGraceSeconds)
 	c.AuthHandler = auth.NewHandler(c.AuthService, a.Validator)
 
 	permRepo := permissions.NewRepository(a.DB)

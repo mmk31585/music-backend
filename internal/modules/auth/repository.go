@@ -32,6 +32,7 @@ type RepositoryInterface interface {
 	RotateSession(ctx context.Context, sessionID string, newRefreshToken string, userAgent *string, ipAddress *string, expiresAt time.Time) (string, bool, error)
 	CreateSessionWithFamily(ctx context.Context, userID, refreshToken, deviceID, deviceName, platform, userAgent, ip, maskedIP string, expiresAt time.Time, tokenFamilyID *string) (string, error)
 	FindSessionByID(ctx context.Context, sessionID string) (AuthSession, error)
+	FindSessionByRefreshTokenAny(ctx context.Context, refreshToken string) (AuthSession, error)
 	RevokeSession(ctx context.Context, sessionID string, reason string) (bool, error)
 	RevokeAllSessionsForUser(ctx context.Context, userID string, reason string) (int64, error)
 	RevokeTokenFamily(ctx context.Context, tokenFamilyID string, reason string) (int64, error)
@@ -494,6 +495,24 @@ func (r *Repository) MarkSessionReplaced(ctx context.Context, sessionID string, 
 	`, sessionID, replacedBy)
 	return err
 }
+
+// FindSessionByRefreshTokenAny finds a session by refresh token hash
+// regardless of revocation/expiry state. Used for reuse-detection grace
+// window handling.
+func (r *Repository) FindSessionByRefreshTokenAny(ctx context.Context, refreshToken string) (AuthSession, error) {
+	query := `
+		SELECT id, user_id, refresh_token_hash, user_agent, ip_address, masked_ip,
+		       device_id, device_name, platform, expires_at, last_used_at,
+		       revoked_at, revoked_reason, created_at, token_family_id, replaced_by
+		FROM auth_sessions
+		WHERE refresh_token_hash = $1
+		LIMIT 1
+	`
+	return scanSession(r.db.QueryRow(ctx, query, HashToken(refreshToken)))
+}
+
+// RevokeSessionByIDRevokedReason is an alias for RevokeSession kept for
+// call-site clarity.
 
 func (r *Repository) scanUser(row pgx.Row) (User, error) {
 	var user User

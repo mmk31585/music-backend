@@ -75,6 +75,18 @@ func (m *mockAuthService) ForgotPassword(ctx context.Context, email string) erro
 func (m *mockAuthService) GetPublicProfile(ctx context.Context, id string) (*User, error) {
 	return nil, nil
 }
+func (m *mockAuthService) ListSessions(ctx context.Context, userID string) ([]AuthSession, error) {
+	return nil, nil
+}
+func (m *mockAuthService) DeleteSession(ctx context.Context, sessionID string) error {
+	return nil
+}
+func (m *mockAuthService) DeleteAllSessions(ctx context.Context, userID string, currentSessionID string, includeCurrent bool) (int64, error) {
+	return 0, nil
+}
+func (m *mockAuthService) AdminRevokeAllSessionsForUser(ctx context.Context, userID string, reason string) (int64, error) {
+	return 0, nil
+}
 
 func setupAuthTest() (*Handler, *mockAuthService, *gin.Engine) {
 	gin.SetMode(gin.TestMode)
@@ -105,7 +117,7 @@ func TestRegister_Success(t *testing.T) {
 			RefreshToken: "refresh_token_456",
 			User: AuthUser{
 				ID:       "user_1",
-				Email:    "test@example.com",
+				Phone:    "",
 				Username: "testuser",
 				Role:     "user",
 			},
@@ -157,7 +169,7 @@ func TestLogin_Success(t *testing.T) {
 			RefreshToken: "refresh_token_456",
 			User: AuthUser{
 				ID:       "user_1",
-				Email:    "test@example.com",
+				Phone:    "",
 				Username: "testuser",
 				Role:     "user",
 			},
