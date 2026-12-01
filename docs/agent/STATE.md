@@ -188,3 +188,14 @@
 - Gates: gofmt clean, `go vet ./...` EXIT=0, `go build ./...` EXIT=0, `go test ./internal/platform/sms/... -race -count=1` EXIT=0, `make test` EXIT=0. docs/swagger.json untouched.
 
 Last updated: 2026-11-30
+
+## Session 2026-12-01 — T-05 OTP abuse/cost protection limiter — COMMITTED
+
+- `internal/config/auth.go` + `internal/config/auth_config_test.go` (T-05 slice 1): LimiterEnabled, OTPResendCooldownSeconds, OTPMaxSendsPerPhonePerWindow, OTPMaxSendsPerPhoneWindowSeconds, OTPLockoutEscalationDurations, OTPMaxSendsPerDevicePerHour, OTPMaxSendsPerIPPerHour, OTPMaxDistinctPhonesPerIPPerHour, OTPGlobalMaxSendsPerHour, OTPGlobalMaxSendsPerDay, OTPVerifyMaxFailuresPerPhonePerHour, OTPVerifyLockDurationSeconds, TrustedProxies; startup validation (global maxes > 0 when enabled, TrustedProxies CIDR parse/panic).
+- `migrations/000069_create_otp_limiter_state.sql` (new, additive): otp_limiter_state table with UNIQUE(key_type,key_value,window_start), indexes, reversible down.
+- `internal/platform/sms/limiter/` (new, T-05 slice 2): Limiter interface (CheckSend/RecordSend/RecordVerifyFailure/CheckVerifyAllowed), Redis primary + Postgres fallback (never fails open), per-phone cooldown/cap with escalating lockout, per-device/hour, per-IP/hour + distinct-phones-per-IP cap, global max/hour/day with ALERT log, verify-fail lock, Iranian mobile allowlist via phone.Normalize, TRUSTED_PROXIES X-Forwarded-For handling, uniform denial responses.
+- `internal/platform/sms/limiter/limiter_test.go` (new): 14 tests including per-phone cap, lockout escalation (3 tiers), per-device/IP/distinct caps, X-Forwarded-For spoofing ignored, two phones same IP, same phone two IPs, global cap trip+recover, verify-fail lock, 100-parallel concurrency no-over-allowance (-race).
+- Commits: pending (slice 1 + slice 2).
+- Gates: gofmt clean, `go vet ./...` EXIT=0, `go build ./...` EXIT=0, `go test ./... -race -count=1` EXIT=0. docs/swagger.json untouched.
+
+Last updated: 2026-12-01
