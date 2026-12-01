@@ -32,7 +32,6 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/swaggo/files v1.0.1
 	github.com/swaggo/gin-swagger v1.6.1
-	github.com/swaggo/swag v1.16.6
 	go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin v0.69.0
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.47.0
@@ -44,6 +43,8 @@ require (
 	golang.org/x/image v0.42.0
 	golang.org/x/sync v0.25.0
 )
+
+require github.com/swaggo/swag v1.16.6 // indirect
 
 require (
 	github.com/KyleBanks/depth v1.2.1 // indirect
