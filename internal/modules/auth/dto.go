@@ -77,3 +77,45 @@ type ChangePasswordRequest struct {
 	CurrentPassword string `json:"currentPassword" validate:"required"`
 	NewPassword     string `json:"newPassword" validate:"required,min=8,max=72"`
 }
+
+// --- Phone OTP DTOs (T-06, gated by AUTH_PHONE_OTP_ENABLED) ---
+
+type OtpRequestRequest struct {
+	Phone      string `json:"phone" validate:"required"`
+	DeviceID   string `json:"deviceId,omitempty"`
+	Purpose    string `json:"purpose,omitempty" validate:"omitempty,len=5,oneof=login reset"`
+	InviteCode string `json:"inviteCode,omitempty"`
+}
+
+type OtpRequestResult struct {
+	RequestID   string `json:"requestId"`
+	ExpiresIn   int64  `json:"expiresIn"`
+	ResendAfter int64  `json:"resendAfter"`
+}
+
+type OtpResendRequest struct {
+	RequestID string `json:"requestId" validate:"required"`
+	DeviceID  string `json:"deviceId,omitempty"`
+}
+
+type OtpVerifyRequest struct {
+	RequestID  string `json:"requestId" validate:"required"`
+	Code       string `json:"code" validate:"required,len=6"`
+	InviteCode string `json:"inviteCode,omitempty"`
+}
+
+type OtpResponse struct {
+	RequestID   string `json:"requestId"`
+	ExpiresIn   int64  `json:"expiresIn"`
+	ResendAfter int64  `json:"resendAfter"`
+}
+
+type OtpVerifyResponse struct {
+	User         AuthUser `json:"user"`
+	IsNewUser    bool     `json:"isNewUser"`
+	SessionID    string   `json:"sessionId"`
+	AccessToken  string   `json:"access_token"`
+	RefreshToken string   `json:"refresh_token"`
+	TokenType    string   `json:"token_type"`
+	ExpiresIn    int64    `json:"expires_in"`
+}

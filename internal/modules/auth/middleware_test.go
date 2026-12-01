@@ -10,6 +10,7 @@ import (
 	apperrors "music/internal/common/errors"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -59,6 +60,15 @@ func (m *mockUserRepo) UpdatePassword(ctx context.Context, id string, passwordHa
 }
 func (m *mockUserRepo) DeleteUser(ctx context.Context, id string) error {
 	return nil
+}
+func (m *mockUserRepo) FindUserByPhone(ctx context.Context, phone string) (User, error) {
+	return User{}, apperrors.New(http.StatusNotFound, "not_found", "not found", nil)
+}
+func (m *mockUserRepo) CreateUserWithPhone(ctx context.Context, user User) (User, error) {
+	return User{}, apperrors.New(http.StatusNotImplemented, "not_implemented", "not implemented", nil)
+}
+func (m *mockUserRepo) BeginTx(ctx context.Context) (pgx.Tx, error) {
+	return nil, apperrors.New(http.StatusNotImplemented, "not_implemented", "not implemented", nil)
 }
 
 func newTestTokenManager() *TokenManager {

@@ -163,7 +163,7 @@ func (s *Service) Refresh(ctx context.Context, req RefreshRequest, userAgent, ip
 	}
 
 	return AuthResponse{
-		User:         toAuthUser(user),
+		User:         ToAuthUser(user),
 		AccessToken:  accessToken,
 		RefreshToken: refreshToken,
 		TokenType:    "Bearer",
@@ -216,7 +216,7 @@ func (s *Service) Me(ctx context.Context, userID string) (MeResponse, error) {
 	}
 
 	return MeResponse{
-		User: toAuthUser(user),
+		User: ToAuthUser(user),
 	}, nil
 }
 
@@ -255,7 +255,7 @@ func (s *Service) createAuthResponse(ctx context.Context, repo RepositoryInterfa
 	}
 
 	return AuthResponse{
-		User:         toAuthUser(user),
+		User:         ToAuthUser(user),
 		AccessToken:  accessToken,
 		RefreshToken: refreshToken,
 		TokenType:    "Bearer",
@@ -389,13 +389,16 @@ func toAdminUserItem(user User) AdminUserItem {
 	}
 }
 
-func toAuthUser(user User) AuthUser {
+func ToAuthUser(user User) AuthUser {
+	phone := ""
+	if user.Phone != nil {
+		phone = *user.Phone
+	}
 	return AuthUser{
-		ID:          user.ID,
-		Email:       user.Email,
-		Username:    user.Username,
-		DisplayName: user.DisplayName,
-		AvatarURL:   user.AvatarURL,
-		Role:        user.Role,
+		ID:        user.ID,
+		Phone:     phone,
+		Username:  user.Username,
+		AvatarURL: user.AvatarURL,
+		Role:      user.Role,
 	}
 }

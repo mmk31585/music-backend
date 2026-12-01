@@ -199,3 +199,18 @@ Last updated: 2026-11-30
 - Gates: gofmt clean, `go vet ./...` EXIT=0, `go build ./...` EXIT=0, `go test ./... -race -count=1` EXIT=0. docs/swagger.json untouched.
 
 Last updated: 2026-12-01
+
+## Session 2026-12-01 — T-06 Phone+OTP HTTP flow — COMMITTED
+
+- `internal/modules/auth/repository.go`: added FindUserByPhone, CreateUserWithPhone (INSERT ... ON CONFLICT phone → exactly one user under concurrency), BeginTx; scanUser updated with Phone/PhoneVerifiedAt/Status columns; all SELECT column lists updated.
+- `internal/modules/auth/dto.go` (new): OtpRequestRequest, OtpResendRequest, OtpVerifyRequest, OtpRequestResult, OtpVerifyResponse DTOs.
+- `internal/modules/auth/errors.go` (new): stable machine error codes INVALID_PHONE/OTP_INVALID/OTP_EXPIRED/OTP_ATTEMPTS_EXCEEDED/RATE_LIMITED/SMS_TEMPORARILY_UNAVAILABLE/ACCOUNT_SUSPENDED/ACCOUNT_DISABLED/INVITE_REQUIRED/OTP_NOT_FOUND with helper constructors.
+- `internal/modules/auth/audit.go` (new): AuditRecorder interface + no-op default (real impl in T-09).
+- `internal/modules/auth/otp/flow.go` (new): OTPFlowService — RequestOTP (normalize → limiter → otp.Issue → SMS fire-and-forget with 5s timeout), ResendOTP (invalidate old → issue new), VerifyOTP (verify → find/create user ON CONFLICT phone → status check → session → tokens); uniform response shape regardless of phone known/unknown; invite-code gating via INVITE_CODE env.
+- `internal/modules/auth/handler.go`: OTPFlowServiceInterface (breaks auth↔otp cycle), WithOTPFlow, extractIP with TRUSTED_PROXIES honoring, RequestOTPHandler/VerifyOTPHandler/ResendOTPHandler.
+- `internal/modules/auth/routes.go`: RegisterOTPRoutes (POST /auth/otp/request|verify|resend), PhoneOTPEnabled gate.
+- `internal/app/container.go`: wire OTPFlow service (limiter, SMS provider fake/kavenegar, audit recorder, invite code); trusted proxies parsing.
+- `internal/modules/auth/otp_handler_test.go` (new): 11 httptest tests — happy path new user; invalid phone; rate-limited; verify happy path; wrong code ×5 then fail; expired; resend invalidates old; resend not found; concurrent verify same OTP (20 parallel → no panic); SMS provider down; suspended account.
+- Legacy email/password regression: `make test-auth-regression` green (18 TestLegacyAuth_* all pass).
+- Commits: pending (T-06 single commit).
+- Gates: gofmt clean, `go vet ./...` EXIT=0, `go build ./...` EXIT=0, `go test ./... -race -count=1` EXIT=0 (all packages ok). docs/swagger.json untouched (OTP routes are new endpoints).

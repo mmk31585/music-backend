@@ -8,6 +8,7 @@ import (
 	apperrors "music/internal/common/errors"
 	"net/http"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 )
@@ -26,6 +27,11 @@ func (m *mockRepo) FindUserByEmailOrUsername(ctx context.Context, value string) 
 	return args.Get(0).(User), args.Error(1)
 }
 
+func (m *mockRepo) FindUserByPhone(ctx context.Context, phone string) (User, error) {
+	args := m.Called(ctx, phone)
+	return args.Get(0).(User), args.Error(1)
+}
+
 func (m *mockRepo) FindUserByID(ctx context.Context, id string) (User, error) {
 	args := m.Called(ctx, id)
 	return args.Get(0).(User), args.Error(1)
@@ -34,6 +40,16 @@ func (m *mockRepo) FindUserByID(ctx context.Context, id string) (User, error) {
 func (m *mockRepo) FindPublicUser(ctx context.Context, id string) (User, error) {
 	args := m.Called(ctx, id)
 	return args.Get(0).(User), args.Error(1)
+}
+
+func (m *mockRepo) CreateUserWithPhone(ctx context.Context, user User) (User, error) {
+	args := m.Called(ctx, user)
+	return args.Get(0).(User), args.Error(1)
+}
+
+func (m *mockRepo) BeginTx(ctx context.Context) (pgx.Tx, error) {
+	args := m.Called(ctx)
+	return args.Get(0).(pgx.Tx), args.Error(1)
 }
 
 func (m *mockRepo) CreateSession(ctx context.Context, userID, refreshToken string, userAgent, ipAddress *string, expiresAt time.Time) error {
@@ -110,7 +126,7 @@ func TestService_Register_Success(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.Equal(t, "user-1", resp.User.ID)
-	assert.Equal(t, "test@example.com", resp.User.Email)
+	assert.Equal(t, "testuser", resp.User.Username)
 	assert.NotEmpty(t, resp.AccessToken)
 	assert.NotEmpty(t, resp.RefreshToken)
 	mockRepo.AssertExpectations(t)
@@ -166,7 +182,7 @@ func TestService_Login_Success(t *testing.T) {
 	}, "", "")
 
 	assert.NoError(t, err)
-	assert.Equal(t, "login@example.com", resp.User.Email)
+	assert.Equal(t, "loginuser", resp.User.Username)
 	assert.NotEmpty(t, resp.AccessToken)
 	mockRepo.AssertExpectations(t)
 }
@@ -258,7 +274,7 @@ func TestService_Me_Success(t *testing.T) {
 	resp, err := svc.Me(context.Background(), "user-1")
 
 	assert.NoError(t, err)
-	assert.Equal(t, "me@example.com", resp.User.Email)
+	assert.Equal(t, "meuser", resp.User.Username)
 	mockRepo.AssertExpectations(t)
 }
 
@@ -374,3 +390,83 @@ func TestService_Refresh_RejectsReusedToken(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, ae.StatusCode)
 	repo.AssertExpectations(t)
 }
+
+func TestRepoInterface_FindUserByPhone(t *testing.T) {
+	repo := new(mockRepo)
+	ctx := context.Background()
+
+	existing := User{ID: "u1", Phone: strPtr("+989123456789"), Status: UserStatusActive}
+	repo.On("FindUserByPhone", ctx, "+989123456789").Return(existing, nil)
+
+	u, err := repo.FindUserByPhone(ctx, "+989123456789")
+	assert.NoError(t, err)
+	assert.Equal(t, "u1", u.ID)
+	assert.Equal(t, "+989123456789", *u.Phone)
+	repo.AssertExpectations(t)
+
+	repo.On("FindUserByPhone", ctx, "+989999999999").Return(User{}, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "user not found", nil))
+	_, err = repo.FindUserByPhone(ctx, "+989999999999")
+	assert.Error(t, err)
+	repo.AssertExpectations(t)
+}
+
+func TestRepoInterface_CreateUserWithPhone(t *testing.T) {
+	repo := new(mockRepo)
+	ctx := context.Background()
+
+	newUser := User{Phone: strPtr("+989123456789"), Role: "user", Status: UserStatusActive}
+	created := User{ID: "u-new", Phone: strPtr("+989123456789"), PhoneVerifiedAt: timePtr(time.Now()), Role: "user", Status: UserStatusActive}
+	repo.On("CreateUserWithPhone", ctx, newUser).Return(created, nil)
+
+	u, err := repo.CreateUserWithPhone(ctx, newUser)
+	assert.NoError(t, err)
+	assert.Equal(t, "u-new", u.ID)
+	assert.NotNil(t, u.PhoneVerifiedAt)
+	repo.AssertExpectations(t)
+}
+
+func TestOtpErrorCodes(t *testing.T) {
+	assert.Equal(t, "INVALID_PHONE", string(CodeInvalidPhone))
+	assert.Equal(t, "OTP_INVALID", string(CodeOTPInvalid))
+	assert.Equal(t, "OTP_EXPIRED", string(CodeOTPExpired))
+	assert.Equal(t, "OTP_ATTEMPTS_EXCEEDED", string(CodeOTPAttemptsExceeded))
+	assert.Equal(t, "RATE_LIMITED", string(CodeRateLimited))
+	assert.Equal(t, "SMS_TEMPORARILY_UNAVAILABLE", string(CodeSmsTemporarilyUnavailable))
+	assert.Equal(t, "ACCOUNT_SUSPENDED", string(CodeAccountSuspended))
+	assert.Equal(t, "ACCOUNT_DISABLED", string(CodeAccountDisabled))
+	assert.Equal(t, "INVITE_REQUIRED", string(CodeInviteRequired))
+
+	var ae *apperrors.AppError
+	assert.ErrorAs(t, ErrInvalidPhone(), &ae)
+	assert.Equal(t, http.StatusBadRequest, ae.StatusCode)
+	assert.Equal(t, string(CodeInvalidPhone), ae.Code)
+
+	assert.ErrorAs(t, ErrOTPInvalid(), &ae)
+	assert.Equal(t, http.StatusUnauthorized, ae.StatusCode)
+
+	assert.ErrorAs(t, ErrOTPExpired(), &ae)
+	assert.Equal(t, http.StatusGone, ae.StatusCode)
+
+	assert.ErrorAs(t, ErrOTPAttemptsExceeded(), &ae)
+	assert.Equal(t, http.StatusForbidden, ae.StatusCode)
+
+	assert.ErrorAs(t, ErrRateLimited(60), &ae)
+	assert.Equal(t, http.StatusTooManyRequests, ae.StatusCode)
+	assert.Equal(t, 60, ae.Details.(map[string]any)["retry_after"])
+
+	assert.ErrorAs(t, ErrSmsTemporarilyUnavailable(), &ae)
+	assert.Equal(t, http.StatusServiceUnavailable, ae.StatusCode)
+
+	assert.ErrorAs(t, ErrAccountSuspended(), &ae)
+	assert.Equal(t, http.StatusForbidden, ae.StatusCode)
+
+	assert.ErrorAs(t, ErrAccountDisabled(), &ae)
+	assert.Equal(t, http.StatusForbidden, ae.StatusCode)
+
+	assert.ErrorAs(t, ErrInviteRequired(), &ae)
+	assert.Equal(t, http.StatusForbidden, ae.StatusCode)
+}
+
+func strPtr(s string) *string { return &s }
+
+func timePtr(t time.Time) *time.Time { return &t }

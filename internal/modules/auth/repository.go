@@ -21,7 +21,9 @@ type RepositoryInterface interface {
 	CreateUser(ctx context.Context, user User) (User, error)
 	FindUserByEmailOrUsername(ctx context.Context, value string) (User, error)
 	FindUserByID(ctx context.Context, id string) (User, error)
+	FindUserByPhone(ctx context.Context, phone string) (User, error)
 	FindPublicUser(ctx context.Context, id string) (User, error)
+	CreateUserWithPhone(ctx context.Context, user User) (User, error)
 	CreateSession(ctx context.Context, userID string, refreshToken string, userAgent *string, ipAddress *string, expiresAt time.Time) error
 	FindValidSessionByRefreshToken(ctx context.Context, refreshToken string) (AuthSession, error)
 	RevokeSessionByRefreshToken(ctx context.Context, refreshToken string) error
@@ -31,6 +33,7 @@ type RepositoryInterface interface {
 	UpdateUser(ctx context.Context, id string, updates map[string]any) error
 	UpdatePassword(ctx context.Context, id string, passwordHash string) error
 	DeleteUser(ctx context.Context, id string) error
+	BeginTx(ctx context.Context) (pgx.Tx, error)
 }
 
 type Repository struct {
@@ -50,7 +53,7 @@ func (r *Repository) CreateUser(ctx context.Context, user User) (User, error) {
 	query := `
 		INSERT INTO users (email, username, display_name, password_hash)
 		VALUES ($1, $2, $3, $4)
-		RETURNING id, email, username, display_name, password_hash, avatar_url, role, is_active, email_verified_at, created_at, updated_at
+		RETURNING id, email, username, display_name, password_hash, avatar_url, role, is_active, email_verified_at, phone, phone_verified_at, status, created_at, updated_at
 	`
 
 	var created User
@@ -70,6 +73,9 @@ func (r *Repository) CreateUser(ctx context.Context, user User) (User, error) {
 		&created.Role,
 		&created.IsActive,
 		&created.EmailVerifiedAt,
+		&created.Phone,
+		&created.PhoneVerifiedAt,
+		&created.Status,
 		&created.CreatedAt,
 		&created.UpdatedAt,
 	)
@@ -87,7 +93,7 @@ func (r *Repository) CreateUser(ctx context.Context, user User) (User, error) {
 
 func (r *Repository) FindUserByEmailOrUsername(ctx context.Context, value string) (User, error) {
 	query := `
-		SELECT id, email, username, display_name, password_hash, avatar_url, role, is_active, email_verified_at, created_at, updated_at
+		SELECT id, email, username, display_name, password_hash, avatar_url, role, is_active, email_verified_at, phone, phone_verified_at, status, created_at, updated_at
 		FROM users
 		WHERE email = $1 OR username = $1
 		LIMIT 1
@@ -98,13 +104,72 @@ func (r *Repository) FindUserByEmailOrUsername(ctx context.Context, value string
 
 func (r *Repository) FindUserByID(ctx context.Context, id string) (User, error) {
 	query := `
-		SELECT id, email, username, display_name, password_hash, avatar_url, role, is_active, email_verified_at, created_at, updated_at
+		SELECT id, email, username, display_name, password_hash, avatar_url, role, is_active, email_verified_at, phone, phone_verified_at, status, created_at, updated_at
 		FROM users
 		WHERE id = $1
 		LIMIT 1
 	`
 
 	return r.scanUser(r.db.QueryRow(ctx, query, id))
+}
+
+// FindUserByPhone returns the user with the given phone number, or
+// pgx.ErrNoRows when no user has that phone.
+func (r *Repository) FindUserByPhone(ctx context.Context, phone string) (User, error) {
+	query := `
+		SELECT id, email, username, display_name, password_hash, avatar_url, role, is_active, email_verified_at, phone, phone_verified_at, status, created_at, updated_at
+		FROM users
+		WHERE phone = $1
+		LIMIT 1
+	`
+	return r.scanUser(r.db.QueryRow(ctx, query, phone))
+}
+
+// CreateUserWithPhone atomically creates a user with only a phone number, or
+// returns the existing user if the phone is already registered. The INSERT ... ON
+// CONFLICT (phone) DO UPDATE no-op guarantees exactly one row is returned even
+// under concurrent first-logins for the same phone.
+func (r *Repository) CreateUserWithPhone(ctx context.Context, user User) (User, error) {
+	phone := ""
+	if user.Phone != nil {
+		phone = *user.Phone
+	}
+	query := `
+		INSERT INTO users (phone, phone_verified_at, status, role)
+		VALUES ($1, NOW(), 'active', 'user')
+		ON CONFLICT (phone) DO UPDATE SET phone_verified_at = users.phone_verified_at
+		RETURNING id, email, username, display_name, password_hash, avatar_url, role, is_active, email_verified_at, phone, phone_verified_at, status, created_at, updated_at
+	`
+
+	var created User
+	err := r.db.QueryRow(ctx, query, phone).Scan(
+		&created.ID,
+		&created.Email,
+		&created.Username,
+		&created.DisplayName,
+		&created.PasswordHash,
+		&created.AvatarURL,
+		&created.Role,
+		&created.IsActive,
+		&created.EmailVerifiedAt,
+		&created.Phone,
+		&created.PhoneVerifiedAt,
+		&created.Status,
+		&created.CreatedAt,
+		&created.UpdatedAt,
+	)
+	if err != nil {
+		if isUniqueViolation(err) {
+			return User{}, apperrors.New(http.StatusConflict, apperrors.CodeConflict, "phone already exists", nil)
+		}
+		return User{}, err
+	}
+	return created, nil
+}
+
+// BeginTx starts a new database transaction.
+func (r *Repository) BeginTx(ctx context.Context) (pgx.Tx, error) {
+	return r.db.Begin(ctx)
 }
 
 func (r *Repository) CreateSession(
@@ -252,6 +317,9 @@ func (r *Repository) scanUser(row pgx.Row) (User, error) {
 		&user.Role,
 		&user.IsActive,
 		&user.EmailVerifiedAt,
+		&user.Phone,
+		&user.PhoneVerifiedAt,
+		&user.Status,
 		&user.CreatedAt,
 		&user.UpdatedAt,
 	)
@@ -268,7 +336,7 @@ func (r *Repository) scanUser(row pgx.Row) (User, error) {
 }
 func (r *Repository) FindPublicUser(ctx context.Context, id string) (User, error) {
 	query := `
-		SELECT id, email, username, display_name, password_hash, avatar_url, role, is_active, email_verified_at, created_at, updated_at
+		SELECT id, email, username, display_name, password_hash, avatar_url, role, is_active, email_verified_at, phone, phone_verified_at, status, created_at, updated_at
 		FROM users
 		WHERE id = $1 AND is_active = true
 		LIMIT 1
@@ -316,7 +384,7 @@ func (r *Repository) ListUsers(ctx context.Context, params ListUsersParams) ([]U
 	limit := params.PageSize
 
 	query := fmt.Sprintf(`
-		SELECT id, email, username, display_name, password_hash, avatar_url, role, is_active, email_verified_at, created_at, updated_at
+		SELECT id, email, username, display_name, password_hash, avatar_url, role, is_active, email_verified_at, phone, phone_verified_at, status, created_at, updated_at
 		FROM users %s
 		ORDER BY %s
 		LIMIT $%d OFFSET $%d

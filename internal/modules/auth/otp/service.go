@@ -25,23 +25,37 @@ const (
 
 // Service performs OTP issue and verify operations.
 type Service struct {
-	db          *pgxpool.Pool
-	repo        *Repository
-	pepper      string
-	codeTTL     time.Duration
-	maxAttempts int
+	db                *pgxpool.Pool
+	repo              *Repository
+	pepper            string
+	codeTTL           time.Duration
+	resendMinInterval time.Duration
+	maxAttempts       int
 }
 
 // NewService constructs an OTP service. maxAttempts defaults to the configured
-// OTPMaxAttempts; codeTTL defaults to OTPCodeTTL.
-func NewService(db *pgxpool.Pool, pepper string, codeTTL time.Duration, maxAttempts int) *Service {
+// OTPMaxAttempts; codeTTL defaults to OTPCodeTTL; resendMinInterval defaults
+// to OTPResendMinInterval.
+func NewService(db *pgxpool.Pool, pepper string, codeTTL time.Duration, resendMinInterval time.Duration, maxAttempts int) *Service {
 	return &Service{
-		db:          db,
-		repo:        NewRepository(db),
-		pepper:      pepper,
-		codeTTL:     codeTTL,
-		maxAttempts: maxAttempts,
+		db:                db,
+		repo:              NewRepository(db),
+		pepper:            pepper,
+		codeTTL:           codeTTL,
+		resendMinInterval: resendMinInterval,
+		maxAttempts:       maxAttempts,
 	}
+}
+
+// CodeTTL returns the OTP code time-to-live.
+func (s *Service) CodeTTL() time.Duration { return s.codeTTL }
+
+// ResendMinInterval returns the minimum interval between OTP resends.
+func (s *Service) ResendMinInterval() time.Duration { return s.resendMinInterval }
+
+// FindRequest returns the OTP request by ID (read-only).
+func (s *Service) FindRequest(ctx context.Context, requestID string) (*OTPRequest, error) {
+	return s.repo.FindByID(ctx, nil, requestID)
 }
 
 // Issue creates a new OTP request for (phone, purpose), returns the request ID

@@ -27,6 +27,9 @@ const (
 	UserStatusDeleted   = "deleted"
 )
 
+// Default role assigned to newly created phone-OTP users.
+const UserRoleUser = "user"
+
 type AuthSession struct {
 	ID               string
 	UserID           string
@@ -47,10 +50,9 @@ type ListUsersParams struct {
 }
 
 type AuthUser struct {
-	ID          string  `json:"id"`
-	Email       string  `json:"email"`
-	Username    string  `json:"username"`
-	DisplayName string  `json:"displayName"`
-	AvatarURL   *string `json:"avatarUrl,omitempty"`
-	Role        string  `json:"role"`
+	ID        string  `json:"id"`
+	Phone     string  `json:"phone"`
+	Username  string  `json:"username"`
+	AvatarURL *string `json:"avatarUrl,omitempty"`
+	Role      string  `json:"role"`
 }

@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"os"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -44,4 +45,20 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFun
 		admin.PATCH("/:id", handler.AdminUpdateUser)
 		admin.DELETE("/:id", handler.AdminDeleteUser)
 	}
+}
+
+// RegisterOTPRoutes registers phone+OTP auth endpoints. They are only enabled
+// when AUTH_PHONE_OTP_ENABLED=true (gated by the caller).
+func RegisterOTPRoutes(rg *gin.RouterGroup, handler *Handler) {
+	otp := rg.Group("/auth/otp")
+	{
+		otp.POST("/request", handler.RequestOTPHandler)
+		otp.POST("/verify", handler.VerifyOTPHandler)
+		otp.POST("/resend", handler.ResendOTPHandler)
+	}
+}
+
+// PhoneOTPEnabled reports whether phone+OTP auth is enabled via env.
+func PhoneOTPEnabled() bool {
+	return os.Getenv("AUTH_PHONE_OTP_ENABLED") == "true"
 }

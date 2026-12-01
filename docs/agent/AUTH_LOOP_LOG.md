@@ -116,3 +116,107 @@ Tests = slice 2 (otp_test.go). AuthUser change = blocked pending human contract 
 Files to touch: only `internal/modules/auth/otp/otp_test.go`.
 
 Gates: gofmt, go vet ./..., go build ./..., go test ./internal/modules/auth/otp/ -race -count=1, make test (full), docs/swagger.json unchanged.
+
+## T-02 Commit session (2026-11-30) — BUILDER/COMMITTER
+
+Scope committed (this session): only the three T-02 files — migration + phone normalizer + tests.
+- `migrations/000067_add_phone_status_to_users.sql` — additive: users.phone VARCHAR(32), phone_verified_at TIMESTAMPTZ, status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (active|suspended|disabled|deleted), backfill from is_active, partial unique index on phone, index on status. Down drops indexes/columns.
+- `internal/common/phone/phone.go` — Normalize/ValidateIranianMobile, Persian/Arabic digit normalization, +98/98/0098/09 national forms, prefix allowlist (90/91/92/93/99), masked form, typed errors (ErrEmpty/ErrInvalidPhone/ErrUnsupportedCountry), idempotent E.164 output.
+- `internal/common/phone/phone_test.go` — 40-case table-driven (valid Iranian forms incl. Persian/Arabic digits, separators, ZWNJ/LRM; invalid empty/letters/length/landline/non-98/non-mobile-prefix), idempotence per valid case, FuzzNormalize 22-seed corpus.
+
+NOT committed (pre-existing unrelated working-tree changes, left untouched): internal/app/routes.go, internal/config/auth_config_test.go, internal/modules/auth/{model,service,handler_test,legacy_auth_test,service_test}.go, internal/modules/player/{handler,repository,routes,service}.go.
+
+AuthUser/repository changes from AUTH_LOOP_LOG.md slices are NOT part of this commit (user-scoped to the three files above); docs/swagger.json unchanged; no production migration run.
+
+## T-04 Plan (SMS provider abstraction + Kavenegar adapter + fake provider) — BUILDER
+
+Orientation: GREEN on main per prior verification (T-03 committed 2026-11-30). `git status` clean except pre-existing uncommitted T-01/T-02/T-03 working-tree changes (left untouched). `go vet ./...` EXIT=0. `make test` green per STATE.md (2026-11-30).
+
+## Files to touch (T-04)
+
+1. `internal/platform/sms/sms.go` (new) — `Provider` interface (`Send(ctx, req) (*SendResult, error)`), `SendResult{MessageID, Status}`, `VerifyRequest{Phone, Code, Purpose}`, typed error classification: transient/permanent/unknown (wrapped `*errors.AppError` or sentinel errors).
+2. `internal/platform/sms/fake/fake.go` (new) — in-memory provider; records every send; `LastCode(phone)` test-only accessor for dev-mode OTP retrieval; NOT an HTTP endpoint.
+3. `internal/config/auth.go` — add `SMSProvider`, `KavenegarAPIKey`, `KavenegarTemplate`, `KavenegarSender`; validate KAVENEGAR_* at startup when `AUTH_PHONE_OTP_ENABLED=true` (panic otherwise); default provider `fake`.
+4. `internal/platform/sms/kavenegar/kavenegar.go` (new) — adapter: template-based verify API (`KAVENEGAR_TEMPLATE` with code token), `http.Client{Timeout: 5s}`, max 1 retry on Transient with jitter, circuit breaker via `internal/platform/circuitbreaker` (open-after-N, half-open probe), env config read in constructor.
+5. `internal/platform/sms/kavenegar/kavenegar_test.go` (new) — httptest server: 200 ok, provider error codes, 5xx, timeout, malformed JSON, slow response, breaker open/half-open, zap observer (no secrets in logs).
+6. `internal/platform/sms/fake/fake_test.go` (new) — record capture, LastCode accessor.
+7. `internal/config/auth_config_test.go` — SMS config validation tests.
+8. `docs/agent/REGRESSION.md` — register T-04 test command.
+
+## Estimated changed lines
+
+~400-500 lines (> ~200). Splitting into slices:
+
+- Slice 1: interface + fake + config (~180 lines)
+- Slice 2: Kavenegar adapter (~160 lines)
+- Slice 3: tests (~120-160 lines)
+
+Doing only Slice 1 now, awaiting go-ahead per AUTH_LOOP.
+
+## T-04 Slice 1 (SMS interface + fake provider + config) — complete (2026-11-30)
+
+Files:
+1. `internal/platform/sms/sms.go` (new) — `Provider` interface (`SendOTP`), `SendResult{ProviderMessageID, State}`, `VerifyRequest` input struct, `SendState` consts (queued/sent/failed/unknown), typed errors `ErrTransient`/`ErrPermanent`/`ErrUnknown` wrapping underlying errors with `IsTransient`/`IsPermanent`/`IsUnknown` predicates + `errors.Is`/`errors.As` unwrapping.
+2. `internal/platform/sms/fake/fake.go` (new) — `Fake` with mutex-guarded in-memory `[]FakeMessage`; `SendOTP` appends and returns Sent + fake message ID; optional `SetFail` (returns ErrPermanent, records nothing); `LastCode(phone)` test-only accessor (last send wins, ok=false when absent); `Messages()` returns a defensive copy; `Clear()` for test isolation.
+3. `internal/config/auth.go` — added `SMSProvider` (default "fake", env SMS_PROVIDER), `KavenegarAPIKey`, `KavenegarTemplate`, `KavenegarSender`. Startup validation: invalid provider panics; when `AUTH_PHONE_OTP_ENABLED=true` && `SMS_PROVIDER=kavenegar`, all three KAVENEGAR_* fields required or panic. No-op (no panic) when phone OTP is off.
+
+Tests:
+- `internal/platform/sms/sms_test.go` — SendState constants, SendResult, error classification (transient/permanent/unknown), unwrap chain, nil/non-sms error handling, nested wrapping.
+- `internal/platform/sms/fake/fake_test.go` — SendOTP records message, LastCode per phone + last-wins + miss, Messages() copy isolation, Clear + reuse, SetFail permanent error, 200-goroutine concurrent SendOTP (-race).
+- `internal/config/auth_config_test.go` — SMSProvider defaults to fake, explicit fake/kavenegar accepted, invalid provider panics, kavenegar missing key/template/sender each panic when phone OTP enabled, kavenegar allowed without keys when phone OTP off.
+
+Gates: gofmt clean; go vet ./... EXIT=0; go build ./... EXIT=0; go test ./internal/platform/sms/... ./internal/config/ -race -count=1 EXIT=0; make test EXIT=0 (31 packages ok); docs/swagger.json not touched by this slice (pre-existing working-tree modification only).
+
+No HTTP wiring, no handlers touched, no migrations (slice 1 is config+interface only). Next: slice 2 (Kavenegar adapter).
+
+# T-05 Plan (OTP abuse/cost protection limiter) — BUILDER — 2026-12-01 (slice 2 in progress)
+
+Orientation: T-02/T-03/T-04 committed; tree green (make test/go vet/go build EXIT=0). T-05 gates OTP Issue before the SMS provider call: per-phone cooldown/cap, lockout escalation, per-device, per-IP (CGNAT-lenient + distinct-phones cap), global max/hour+day, verify-fail lock, TRUSTED_PROXIES, limiter enabled flag default OFF.
+
+Files to touch: internal/config/auth.go; migrations/000069_create_otp_limiter_state.sql; internal/platform/sms/limiter/limiter.go (+redis.go, postgres.go); internal/platform/sms/limiter/limiter_test.go; internal/app/container.go; internal/modules/auth/otp/service.go.
+
+Slices (>200 lines total → split; doing Slice 1 first, awaiting go-ahead):
+- Slice 1 (~200 lines): config fields in internal/config/auth.go + migration 000069.
+- Slice 2 (~250 lines): limiter package — interface (CheckSend/RecordSend/RecordVerifyFailure/RetryAfter), Redis INCR+EXPIRE impl, Postgres fallback, IP extraction honoring TRUSTED_PROXIES, phone allowlist via internal/common/phone.
+- Slice 3 (~200 lines): limiter tests — each limit boundary, fake-clock window expiry, Redis-down fallback, spoofed XFF ignored, two phones same IP, same phone two IPs, global cap trip+recover, 100-parallel concurrency.
+- Slice 4 (~150 lines): wire limiter into otp.Service.Issue, register config in container.go, REGRESSION.md + STATE.md entries.
+
+Estimated total: ~800 lines. No implementation yet — awaiting go-ahead.
+
+## T-05 Status (2026-12-01) — COMPLETE, committed as 9c12326 (slice 1: config + migration) + ab2c908 (slice 2: limiter package + tests).
+
+## T-06 Plan (HTTP flow: OTP request/verify/resend) — BUILDER
+
+Orientation: GREEN on main. T-02/T-03/T-04/T-05 committed. `make test` EXIT=0 (all packages ok), `go vet ./...` EXIT=0, `go build ./...` EXIT=0.
+
+## Files to touch (T-06)
+
+1. `internal/modules/auth/repository.go` — add `FindUserByPhone(ctx, phone)`, `CreateUserWithPhone(ctx, user)` (INSERT ... ON CONFLICT on phone), `BeginTx(ctx) (pgx.Tx, error)`; extend `scanUser` to scan Phone/PhoneVerifiedAt/Status.
+2. `internal/modules/auth/otp/flow_service.go` (new) — `RequestOTP`/`ResendOTP`/`VerifyOTP` business logic: limiter → otp.Issue → SMS send (async-with-timeout) → verify-in-tx → find/create user (ON CONFLICT phone) → status check → create session → commit → sign tokens. Invite-code gating via INVITE_CODE env.
+3. `internal/modules/auth/dto.go` — `OtpRequestRequest`, `OtpVerifyRequest`, `OtpResendRequest`, `OtpResponse` DTOs.
+4. `internal/modules/auth/errors.go` (new) — OTP error codes: INVALID_PHONE, OTP_INVALID, OTP_EXPIRED, OTP_ATTEMPTS_EXCEEDED, RATE_LIMITED(retry_after), SMS_TEMPORARILY_UNAVAILABLE, ACCOUNT_SUSPENDED, ACCOUNT_DISABLED, INVITE_REQUIRED.
+5. `internal/modules/auth/audit.go` (new) — `AuditRecorder` interface + no-op impl (real in T-09).
+6. `internal/modules/auth/handler.go` — `RequestOTPHandler`/`VerifyOTPHandler`/`ResendOTPHandler` HTTP handlers.
+7. `internal/modules/auth/routes.go` — OTP routes (`/auth/otp/request`, `/auth/otp/verify`, `/auth/otp/resend`) gated by `AUTH_PHONE_OTP_ENABLED`.
+8. `internal/app/container.go` — wire OTP flow service (limiter, SMS provider, audit recorder, invite code).
+9. `internal/modules/auth/otp_handler_test.go` (new) — httptest + fake SMS tests.
+
+## Estimated changed lines
+
+~700-900 lines total (> ~200). Splitting into slices:
+
+- Slice 1 (~200 lines): repository.go additions + errors.go + audit.go (+ mockRepo updates in test files)
+- Slice 2 (~200 lines): otp/flow_service.go + dto.go additions
+- Slice 3 (~200 lines): handler.go + routes.go + container.go wiring
+- Slice 4 (~200 lines): otp_handler_test.go + REGRESSION.md + STATE.md
+
+Tests (httptest, fake SMS): happy path new user; existing user (no duplicate); suspended; wrong code ×5 then correct (must fail); expired; resend then old code fails; 20 concurrent verifies same OTP → 1 session; 20 concurrent first-logins same phone → 1 user; DB error mid-transaction → no user/no session/OTP not consumed; SMS provider down; legacy email/password still passes `make test-auth-regression`.
+
+Invite-code: if `INVITE_CODE` env set (non-empty), new user creation via phone requires `invite_code` field matching it; existing users unaffected.
+
+Doing Slice 1 now: write failing tests + implement repository additions + errors.go + audit.go.
+
+## Slice 1 gates (pending)
+
+- gofmt, go vet ./..., go build ./..., make test (race)
+- Contract: docs/swagger.json unchanged (no API route yet in slice 1)

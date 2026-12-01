@@ -37,6 +37,7 @@ import (
 	"music/internal/modules/subscription"
 	"music/internal/modules/upload"
 	"music/internal/modules/video"
+	"net"
 	"net/http"
 	"time"
 
@@ -65,6 +66,11 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 	publicmedia.RegisterPublicRoutes(public, c.PublicMediaHandler, c.RDB)
 	dashboard.RegisterRoutes(api, c.DashboardHandler)
 	auth.RegisterRoutes(api, c.AuthHandler, c.AuthMW, c.AdminMW, c.RDB)
+
+	// Phone+OTP auth endpoints (gated by AUTH_PHONE_OTP_ENABLED).
+	if a.Config.Auth.PhoneOTPEnabled {
+		auth.RegisterOTPRoutes(api, c.AuthHandler.WithOTPFlow(c.OTPFlow, trustedProxies(a.Config.Auth.TrustedProxies)))
+	}
 	permissions.RegisterRoutes(api, c.PermissionHandler, c.AuthMW, c.AdminMW, c.PermissionService)
 	reputation.RegisterRoutes(api, c.ReputationHandler, c.AuthMW)
 	upload.RegisterRoutes(api, c.UploadHandler, c.AuthMW, c.PermissionService)
@@ -116,7 +122,7 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 	importcmd.RegisterAdminRoutes(api, c.ImportHandler, c.AuthMW, c.AdminMW)
 	subscription.RegisterRoutes(api, c.SubscriptionHandler, c.AuthMW)
 
-	player.RegisterPublicRoutes(api, c.PlayerHandler, c.AuthMW)
+	player.RegisterPublicRoutes(api, c.PlayerHandler, c.AuthMW, c.OptionalAuthMW)
 	player.RegisterAdminRoutes(api, c.PlayerHandler, c.AuthMW, c.AdminMW)
 
 	if c.SearchHandler != nil {
@@ -205,6 +211,19 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 
 	// Register media file serving routes is handled in cmd/api/main.go
 	// (RegisterMediaRoutes registers GET/PUT on /uploads/*filepath).
+}
+
+// trustedProxies parses CIDR strings into []*net.IPNet. Invalid entries are skipped.
+func trustedProxies(cidrs []string) []*net.IPNet {
+	out := make([]*net.IPNet, 0, len(cidrs))
+	for _, c := range cidrs {
+		_, ipnet, err := net.ParseCIDR(c)
+		if err != nil {
+			continue
+		}
+		out = append(out, ipnet)
+	}
+	return out
 }
 
 // startPeriodicEnrichment runs enrichment on a 6-hour loop until the context is cancelled.

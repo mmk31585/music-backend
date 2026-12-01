@@ -34,9 +34,20 @@ type ServiceInterface interface {
 }
 
 type Handler struct {
-	service   ServiceInterface
-	validator *validator.Validator
-	logger    *zap.Logger
+	service        ServiceInterface
+	validator      *validator.Validator
+	logger         *zap.Logger
+	otpFlow        OTPFlowServiceInterface
+	trustedProxies []*net.IPNet
+}
+
+// OTPFlowServiceInterface is implemented by otp.OTPFlowService (in the otp
+// package). Defined here in auth so the handler can depend on it without
+// importing otp (which imports auth — would be a cycle).
+type OTPFlowServiceInterface interface {
+	RequestOTP(ctx context.Context, phone, deviceID, ip, purpose string) (*OtpRequestResult, error)
+	ResendOTP(ctx context.Context, requestID, deviceID, ip, purpose string) (*OtpRequestResult, error)
+	VerifyOTP(ctx context.Context, requestID, rawCode, inviteCode, userAgent, ip string) (*OtpVerifyResponse, error)
 }
 
 func NewHandler(service ServiceInterface, validator *validator.Validator) *Handler {
@@ -45,6 +56,12 @@ func NewHandler(service ServiceInterface, validator *validator.Validator) *Handl
 		validator: validator,
 		logger:    zap.L(),
 	}
+}
+
+func (h *Handler) WithOTPFlow(otpFlow OTPFlowServiceInterface, trustedProxies []*net.IPNet) *Handler {
+	h.otpFlow = otpFlow
+	h.trustedProxies = trustedProxies
+	return h
 }
 
 // Register godoc
@@ -474,4 +491,136 @@ func clientIP(c *gin.Context) string {
 		return c.Request.RemoteAddr
 	}
 	return host
+}
+
+// extractIP returns the client IP, honoring X-Forwarded-For only when the
+// immediate connection comes from a trusted proxy (mitigates IP spoofing under
+// CGNAT and VPNs). Otherwise uses RemoteAddr.
+func (h *Handler) extractIP(c *gin.Context) string {
+	remote := c.Request.RemoteAddr
+	remoteHost, _, err := net.SplitHostPort(remote)
+	if err != nil {
+		remoteHost = remote
+	}
+	remoteIP := net.ParseIP(remoteHost)
+	if remoteIP != nil && h.isTrustedProxy(remoteIP) {
+		if forwarded := c.GetHeader("X-Forwarded-For"); forwarded != "" {
+			parts := strings.Split(forwarded, ",")
+			if len(parts) > 0 {
+				return strings.TrimSpace(parts[0])
+			}
+		}
+	}
+	return remoteHost
+}
+
+func (h *Handler) isTrustedProxy(ip net.IP) bool {
+	for _, p := range h.trustedProxies {
+		if p.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// RequestOTPHandler godoc
+// @Summary Request OTP
+// @Description Requests a one-time code sent to the user's phone number.
+// @Tags auth
+// @Accept json
+// @Produce json
+// @Param request body OtpRequestRequest true "OTP request payload"
+// @Success 200 {object} response.SuccessResponse
+// @Failure 400 {object} response.ErrorResponse
+// @Failure 429 {object} response.ErrorResponse
+// @Failure 503 {object} response.ErrorResponse
+// @Router /auth/otp/request [post]
+func (h *Handler) RequestOTPHandler(c *gin.Context) {
+	var req OtpRequestRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
+		return
+	}
+	if err := h.validator.Struct(req); err != nil {
+		response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
+		return
+	}
+
+	purpose := req.Purpose
+	if purpose == "" {
+		purpose = "login"
+	}
+
+	result, err := h.otpFlow.RequestOTP(c.Request.Context(), req.Phone, req.DeviceID, h.extractIP(c), purpose)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "verification code sent", result)
+}
+
+// VerifyOTPHandler godoc
+// @Summary Verify OTP
+// @Description Verifies a one-time code and creates/returns a session.
+// @Tags auth
+// @Accept json
+// @Produce json
+// @Param request body OtpVerifyRequest true "OTP verify payload"
+// @Success 200 {object} response.SuccessResponse
+// @Failure 400 {object} response.ErrorResponse
+// @Failure 401 {object} response.ErrorResponse
+// @Failure 403 {object} response.ErrorResponse
+// @Failure 410 {object} response.ErrorResponse
+// @Router /auth/otp/verify [post]
+func (h *Handler) VerifyOTPHandler(c *gin.Context) {
+	var req OtpVerifyRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
+		return
+	}
+	if err := h.validator.Struct(req); err != nil {
+		response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
+		return
+	}
+
+	resp, err := h.otpFlow.VerifyOTP(c.Request.Context(), req.RequestID, req.Code, req.InviteCode, c.Request.UserAgent(), h.extractIP(c))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "verified successfully", resp)
+}
+
+// ResendOTPHandler godoc
+// @Summary Resend OTP
+// @Description Resends a one-time code (invalidates the previous request).
+// @Tags auth
+// @Accept json
+// @Produce json
+// @Param request body OtpResendRequest true "OTP resend payload"
+// @Success 200 {object} response.SuccessResponse
+// @Failure 400 {object} response.ErrorResponse
+// @Failure 404 {object} response.ErrorResponse
+// @Failure 429 {object} response.ErrorResponse
+// @Router /auth/otp/resend [post]
+func (h *Handler) ResendOTPHandler(c *gin.Context) {
+	var req OtpResendRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
+		return
+	}
+	if err := h.validator.Struct(req); err != nil {
+		response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
+		return
+	}
+
+	result, err := h.otpFlow.ResendOTP(c.Request.Context(), req.RequestID, req.DeviceID, h.extractIP(c), "login")
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "verification code resent", result)
 }

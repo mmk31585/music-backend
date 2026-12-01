@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"net"
 	"os"
 	"path/filepath"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"music/internal/modules/ai"
 	"music/internal/modules/analytics"
 	"music/internal/modules/auth"
+	"music/internal/modules/auth/otp"
 	"music/internal/modules/cacheadmin"
 	"music/internal/modules/catalog"
 	"music/internal/modules/catalog/album"
@@ -52,6 +54,10 @@ import (
 	"music/internal/modules/upload"
 	"music/internal/modules/video"
 	"music/internal/platform/events"
+	"music/internal/platform/sms"
+	smsfake "music/internal/platform/sms/fake"
+	smskavenegar "music/internal/platform/sms/kavenegar"
+	"music/internal/platform/sms/limiter"
 	platformstorage "music/internal/platform/storage"
 	"music/internal/platform/streaming"
 	"music/internal/platform/ws"
@@ -90,6 +96,7 @@ type Container struct {
 
 	AuthService *auth.Service
 	AuthHandler *auth.Handler
+	OTPFlow *otp.OTPFlowService
 
 	PermissionService *permissions.Service
 	PermissionHandler *permissions.Handler
@@ -351,6 +358,46 @@ func (c *Container) buildAuth(a *App) {
 	c.AdminMW = auth.RequireRoleHierarchical(permRepo.GetRoleHierarchyLevel, "admin")
 	c.ModeratorMW = auth.RequireRoleHierarchical(permRepo.GetRoleHierarchyLevel, "moderator", "admin")
 	c.TokenManager = tokenManager
+
+	// --- Phone+OTP flow service (T-06, gated by AUTH_PHONE_OTP_ENABLED) ---
+	otpLimiter := limiter.New(a.Redis, a.DB, limiter.LimiterConfig{
+		Enabled:                  a.Config.Auth.LimiterEnabled,
+		ResendCooldown:           time.Duration(a.Config.Auth.OTPResendCooldownSeconds) * time.Second,
+		MaxSendsPerPhone:         a.Config.Auth.OTPMaxSendsPerPhonePerWindow,
+		PerPhoneWindow:           time.Duration(a.Config.Auth.OTPMaxSendsPerPhoneWindowSeconds) * time.Second,
+		LockoutEscalation:        a.Config.Auth.OTPLockoutEscalationDurations,
+		MaxSendsPerDevicePerHour: a.Config.Auth.OTPMaxSendsPerDevicePerHour,
+		MaxSendsPerIPPerHour:     a.Config.Auth.OTPMaxSendsPerIPPerHour,
+		MaxDistinctPhonesPerIP:   a.Config.Auth.OTPMaxDistinctPhonesPerIPPerHour,
+		GlobalMaxPerHour:         a.Config.Auth.OTPGlobalMaxSendsPerHour,
+		GlobalMaxPerDay:          a.Config.Auth.OTPGlobalMaxSendsPerDay,
+		VerifyMaxFailures:        a.Config.Auth.OTPVerifyMaxFailuresPerPhonePerHour,
+		VerifyLockDuration:       time.Duration(a.Config.Auth.OTPVerifyLockDurationSeconds) * time.Second,
+		TrustedProxies:           parseAuthCIDRs(a.Config.Auth.TrustedProxies),
+	})
+
+	var smsProvider sms.Provider = smsfake.New()
+	if a.Config.Auth.SMSProvider == "kavenegar" {
+		smsProvider = smskavenegar.New(
+			a.Config.Auth.KavenegarAPIKey,
+			a.Config.Auth.KavenegarTemplate,
+			a.Config.Auth.KavenegarSender,
+			a.Logger,
+			nil,
+		)
+	}
+
+	inviteCode := os.Getenv("INVITE_CODE")
+	c.OTPFlow = otp.NewOTPFlowService(
+		otp.NewService(a.DB, a.Config.Auth.OTPPepper, a.Config.Auth.OTPCodeTTL, a.Config.Auth.OTPResendMinInterval, a.Config.Auth.OTPMaxAttempts),
+		authRepo,
+		tokenManager,
+		otpLimiter,
+		smsProvider,
+		auth.DefaultAuditRecorder(),
+		inviteCode,
+		a.DB,
+	)
 }
 
 func (c *Container) buildPermissions(a *App) {
@@ -820,4 +867,18 @@ func (c *Container) subscribeEvents() {
 
 	c.Bus.Subscribe(events.EventUserRegistered, analyticsEvents.OnUserRegistered)
 	c.Bus.Subscribe(events.EventUserRegistered, notificationEvents.OnUserRegistered)
+}
+
+// parseAuthCIDRs converts a list of CIDR strings to []*net.IPNet. Invalid
+// entries are skipped (they were already validated at config load time).
+func parseAuthCIDRs(cidrs []string) []*net.IPNet {
+	out := make([]*net.IPNet, 0, len(cidrs))
+	for _, c := range cidrs {
+		_, ipnet, err := net.ParseCIDR(c)
+		if err != nil {
+			continue
+		}
+		out = append(out, ipnet)
+	}
+	return out
 }

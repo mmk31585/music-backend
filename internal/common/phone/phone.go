@@ -141,7 +141,6 @@ func ValidateIranianMobile(input string) bool {
 	_, _, err := Normalize(input)
 	return err == nil
 }
-
 func toASCIIDigit(r rune) (byte, bool) {
 	switch {
 	case r >= '0' && r <= '9':
@@ -152,6 +151,13 @@ func toASCIIDigit(r rune) (byte, bool) {
 		return byte('0' + (r - '\u0660')), true
 	}
 	return 0, false
+}
+
+// ToASCIIDigit converts a rune (ASCII, Persian, or Arabic-Indic digit) to its
+// ASCII digit byte. Exported for callers outside the package (e.g. OTP code
+// normalization).
+func ToASCIIDigit(r rune) (byte, bool) {
+	return toASCIIDigit(r)
 }
 
 func isSkippable(r rune) bool {

@@ -84,9 +84,9 @@ func truncateOTPTables(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	require.NoError(t, err)
 }
 
-func newIntegrationService(t *testing.T, pool *pgxpool.Pool, codeTTL time.Duration, maxAttempts int) *Service {
+func newIntegrationService(t *testing.T, pool *pgxpool.Pool, codeTTL time.Duration, resendMinInterval time.Duration, maxAttempts int) *Service {
 	t.Helper()
-	return NewService(pool, testPepper, codeTTL, maxAttempts)
+	return NewService(pool, testPepper, codeTTL, resendMinInterval, maxAttempts)
 }
 
 // -------- pure logic tests (no DB) --------
@@ -130,7 +130,7 @@ func TestService_IssueVerifyFlows(t *testing.T) {
 	phone := "+989123456789"
 
 	t.Run("issue returns requestID and 6-digit plaintext code; verify succeeds", func(t *testing.T) {
-		svc := newIntegrationService(t, pool, 5*time.Minute, 5)
+		svc := newIntegrationService(t, pool, 5*time.Minute, time.Minute, 5)
 		requestID, code, err := svc.Issue(ctx, phone, "login", "dev-1", "10.0.0.1")
 		require.NoError(t, err)
 		assert.NotEmpty(t, requestID)
@@ -142,7 +142,7 @@ func TestService_IssueVerifyFlows(t *testing.T) {
 	})
 
 	t.Run("wrong code verified=false no error attempt incremented", func(t *testing.T) {
-		svc := newIntegrationService(t, pool, 5*time.Minute, 5)
+		svc := newIntegrationService(t, pool, 5*time.Minute, time.Minute, 5)
 		requestID, code, err := svc.Issue(ctx, phone, "login", "", "")
 		require.NoError(t, err)
 
@@ -162,7 +162,7 @@ func TestService_IssueVerifyFlows(t *testing.T) {
 	})
 
 	t.Run("TTL=0 expires immediately returns ErrOTPExpired", func(t *testing.T) {
-		svc := newIntegrationService(t, pool, 0, 5)
+		svc := newIntegrationService(t, pool, 0, time.Minute, 5)
 		requestID, code, err := svc.Issue(ctx, phone, "login", "", "")
 		require.NoError(t, err)
 
@@ -172,7 +172,7 @@ func TestService_IssueVerifyFlows(t *testing.T) {
 	})
 
 	t.Run("consumed code second verify returns ErrOTPConsumed", func(t *testing.T) {
-		svc := newIntegrationService(t, pool, 5*time.Minute, 5)
+		svc := newIntegrationService(t, pool, 5*time.Minute, time.Minute, 5)
 		requestID, code, err := svc.Issue(ctx, phone, "login", "", "")
 		require.NoError(t, err)
 
@@ -186,7 +186,7 @@ func TestService_IssueVerifyFlows(t *testing.T) {
 	})
 
 	t.Run("resend invalidates old code new code works", func(t *testing.T) {
-		svc := newIntegrationService(t, pool, 5*time.Minute, 5)
+		svc := newIntegrationService(t, pool, 5*time.Minute, time.Minute, 5)
 		requestID1, code1, err := svc.Issue(ctx, phone, "login", "", "")
 		require.NoError(t, err)
 
@@ -203,7 +203,7 @@ func TestService_IssueVerifyFlows(t *testing.T) {
 	})
 
 	t.Run("attempts exhausted returns ErrOTPMaxAttempts then ErrOTPInvalidated", func(t *testing.T) {
-		svc := newIntegrationService(t, pool, 5*time.Minute, 2)
+		svc := newIntegrationService(t, pool, 5*time.Minute, time.Minute, 2)
 		requestID, code, err := svc.Issue(ctx, phone, "login", "", "")
 		require.NoError(t, err)
 
@@ -228,7 +228,7 @@ func TestService_IssueVerifyFlows(t *testing.T) {
 	})
 
 	t.Run("unknown request returns ErrOTPNotFound", func(t *testing.T) {
-		svc := newIntegrationService(t, pool, 5*time.Minute, 5)
+		svc := newIntegrationService(t, pool, 5*time.Minute, time.Minute, 5)
 		verified, err := svc.Verify(ctx, "00000000-0000-0000-0000-000000000000", "123456")
 		assert.False(t, verified)
 		assert.ErrorIs(t, err, ErrOTPNotFound)
@@ -247,7 +247,7 @@ func TestService_Verify_SameCodeConcurrency(t *testing.T) {
 
 	// maxAttempts high enough that all 50 guarded increments succeed; the DB's
 	// atomic consume decides the single winner.
-	svc := newIntegrationService(t, pool, 5*time.Minute, 100)
+	svc := newIntegrationService(t, pool, 5*time.Minute, time.Minute, 100)
 	requestID, code, err := svc.Issue(ctx, phoneValue, "login", "", "")
 	require.NoError(t, err)
 
