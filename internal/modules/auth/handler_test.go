@@ -87,6 +87,17 @@ func (m *mockAuthService) DeleteAllSessions(ctx context.Context, userID string, 
 func (m *mockAuthService) AdminRevokeAllSessionsForUser(ctx context.Context, userID string, reason string) (int64, error) {
 	return 0, nil
 }
+func (m *mockAuthService) AdminUpdateUserStatus(ctx context.Context, actorID, targetID, status, reason string) (AdminUserItem, error) {
+	args := m.Called(ctx, actorID, targetID, status, reason)
+	return args.Get(0).(AdminUserItem), args.Error(1)
+}
+func (m *mockAuthService) AdminChangeUserRole(ctx context.Context, actorID, targetID, role string) (AdminUserItem, error) {
+	args := m.Called(ctx, actorID, targetID, role)
+	return args.Get(0).(AdminUserItem), args.Error(1)
+}
+func (m *mockAuthService) ListAuditLogs(ctx context.Context, userID, actorID, eventType string, offset, pageSize int) ([]AuditLogEntry, int, error) {
+	return nil, 0, nil
+}
 
 func setupAuthTest() (*Handler, *mockAuthService, *gin.Engine) {
 	gin.SetMode(gin.TestMode)

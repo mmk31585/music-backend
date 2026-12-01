@@ -17,6 +17,7 @@ type Service struct {
 	repo                RepositoryInterface
 	tokens              *TokenManager
 	publisher           events.Publisher
+	auditRecorder       AuditRecorder
 	maxActiveSessions   int
 	refreshReuseSeconds int
 }
@@ -49,6 +50,19 @@ func NewServiceWithConfig(repo RepositoryInterface, tokens *TokenManager, publis
 		repo:                repo,
 		tokens:              tokens,
 		publisher:           publisher,
+		maxActiveSessions:   maxActiveSessions,
+		refreshReuseSeconds: refreshReuseSeconds,
+	}
+}
+
+// NewServiceWithAudit is like NewServiceWithConfig but also wires an audit
+// recorder for transactional audit logging of admin actions.
+func NewServiceWithAudit(repo RepositoryInterface, tokens *TokenManager, publisher events.Publisher, maxActiveSessions int, refreshReuseSeconds int, auditRecorder AuditRecorder) *Service {
+	return &Service{
+		repo:                repo,
+		tokens:              tokens,
+		publisher:           publisher,
+		auditRecorder:       auditRecorder,
 		maxActiveSessions:   maxActiveSessions,
 		refreshReuseSeconds: refreshReuseSeconds,
 	}
@@ -296,6 +310,127 @@ func (s *Service) Me(ctx context.Context, userID string) (MeResponse, error) {
 // (used when an admin suspends/disables an account).
 func (s *Service) AdminRevokeAllSessionsForUser(ctx context.Context, userID string, reason string) (int64, error) {
 	return s.repo.RevokeAllSessionsForUser(ctx, userID, reason)
+}
+
+// AdminUpdateUserStatus suspends/disables/reactivates a user account.
+// The actor cannot target themselves or the last admin. Suspend/disable
+// revokes all active sessions immediately. Status and is_active stay in sync.
+// The change is audit-logged inside the same transaction.
+func (s *Service) AdminUpdateUserStatus(ctx context.Context, actorID, targetID, status, reason string) (AdminUserItem, error) {
+	if actorID == targetID {
+		return AdminUserItem{}, apperrors.New(http.StatusForbidden, apperrors.CodeForbidden, "cannot modify your own account status", nil)
+	}
+
+	target, err := s.repo.FindUserByID(ctx, targetID)
+	if err != nil {
+		return AdminUserItem{}, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "target user not found", nil)
+	}
+
+	// Validate status.
+	switch status {
+	case UserStatusActive, UserStatusSuspended, UserStatusDisabled, UserStatusDeleted:
+	default:
+		return AdminUserItem{}, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid status", nil)
+	}
+
+	// Prevent locking out the last admin.
+	if target.Role == "admin" && status != UserStatusActive {
+		adminCount, err := s.repo.CountUsersByRole(ctx, "admin")
+		if err != nil {
+			return AdminUserItem{}, err
+		}
+		if adminCount <= 1 {
+			return AdminUserItem{}, apperrors.New(http.StatusForbidden, apperrors.CodeForbidden, "cannot suspend/disable the last admin", nil)
+		}
+	}
+
+	// Reason required for suspend/disable.
+	if (status == UserStatusSuspended || status == UserStatusDisabled) && strings.TrimSpace(reason) == "" {
+		return AdminUserItem{}, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "reason is required for suspend/disable", nil)
+	}
+
+	tx, err := s.repo.BeginTx(ctx)
+	if err != nil {
+		return AdminUserItem{}, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not start transaction", nil)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// Revoke all sessions on suspend/disable.
+	if status == UserStatusSuspended || status == UserStatusDisabled {
+		if _, err := tx.Exec(ctx, `
+			UPDATE auth_sessions SET revoked_at = NOW(), revoked_reason = $2
+			WHERE user_id = $1 AND revoked_at IS NULL
+		`, targetID, reason); err != nil {
+			return AdminUserItem{}, err
+		}
+	}
+
+	// Update status and is_active.
+	if err := s.repo.UpdateUserStatus(ctx, targetID, status, reason); err != nil {
+		return AdminUserItem{}, err
+	}
+
+	// Audit-log in the same transaction.
+	if s.auditRecorder != nil {
+		if err := s.auditRecorder.RecordWithTx(ctx, tx, EventAccountSuspended, &targetID, &actorID, map[string]any{
+			"new_status": status,
+			"old_status": target.Status,
+			"reason":     reason,
+		}); err != nil {
+			return AdminUserItem{}, err
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return AdminUserItem{}, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not commit status change", nil)
+	}
+
+	return s.AdminGetUser(ctx, targetID)
+}
+
+// AdminChangeUserRole changes a user's role. Effective on the next request
+// (role is re-read from DB per request in middleware). Audit-logged.
+func (s *Service) AdminChangeUserRole(ctx context.Context, actorID, targetID, role string) (AdminUserItem, error) {
+	if actorID == targetID {
+		return AdminUserItem{}, apperrors.New(http.StatusForbidden, apperrors.CodeForbidden, "cannot modify your own role", nil)
+	}
+
+	target, err := s.repo.FindUserByID(ctx, targetID)
+	if err != nil {
+		return AdminUserItem{}, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "target user not found", nil)
+	}
+
+	oldRole := target.Role
+
+	tx, err := s.repo.BeginTx(ctx)
+	if err != nil {
+		return AdminUserItem{}, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not start transaction", nil)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx, `UPDATE users SET role = $1, updated_at = NOW() WHERE id = $2`, role, targetID); err != nil {
+		return AdminUserItem{}, err
+	}
+
+	if s.auditRecorder != nil {
+		if err := s.auditRecorder.RecordWithTx(ctx, tx, EventRoleChanged, &targetID, &actorID, map[string]any{
+			"old_role": oldRole,
+			"new_role": role,
+		}); err != nil {
+			return AdminUserItem{}, err
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return AdminUserItem{}, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not commit role change", nil)
+	}
+
+	return s.AdminGetUser(ctx, targetID)
+}
+
+// ListAuditLogs returns paginated audit log entries with optional filters.
+func (s *Service) ListAuditLogs(ctx context.Context, userID, actorID, eventType string, offset, pageSize int) ([]AuditLogEntry, int, error) {
+	return s.repo.ListAuditLogs(ctx, userID, actorID, eventType, offset, pageSize)
 }
 
 // ListSessions returns all active sessions for the given user.

@@ -48,6 +48,10 @@ func (m *mockOTPFlow) VerifyOTP(ctx context.Context, requestID, rawCode, inviteC
 	return args.Get(0).(*OtpVerifyResponse), args.Error(1)
 }
 
+func (m *mockOTPFlow) LinkPhone(ctx context.Context, userID, phone, code, deviceID, ip string) error {
+	return m.Called(ctx, userID, phone, code, deviceID, ip).Error(0)
+}
+
 // newOTPHandlerRouter builds a router exercising the real handler against a
 // mocked OTP flow service. Mirrors production wiring without needing Redis/Postgres.
 func newOTPHandlerRouter(t *testing.T) (*Handler, *mockOTPFlow, *gin.Engine) {

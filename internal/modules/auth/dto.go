@@ -64,6 +64,41 @@ type AdminUpdateUserRequest struct {
 	EmailVerified *bool   `json:"email_verified"`
 }
 
+type AdminUpdateStatusRequest struct {
+	Status string `json:"status" validate:"required,oneof=active suspended disabled deleted"`
+	Reason string `json:"reason"`
+}
+
+type AdminChangeRoleRequest struct {
+	Role string `json:"role" validate:"required"`
+}
+
+type LinkPhoneRequest struct {
+	Phone    string `json:"phone" validate:"required"`
+	Code     string `json:"code" validate:"required,len=6"`
+	DeviceID string `json:"deviceId,omitempty"`
+}
+
+// --- Audit log DTOs (T-08) ---
+
+type AuditLogEntry struct {
+	ID        string     `json:"id"`
+	UserID    *string    `json:"userId,omitempty"`
+	ActorID   *string    `json:"actorId,omitempty"`
+	EventType string     `json:"eventType"`
+	IP        string     `json:"ip,omitempty"`
+	UserAgent string     `json:"userAgent,omitempty"`
+	CreatedAt time.Time  `json:"createdAt"`
+	Metadata  map[string]any `json:"metadata,omitempty"`
+}
+
+type AuditLogsResponse struct {
+	Items  []AuditLogEntry `json:"items"`
+	Total  int             `json:"total"`
+	Page   int             `json:"page"`
+	PageSize int           `json:"pageSize"`
+}
+
 type UpdateProfileRequest struct {
 	DisplayName *string `json:"displayName"`
 	Username    *string `json:"username"`

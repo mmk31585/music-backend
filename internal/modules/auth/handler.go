@@ -37,6 +37,9 @@ type ServiceInterface interface {
 	DeleteSession(ctx context.Context, sessionID string) error
 	DeleteAllSessions(ctx context.Context, userID string, currentSessionID string, includeCurrent bool) (int64, error)
 	AdminRevokeAllSessionsForUser(ctx context.Context, userID string, reason string) (int64, error)
+	AdminUpdateUserStatus(ctx context.Context, actorID, targetID, status, reason string) (AdminUserItem, error)
+	AdminChangeUserRole(ctx context.Context, actorID, targetID, role string) (AdminUserItem, error)
+	ListAuditLogs(ctx context.Context, userID, actorID, eventType string, offset, pageSize int) ([]AuditLogEntry, int, error)
 }
 
 type Handler struct {
@@ -54,6 +57,7 @@ type OTPFlowServiceInterface interface {
 	RequestOTP(ctx context.Context, phone, deviceID, ip, purpose string) (*OtpRequestResult, error)
 	ResendOTP(ctx context.Context, requestID, deviceID, ip, purpose string) (*OtpRequestResult, error)
 	VerifyOTP(ctx context.Context, requestID, rawCode, inviteCode, userAgent, ip string) (*OtpVerifyResponse, error)
+	LinkPhone(ctx context.Context, userID, phone, code, deviceID, ip string) error
 }
 
 func NewHandler(service ServiceInterface, validator *validator.Validator) *Handler {
@@ -412,6 +416,181 @@ func (h *Handler) AdminDeleteUser(c *gin.Context) {
 	}
 
 	response.Success[any](c, http.StatusOK, "user deleted", nil)
+}
+
+// AdminUpdateStatusHandler godoc
+// @Summary Suspend/disable/reactivate a user (admin)
+// @Description Changes account status. Suspend/disable revokes all sessions.
+// @Tags admin
+// @Produce json
+// @Security Bearer
+// @Param id path string true "User ID"
+// @Param request body AdminUpdateStatusRequest true "Status update payload"
+// @Success 200 {object} response.SuccessResponse
+// @Failure 400 {object} response.ErrorResponse
+// @Failure 401 {object} response.ErrorResponse
+// @Failure 403 {object} response.ErrorResponse
+// @Failure 404 {object} response.ErrorResponse
+// @Router /admin/users/{id}/status [patch]
+func (h *Handler) AdminUpdateStatusHandler(c *gin.Context) {
+	actorID := UserIDFromContext(c)
+	if actorID == "" {
+		response.Error(c, ErrUnauthorized())
+		return
+	}
+	id := c.Param("id")
+	if id == "" {
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "user id is required", nil))
+		return
+	}
+
+	var req AdminUpdateStatusRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
+		return
+	}
+	if err := h.validator.Struct(req); err != nil {
+		response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
+		return
+	}
+
+	result, err := h.service.AdminUpdateUserStatus(c.Request.Context(), actorID, id, req.Status, req.Reason)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success(c, http.StatusOK, "user status updated", result)
+}
+
+// AdminChangeRoleHandler godoc
+// @Summary Change user role (admin)
+// @Description Changes a user's role. Effective on the next request.
+// @Tags admin
+// @Produce json
+// @Security Bearer
+// @Param id path string true "User ID"
+// @Param request body AdminChangeRoleRequest true "Role change payload"
+// @Success 200 {object} response.SuccessResponse
+// @Failure 400 {object} response.ErrorResponse
+// @Failure 401 {object} response.ErrorResponse
+// @Failure 403 {object} response.ErrorResponse
+// @Failure 404 {object} response.ErrorResponse
+// @Router /admin/users/{id}/role [patch]
+func (h *Handler) AdminChangeRoleHandler(c *gin.Context) {
+	actorID := UserIDFromContext(c)
+	if actorID == "" {
+		response.Error(c, ErrUnauthorized())
+		return
+	}
+	id := c.Param("id")
+	if id == "" {
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "user id is required", nil))
+		return
+	}
+
+	var req AdminChangeRoleRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
+		return
+	}
+	if err := h.validator.Struct(req); err != nil {
+		response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
+		return
+	}
+
+	result, err := h.service.AdminChangeUserRole(c.Request.Context(), actorID, id, req.Role)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success(c, http.StatusOK, "user role updated", result)
+}
+
+// AdminAuditLogsHandler godoc
+// @Summary List audit log entries (admin)
+// @Description Paginated audit log with optional filters on user_id, actor_id, event_type.
+// @Tags admin
+// @Produce json
+// @Security Bearer
+// @Param user_id query string false "Filter by user ID"
+// @Param actor_id query string false "Filter by actor ID"
+// @Param event_type query string false "Filter by event type"
+// @Param page query int false "Page number (default 1)"
+// @Param page_size query int false "Page size (default 20, max 100)"
+// @Success 200 {object} response.SuccessResponse
+// @Failure 401 {object} response.ErrorResponse
+// @Failure 403 {object} response.ErrorResponse
+// @Router /admin/audit-logs [get]
+func (h *Handler) AdminAuditLogsHandler(c *gin.Context) {
+	actorID := UserIDFromContext(c)
+	if actorID == "" {
+		response.Error(c, ErrUnauthorized())
+		return
+	}
+
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+	offset := (page - 1) * pageSize
+
+	userID := c.Query("user_id")
+	actor := c.Query("actor_id")
+	eventType := c.Query("event_type")
+
+	items, total, err := h.service.ListAuditLogs(c.Request.Context(), userID, actor, eventType, offset, pageSize)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "audit logs retrieved", AuditLogsResponse{
+		Items:     items,
+		Total:     total,
+		Page:      page,
+		PageSize:  pageSize,
+	})
+}
+
+// LinkPhoneHandler godoc
+// @Summary Link phone to authenticated account
+// @Description Requires an authenticated session. Verifies OTP and links the
+// phone to the current account. Never auto-merges by guessing.
+// @Tags auth
+// @Produce json
+// @Security Bearer
+// @Param request body LinkPhoneRequest true "Link phone payload"
+// @Success 200 {object} response.SuccessResponse
+// @Failure 400 {object} response.ErrorResponse
+// @Failure 401 {object} response.ErrorResponse
+// @Failure 403 {object} response.ErrorResponse
+// @Router /auth/phone/link [post]
+func (h *Handler) LinkPhoneHandler(c *gin.Context) {
+	userID := UserIDFromContext(c)
+	if userID == "" {
+		response.Error(c, ErrUnauthorized())
+		return
+	}
+
+	var req LinkPhoneRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
+		return
+	}
+	if err := h.validator.Struct(req); err != nil {
+		response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
+		return
+	}
+
+	if err := h.otpFlow.LinkPhone(c.Request.Context(), userID, req.Phone, req.Code, req.DeviceID, h.extractIP(c)); err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success[any](c, http.StatusOK, "phone linked", nil)
 }
 
 // ListSessionsHandler godoc

@@ -58,6 +58,9 @@ func (m *mockUserRepo) UpdateUser(ctx context.Context, id string, updates map[st
 func (m *mockUserRepo) UpdateUserStatus(ctx context.Context, id string, status string, reason string) error {
 	return nil
 }
+func (m *mockUserRepo) CountUsersByRole(ctx context.Context, role string) (int, error) {
+	return 0, nil
+}
 func (m *mockUserRepo) UpdatePassword(ctx context.Context, id string, passwordHash string) error {
 	return nil
 }
@@ -102,6 +105,9 @@ func (m *mockUserRepo) MarkSessionReplaced(ctx context.Context, sessionID string
 }
 func (m *mockUserRepo) FindSessionByRefreshTokenAny(ctx context.Context, refreshToken string) (AuthSession, error) {
 	return AuthSession{}, apperrors.New(http.StatusNotFound, "not_found", "not found", nil)
+}
+func (m *mockUserRepo) ListAuditLogs(ctx context.Context, userID, actorID, eventType string, offset, limit int) ([]AuditLogEntry, int, error) {
+	return nil, 0, nil
 }
 
 func newTestTokenManager() *TokenManager {

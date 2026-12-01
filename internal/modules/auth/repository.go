@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -47,6 +48,7 @@ type RepositoryInterface interface {
 	UpdatePassword(ctx context.Context, id string, passwordHash string) error
 	DeleteUser(ctx context.Context, id string) error
 	BeginTx(ctx context.Context) (pgx.Tx, error)
+	ListAuditLogs(ctx context.Context, userID, actorID, eventType string, offset, limit int) ([]AuditLogEntry, int, error)
 }
 
 type Repository struct {
@@ -730,4 +732,66 @@ func isUniqueViolation(err error) bool {
 	}
 
 	return false
+}
+
+// ListAuditLogs returns paginated audit log entries with optional filters.
+func (r *Repository) ListAuditLogs(ctx context.Context, userID, actorID, eventType string, offset, limit int) ([]AuditLogEntry, int, error) {
+	where := "WHERE 1=1"
+	args := make([]any, 0)
+	argIdx := 1
+
+	if userID != "" {
+		where += fmt.Sprintf(" AND user_id = $%d", argIdx)
+		args = append(args, userID)
+		argIdx++
+	}
+	if actorID != "" {
+		where += fmt.Sprintf(" AND actor_id = $%d", argIdx)
+		args = append(args, actorID)
+		argIdx++
+	}
+	if eventType != "" {
+		where += fmt.Sprintf(" AND event_type = $%d", argIdx)
+		args = append(args, eventType)
+		argIdx++
+	}
+
+	// Total count.
+	var total int
+	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM audit_logs %s", where)
+	if err := r.db.QueryRow(ctx, countQuery, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	// Fetch page.
+	args = append(args, limit, offset)
+	rows, err := r.db.Query(ctx, fmt.Sprintf(`
+		SELECT id, user_id, actor_id, event_type, ip, user_agent, metadata, created_at
+		FROM audit_logs %s
+		ORDER BY created_at DESC
+		LIMIT $%d OFFSET $%d
+	`, where, argIdx, argIdx+1), args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := make([]AuditLogEntry, 0)
+	for rows.Next() {
+		var e AuditLogEntry
+		var userIDPtr, actorIDPtr *string
+		var metadata []byte
+		if err := rows.Scan(&e.ID, &userIDPtr, &actorIDPtr, &e.EventType, &e.IP, &e.UserAgent, &metadata, &e.CreatedAt); err != nil {
+			return nil, 0, err
+		}
+		e.UserID = userIDPtr
+		e.ActorID = actorIDPtr
+		if len(metadata) > 0 {
+			if err := json.Unmarshal(metadata, &e.Metadata); err != nil {
+				e.Metadata = nil
+			}
+		}
+		items = append(items, e)
+	}
+	return items, total, rows.Err()
 }

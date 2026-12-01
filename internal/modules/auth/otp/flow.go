@@ -329,3 +329,72 @@ func normalizeOTPCode(raw string) string {
 	}
 	return b.String()
 }
+
+// LinkPhone links a phone number to an already authenticated user account.
+// It verifies the OTP code and updates the user's phone number.
+func (s *OTPFlowService) LinkPhone(ctx context.Context, userID, phoneNumber, code, deviceID, ip string) error {
+	e164, _, err := phone.Normalize(phoneNumber)
+	if err != nil {
+		return auth.ErrInvalidPhone()
+	}
+	if !phone.ValidateIranianMobile(e164) {
+		return auth.ErrInvalidPhone()
+	}
+
+	// Check if phone is already linked to another account
+	existingUser, err := s.authRepo.FindUserByPhone(ctx, e164)
+	if err == nil && existingUser.ID != userID {
+		return apperrors.New(http.StatusConflict, apperrors.CodeConflict, "phone number already linked to another account", nil)
+	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not check phone", nil)
+	}
+
+	// Find a valid OTP request for this phone
+	// We need to check if there's a consumed OTP request for this phone that matches the code
+	// For simplicity, we'll use the OTP service to verify the code against the most recent request
+	reqs, err := s.otpRepo.FindByPhone(ctx, nil, e164)
+	if err != nil {
+		return apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not find OTP request", nil)
+	}
+
+	var requestID string
+	for _, req := range reqs {
+		if req.ConsumedAt != nil {
+			// This request was consumed, check if it matches
+			requestID = req.ID
+			break
+		}
+	}
+
+	if requestID == "" {
+		return auth.ErrOTPNotFound()
+	}
+
+	// Verify the OTP code
+	verified, err := s.otpSvc.Verify(ctx, requestID, code)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrOTPExpired):
+			return auth.ErrOTPExpired()
+		case errors.Is(err, ErrOTPConsumed):
+			return auth.ErrOTPInvalid()
+		case errors.Is(err, ErrOTPInvalidated):
+			return auth.ErrOTPInvalid()
+		case errors.Is(err, ErrOTPMaxAttempts):
+			return auth.ErrOTPAttemptsExceeded()
+		case errors.Is(err, ErrOTPNotFound):
+			return auth.ErrOTPNotFound()
+		default:
+			return apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "verification failed", nil)
+		}
+	}
+	if !verified {
+		return auth.ErrOTPInvalid()
+	}
+
+	// Update user's phone number
+	return s.authRepo.UpdateUser(ctx, userID, map[string]any{
+		"phone":            e164,
+		"phone_verified_at": time.Now(),
+	})
+}

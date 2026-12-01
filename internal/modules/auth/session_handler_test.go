@@ -68,6 +68,15 @@ func (m *mockSessionService) AdminUpdateUser(ctx context.Context, id string, req
 func (m *mockSessionService) AdminDeleteUser(ctx context.Context, id string) error {
 	return nil
 }
+func (m *mockSessionService) AdminUpdateUserStatus(ctx context.Context, actorID, targetID, status, reason string) (AdminUserItem, error) {
+	return AdminUserItem{}, nil
+}
+func (m *mockSessionService) AdminChangeUserRole(ctx context.Context, actorID, targetID, role string) (AdminUserItem, error) {
+	return AdminUserItem{}, nil
+}
+func (m *mockSessionService) ListAuditLogs(ctx context.Context, userID, actorID, eventType string, offset, pageSize int) ([]AuditLogEntry, int, error) {
+	return nil, 0, nil
+}
 func (m *mockSessionService) UpdateProfile(ctx context.Context, userID string, req UpdateProfileRequest) error {
 	return nil
 }

@@ -205,3 +205,29 @@ func (r *Repository) CleanupExpired(ctx context.Context, ex DBTX) (int64, error)
 	}
 	return tag.RowsAffected(), nil
 }
+
+// FindByPhone returns all OTP requests for a given phone number, ordered by
+// creation time descending (most recent first).
+func (r *Repository) FindByPhone(ctx context.Context, ex DBTX, phone string) ([]*OTPRequest, error) {
+	rows, err := r.ex(ex).Query(ctx, `
+		SELECT id, phone, purpose, code_hmac, expires_at, attempts, max_attempts,
+		       consumed_at, invalidated_at, device_id, ip, send_state, created_at
+		FROM otp_requests
+		WHERE phone = $1
+		ORDER BY created_at DESC
+	`, phone)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var reqs []*OTPRequest
+	for rows.Next() {
+		req, err := scanOTPRequest(rows)
+		if err != nil {
+			return nil, err
+		}
+		reqs = append(reqs, req)
+	}
+	return reqs, rows.Err()
+}

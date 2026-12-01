@@ -113,6 +113,11 @@ func (m *mockRepo) UpdateUserStatus(ctx context.Context, id string, status strin
 	return m.Called(ctx, id, status, reason).Error(0)
 }
 
+func (m *mockRepo) CountUsersByRole(ctx context.Context, role string) (int, error) {
+	args := m.Called(ctx, role)
+	return args.Int(0), args.Error(1)
+}
+
 func (m *mockRepo) UpdatePassword(ctx context.Context, id, passwordHash string) error {
 	return m.Called(ctx, id, passwordHash).Error(0)
 }
@@ -143,6 +148,10 @@ func (m *mockRepo) RotateSession(ctx context.Context, sessionID string, newRefre
 
 func (m *mockRepo) DeleteUser(ctx context.Context, id string) error {
 	return m.Called(ctx, id).Error(0)
+}
+
+func (m *mockRepo) ListAuditLogs(ctx context.Context, userID, actorID, eventType string, offset, limit int) ([]AuditLogEntry, int, error) {
+	return nil, 0, nil
 }
 
 func TestService_Register_Success(t *testing.T) {
