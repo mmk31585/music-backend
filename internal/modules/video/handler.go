@@ -41,7 +41,7 @@ func NewHandler(service *Service, commentRepo *CommentRepository) *Handler {
 // @Security Bearer
 // @Param trackID path string true "Track ID"
 // @Param request body CreateVideoRequest true "Video upload payload"
-// @Success 201 {object} response.SuccessResponseData
+// @Success 201 {object} response.SuccessResponse
 // @Failure 400 {object} response.ErrorResponse
 // @Failure 403 {object} response.ErrorResponse
 // @Failure 500 {object} response.ErrorResponse
@@ -127,7 +127,7 @@ func (h *Handler) DeleteVideo(c *gin.Context) {
 // @Produce json
 // @Security Bearer
 // @Param id path string true "Video ID"
-// @Success 200 {object} response.SuccessResponseData
+// @Success 200 {object} response.SuccessResponse
 // @Failure 400 {object} response.ErrorResponse
 // @Failure 404 {object} response.ErrorResponse
 // @Failure 500 {object} response.ErrorResponse
@@ -162,7 +162,7 @@ func (h *Handler) ApproveVideo(c *gin.Context) {
 // @Security Bearer
 // @Param limit query int false "Maximum items (default 20, max 100)"
 // @Param offset query int false "Number of items to skip"
-// @Success 200 {object} response.SuccessResponseData
+// @Success 200 {object} response.SuccessResponse
 // @Failure 500 {object} response.ErrorResponse
 // @Router /admin/videos [get]
 func (h *Handler) AdminListVideos(c *gin.Context) {
@@ -196,7 +196,7 @@ func (h *Handler) AdminListVideos(c *gin.Context) {
 // @Security Bearer
 // @Param id path string true "Video ID"
 // @Param request body AdminUpdateVideoRequest true "Video update payload"
-// @Success 200 {object} response.SuccessResponseData
+// @Success 200 {object} response.SuccessResponse
 // @Failure 400 {object} response.ErrorResponse
 // @Failure 404 {object} response.ErrorResponse
 // @Failure 500 {object} response.ErrorResponse
@@ -249,7 +249,7 @@ func (h *Handler) AdminUpdateVideo(c *gin.Context) {
 // @Param description formData string false "Edit description (multipart)"
 // @Param track_start_ms formData int false "Track start ms (multipart)"
 // @Param track_end_ms formData int false "Track end ms (multipart)"
-// @Success 201 {object} response.SuccessResponseData
+// @Success 201 {object} response.SuccessResponse
 // @Failure 400 {object} response.ErrorResponse
 // @Failure 401 {object} response.ErrorResponse
 // @Failure 500 {object} response.ErrorResponse
@@ -362,7 +362,7 @@ func (h *Handler) CreateUserEdit(c *gin.Context) {
 // @Tags videos
 // @Produce json
 // @Param id path string true "Video ID"
-// @Success 200 {object} response.SuccessResponseData
+// @Success 200 {object} response.SuccessResponse
 // @Failure 400 {object} response.ErrorResponse
 // @Failure 404 {object} response.ErrorResponse
 // @Failure 500 {object} response.ErrorResponse
@@ -491,7 +491,7 @@ func (h *Handler) DeleteOwnVideo(c *gin.Context) {
 // @Tags videos
 // @Produce json
 // @Param trackId path string true "Track ID"
-// @Success 200 {object} response.SuccessResponseData
+// @Success 200 {object} response.SuccessResponse
 // @Failure 400 {object} response.ErrorResponse
 // @Failure 500 {object} response.ErrorResponse
 // @Router /tracks/{trackId}/videos [get]
@@ -531,7 +531,7 @@ func (h *Handler) ListByTrack(c *gin.Context) {
 // @Produce json
 // @Param limit query int false "Maximum items (default 20, max 100)"
 // @Param offset query int false "Number of items to skip"
-// @Success 200 {object} response.SuccessResponseData
+// @Success 200 {object} response.SuccessResponse
 // @Failure 500 {object} response.ErrorResponse
 // @Router /explore/videos [get]
 func (h *Handler) ListExplore(c *gin.Context) {
@@ -575,7 +575,7 @@ func (h *Handler) ListExplore(c *gin.Context) {
 // @Param id path string true "User ID"
 // @Param limit query int false "Maximum items (default 20, max 100)"
 // @Param offset query int false "Number of items to skip"
-// @Success 200 {object} response.SuccessResponseData
+// @Success 200 {object} response.SuccessResponse
 // @Failure 500 {object} response.ErrorResponse
 // @Router /users/{id}/videos [get]
 func (h *Handler) GetUserVideos(c *gin.Context) {
@@ -753,7 +753,7 @@ func (h *Handler) ViewVideo(c *gin.Context) {
 // @Security Bearer
 // @Param trackId path string true "Track ID"
 // @Param request body VideoVisibilityRequest true "Visibility setting"
-// @Success 200 {object} response.SuccessResponseData
+// @Success 200 {object} response.SuccessResponse
 // @Failure 400 {object} response.ErrorResponse
 // @Failure 401 {object} response.ErrorResponse
 // @Failure 500 {object} response.ErrorResponse
@@ -804,7 +804,7 @@ func (h *Handler) SetTrackLikeVisibility(c *gin.Context) {
 // @Param userId path string true "User ID"
 // @Param limit query int false "Maximum items (default 20, max 100)"
 // @Param offset query int false "Number of items to skip"
-// @Success 200 {object} response.SuccessResponseData
+// @Success 200 {object} response.SuccessResponse
 // @Failure 400 {object} response.ErrorResponse
 // @Failure 500 {object} response.ErrorResponse
 // @Router /users/{userId}/liked-tracks [get]
@@ -853,7 +853,7 @@ func (h *Handler) GetPublicLikedTracks(c *gin.Context) {
 // @Produce json
 // @Security Bearer
 // @Param request body UpdateMusicStatusRequest true "Music status payload"
-// @Success 200 {object} response.SuccessResponseData
+// @Success 200 {object} response.SuccessResponse
 // @Failure 400 {object} response.ErrorResponse
 // @Failure 401 {object} response.ErrorResponse
 // @Failure 500 {object} response.ErrorResponse
@@ -933,7 +933,7 @@ func (h *Handler) ClearMusicStatus(c *gin.Context) {
 // @Tags users
 // @Produce json
 // @Param userId path string true "User ID"
-// @Success 200 {object} response.SuccessResponseData
+// @Success 200 {object} response.SuccessResponse
 // @Failure 400 {object} response.ErrorResponse
 // @Failure 500 {object} response.ErrorResponse
 // @Router /users/{userId}/music-status [get]
