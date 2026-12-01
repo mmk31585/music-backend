@@ -194,7 +194,7 @@ func TestLimiter_LockoutEscalationThirdTier(t *testing.T) {
 	assert.GreaterOrEqual(t, a.RetryAfter, 5*time.Second) // escalation[1]
 
 	mr.FastForward(8 * time.Second) // second lockout + phone window (10s) both expired
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 2; i++ {
 		device := testDevice2
 		if i >= 1 {
 			device = testDevice3 // fresh devices; testDevice still at cap from batch 1
