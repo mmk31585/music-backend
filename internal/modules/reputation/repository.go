@@ -6,7 +6,7 @@ import (
 	"errors"
 	"net/http"
 
-	apperrors "music/internal/common/errors"
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
 
 	"github.com/jmoiron/sqlx"
 )

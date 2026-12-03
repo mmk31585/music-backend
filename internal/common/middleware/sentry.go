@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"music/internal/platform/web"
+	"github.com/mmk31585/music-backend/internal/platform/web"
 
 	sentrygo "github.com/getsentry/sentry-go"
 	sentrygin "github.com/getsentry/sentry-go/gin"

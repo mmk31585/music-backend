@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"strings"
 
-	"music/internal/config"
+	"github.com/mmk31585/music-backend/internal/config"
 )
 
 type SimilarTrackResult struct {

@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/mmk31585/music-backend/internal/common/middleware"
 	"github.com/redis/go-redis/v9"
-	"music/internal/common/middleware"
 )
 
 func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFunc, adminMW gin.HandlerFunc, rdb *redis.Client) {
@@ -15,8 +15,6 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFun
 	auth := rg.Group("/auth")
 	{
 		auth.POST("/register", middleware.RateLimitIP(rdb, 3, time.Minute), middleware.RateLimitPhone(rdb, 5, time.Minute), handler.Register)
-		auth.POST("/login", middleware.RateLimitIP(rdb, 5, time.Minute), middleware.RateLimitPhone(rdb, 10, time.Minute), handler.Login)
-		auth.POST("/forgot-password", middleware.RateLimitIP(rdb, 3, time.Minute), middleware.RateLimitPhone(rdb, 5, time.Minute), handler.ForgotPassword)
 		auth.POST("/refresh", middleware.RateLimitIP(rdb, 5, time.Minute), middleware.RateLimitPhone(rdb, 5, time.Minute), handler.Refresh)
 		auth.POST("/logout", authMW, handler.Logout)
 
@@ -31,7 +29,6 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFun
 	users.Use(authMW)
 	{
 		users.PUT("/me/profile", handler.UpdateProfile)
-		users.PUT("/me/password", handler.ChangePassword)
 	}
 
 	// Session management (authenticated) — /sessions, not /auth/sessions

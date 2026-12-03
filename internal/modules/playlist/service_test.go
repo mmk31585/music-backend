@@ -49,16 +49,16 @@ func (m *mockRepo) ListUserPlaylists(ctx context.Context, userID uuid.UUID) ([]P
 	return args.Get(0).([]PlaylistListItemResponse), args.Error(1)
 }
 
-func (m *mockRepo) AddTrack(ctx context.Context, playlistID, trackID uuid.UUID) error {
-	return m.Called(ctx, playlistID, trackID).Error(0)
+func (m *mockRepo) AddTrack(ctx context.Context, playlistID, trackID, userID uuid.UUID) error {
+	return m.Called(ctx, playlistID, trackID, userID).Error(0)
 }
 
-func (m *mockRepo) RemoveTrack(ctx context.Context, playlistID, trackID uuid.UUID) error {
-	return m.Called(ctx, playlistID, trackID).Error(0)
+func (m *mockRepo) RemoveTrack(ctx context.Context, playlistID, trackID, userID uuid.UUID) error {
+	return m.Called(ctx, playlistID, trackID, userID).Error(0)
 }
 
-func (m *mockRepo) ReorderTrack(ctx context.Context, playlistID, trackID uuid.UUID, newPosition int) error {
-	return m.Called(ctx, playlistID, trackID, newPosition).Error(0)
+func (m *mockRepo) ReorderTrack(ctx context.Context, playlistID, trackID uuid.UUID, newPosition int, userID uuid.UUID) error {
+	return m.Called(ctx, playlistID, trackID, newPosition, userID).Error(0)
 }
 
 func (m *mockRepo) IsCollaborator(ctx context.Context, playlistID, userID string) (bool, error) {
@@ -291,7 +291,7 @@ func TestAddTrack_Success(t *testing.T) {
 	p := Playlist{ID: uid1, UserID: uid2}
 
 	m.On("GetPlaylistByID", mock.Anything, uid1).Return(p, nil)
-	m.On("AddTrack", mock.Anything, uid1, uid3).Return(nil)
+	m.On("AddTrack", mock.Anything, uid1, uid3, uid2).Return(nil)
 
 	err := svc.AddTrack(context.Background(), uid1, uid2, uid3)
 
@@ -318,7 +318,7 @@ func TestAddTrack_RepoError(t *testing.T) {
 	p := Playlist{ID: uid1, UserID: uid2}
 
 	m.On("GetPlaylistByID", mock.Anything, uid1).Return(p, nil)
-	m.On("AddTrack", mock.Anything, uid1, uid3).Return(errors.New("db error"))
+	m.On("AddTrack", mock.Anything, uid1, uid3, uid2).Return(errors.New("db error"))
 
 	err := svc.AddTrack(context.Background(), uid1, uid2, uid3)
 
@@ -333,7 +333,7 @@ func TestRemoveTrack_Success(t *testing.T) {
 	p := Playlist{ID: uid1, UserID: uid2}
 
 	m.On("GetPlaylistByID", mock.Anything, uid1).Return(p, nil)
-	m.On("RemoveTrack", mock.Anything, uid1, uid3).Return(nil)
+	m.On("RemoveTrack", mock.Anything, uid1, uid3, uid2).Return(nil)
 
 	err := svc.RemoveTrack(context.Background(), uid1, uid2, uid3)
 
@@ -348,7 +348,7 @@ func TestRemoveTrack_NotFound(t *testing.T) {
 	p := Playlist{ID: uid1, UserID: uid2}
 
 	m.On("GetPlaylistByID", mock.Anything, uid1).Return(p, nil)
-	m.On("RemoveTrack", mock.Anything, uid1, uid3).Return(ErrPlaylistTrackNotFound)
+	m.On("RemoveTrack", mock.Anything, uid1, uid3, uid2).Return(ErrPlaylistTrackNotFound)
 
 	err := svc.RemoveTrack(context.Background(), uid1, uid2, uid3)
 
@@ -363,7 +363,7 @@ func TestReorderTrack_Success(t *testing.T) {
 	p := Playlist{ID: uid1, UserID: uid2}
 
 	m.On("GetPlaylistByID", mock.Anything, uid1).Return(p, nil)
-	m.On("ReorderTrack", mock.Anything, uid1, uid3, 2).Return(nil)
+	m.On("ReorderTrack", mock.Anything, uid1, uid3, 2, uid2).Return(nil)
 
 	err := svc.ReorderTrack(context.Background(), uid1, uid2, uid3, 2)
 
@@ -378,7 +378,7 @@ func TestReorderTrack_InvalidPosition(t *testing.T) {
 	p := Playlist{ID: uid1, UserID: uid2}
 
 	m.On("GetPlaylistByID", mock.Anything, uid1).Return(p, nil)
-	m.On("ReorderTrack", mock.Anything, uid1, uid3, 0).Return(ErrInvalidTrackPosition)
+	m.On("ReorderTrack", mock.Anything, uid1, uid3, 0, uid2).Return(ErrInvalidTrackPosition)
 
 	err := svc.ReorderTrack(context.Background(), uid1, uid2, uid3, 0)
 

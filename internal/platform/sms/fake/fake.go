@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"music/internal/platform/sms"
+	"github.com/mmk31585/music-backend/internal/platform/sms"
 )
 
 // FakeMessage records one outbound OTP send attempt.

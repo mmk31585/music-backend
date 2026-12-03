@@ -4,7 +4,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"music/internal/platform/ws"
+	"github.com/mmk31585/music-backend/internal/platform/ws"
 )
 
 // PartyBroadcaster sends real-time listening party events

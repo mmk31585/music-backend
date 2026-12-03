@@ -13,8 +13,8 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
-	"music/internal/platform/circuitbreaker"
-	"music/internal/platform/sms"
+	"github.com/mmk31585/music-backend/internal/platform/circuitbreaker"
+	"github.com/mmk31585/music-backend/internal/platform/sms"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

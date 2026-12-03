@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	apperrors "music/internal/common/errors"
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"

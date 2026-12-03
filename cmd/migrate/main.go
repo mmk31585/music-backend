@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"os"
 
-	"music/internal/platform/database"
+	"github.com/mmk31585/music-backend/internal/platform/database"
 )
 
 // resolveURL picks the first non-empty Postgres connection string from the

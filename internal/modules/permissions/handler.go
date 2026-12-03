@@ -6,8 +6,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	apperrors "music/internal/common/errors"
-	"music/internal/common/response"
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
+	"github.com/mmk31585/music-backend/internal/common/response"
 )
 
 type Handler struct {

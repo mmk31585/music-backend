@@ -10,11 +10,10 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/mmk31585/music-backend/internal/common/phone"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"music/internal/common/phone"
 )
 
 func testConfig() LimiterConfig {

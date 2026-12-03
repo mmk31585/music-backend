@@ -5,7 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"music/internal/platform/web"
+	"github.com/mmk31585/music-backend/internal/platform/web"
 )
 
 func (h *Handler) HomeFeed(c *gin.Context) {

@@ -7,7 +7,7 @@ import (
 	"io"
 	"net/http"
 
-	apperrors "music/internal/common/errors"
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
 )
 
 const maxJSONBodySize = 1 << 20 // 1 MB

@@ -7,7 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"music/internal/platform/web"
+	"github.com/mmk31585/music-backend/internal/platform/web"
 )
 
 type Handler struct {

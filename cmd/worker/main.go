@@ -7,8 +7,7 @@ import (
 	"syscall"
 	"time"
 
-	"music/internal/app"
-
+	"github.com/mmk31585/music-backend/internal/app"
 	"go.uber.org/zap"
 )
 

@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"music/internal/platform/sms"
+	"github.com/mmk31585/music-backend/internal/platform/sms"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

@@ -9,10 +9,10 @@ import (
 	"sync"
 	"testing"
 
-	"music/internal/common/validator"
+	"github.com/mmk31585/music-backend/internal/common/validator"
 
-	apperrors "music/internal/common/errors"
 	"github.com/gin-gonic/gin"
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -96,9 +96,9 @@ func TestOTPRequest_Success(t *testing.T) {
 		Return(&OtpRequestResult{RequestID: "req-1", ExpiresIn: 120, ResendAfter: 60}, nil)
 
 	w := postJSONOTP(t, r, "/api/v1/auth/otp/request", map[string]interface{}{
-		"phone": "+989123456789",
+		"phone":    "+989123456789",
 		"deviceId": "dev1",
-		"purpose": "login",
+		"purpose":  "login",
 	})
 	assert.Equal(t, http.StatusOK, w.Code)
 
@@ -139,9 +139,9 @@ func TestOTPRequest_RateLimited(t *testing.T) {
 		Return(nil, apperrors.New(http.StatusTooManyRequests, "RATE_LIMITED", "rate limited", map[string]interface{}{"retry_after": 60}))
 
 	w := postJSONOTP(t, r, "/api/v1/auth/otp/request", map[string]interface{}{
-		"phone": "+989123456789",
+		"phone":    "+989123456789",
 		"deviceId": "dev1",
-		"purpose": "login",
+		"purpose":  "login",
 	})
 	assert.Equal(t, http.StatusTooManyRequests, w.Code)
 
@@ -257,7 +257,7 @@ func TestOTPResend_InvalidatesOldCode(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 
 	var resp struct {
-		Success bool   `json:"success"`
+		Success bool `json:"success"`
 		Data    struct {
 			RequestID string `json:"requestId"`
 		} `json:"data"`
@@ -328,9 +328,9 @@ func TestOTP_SMSProviderDown(t *testing.T) {
 		Return(nil, apperrors.New(http.StatusServiceUnavailable, "SMS_TEMPORARILY_UNAVAILABLE", "message could not be sent", nil))
 
 	w := postJSONOTP(t, r, "/api/v1/auth/otp/request", map[string]interface{}{
-		"phone": "+989123456789",
+		"phone":    "+989123456789",
 		"deviceId": "dev1",
-		"purpose": "login",
+		"purpose":  "login",
 	})
 	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
 

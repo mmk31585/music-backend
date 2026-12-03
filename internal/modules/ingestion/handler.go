@@ -11,16 +11,15 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	appErr "github.com/mmk31585/music-backend/internal/common/errors"
+	"github.com/mmk31585/music-backend/internal/common/pagination"
+	"github.com/mmk31585/music-backend/internal/common/response"
+	"github.com/mmk31585/music-backend/internal/modules/auth"
+	"github.com/mmk31585/music-backend/internal/modules/ingestion/enrichment"
+	"github.com/mmk31585/music-backend/internal/modules/ingestion/finalization"
+	"github.com/mmk31585/music-backend/internal/modules/lyrics"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 	"go.uber.org/zap"
-
-	appErr "music/internal/common/errors"
-	"music/internal/common/pagination"
-	"music/internal/common/response"
-	"music/internal/modules/auth"
-	"music/internal/modules/ingestion/enrichment"
-	"music/internal/modules/ingestion/finalization"
-	"music/internal/modules/lyrics"
-	platformstorage "music/internal/platform/storage"
 )
 
 // uploadStep labels each phase of the upload flow for structured logs.

@@ -3,7 +3,7 @@ package video
 import (
 	"context"
 
-	"music/internal/platform/events"
+	"github.com/mmk31585/music-backend/internal/platform/events"
 )
 
 // EventHandler subscribes to domain events that affect the video/music-status

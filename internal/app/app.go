@@ -2,15 +2,15 @@ package app
 
 import (
 	"context"
-	"music/internal/platform/events"
 	"net/http"
 	"sync"
 
-	"music/internal/common/validator"
-	"music/internal/config"
+	"github.com/mmk31585/music-backend/internal/platform/events"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/mmk31585/music-backend/internal/common/validator"
+	"github.com/mmk31585/music-backend/internal/config"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )

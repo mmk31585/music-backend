@@ -9,9 +9,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	apperrors "music/internal/common/errors"
-	"music/internal/common/response"
-	"music/internal/modules/auth"
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
+	"github.com/mmk31585/music-backend/internal/common/response"
+	"github.com/mmk31585/music-backend/internal/modules/auth"
 )
 
 // ListComments handles GET /api/v1/videos/:id/comments

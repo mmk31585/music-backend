@@ -2,7 +2,7 @@
 //
 // Usage:
 //
-//	import "music/internal/platform/tracing"
+//	import "github.com/mmk31585/music-backend/internal/platform/tracing"
 //
 //	shutdown, err := tracing.Init(ctx, tracing.Config{
 //	    ServiceName: "music-api",

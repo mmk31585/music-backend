@@ -17,11 +17,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/mmk31585/music-backend/internal/modules/ingestion/enrichment"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 	"github.com/oklog/ulid/v2"
 	"go.uber.org/zap"
-
-	"music/internal/modules/ingestion/enrichment"
-	platformstorage "music/internal/platform/storage"
 )
 
 const (
@@ -83,20 +82,20 @@ func (s *Service) EnrichDraft(ctx context.Context, draftID string, scope ...enri
 }
 
 func (s *Service) enrichAsync(draftID, title, artist, album string, durationSeconds int, scope ...enrichment.EnrichScope) {
-		defer func() {
-			if r := recover(); r != nil {
-				s.logger.Error("enrichment panicked", zap.String("draft_id", draftID), zap.Any("recover", r))
-			}
-		}()
-
-		ctx := context.Background()
-
-		result, err := s.enricher.Enrich(ctx, title, artist, album, durationSeconds, scope...)
-		if err != nil {
-			s.logger.Error("enrichment failed", zap.String("draft_id", draftID), zap.Error(err))
-			_ = s.repo.UpdateDraftStatus(ctx, draftID, DraftStatusEnrichmentFailed)
-			return
+	defer func() {
+		if r := recover(); r != nil {
+			s.logger.Error("enrichment panicked", zap.String("draft_id", draftID), zap.Any("recover", r))
 		}
+	}()
+
+	ctx := context.Background()
+
+	result, err := s.enricher.Enrich(ctx, title, artist, album, durationSeconds, scope...)
+	if err != nil {
+		s.logger.Error("enrichment failed", zap.String("draft_id", draftID), zap.Error(err))
+		_ = s.repo.UpdateDraftStatus(ctx, draftID, DraftStatusEnrichmentFailed)
+		return
+	}
 
 	if result.Spotify != nil {
 		if result.Spotify.AlbumCoverURL != "" {

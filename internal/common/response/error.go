@@ -2,7 +2,7 @@ package response
 
 import (
 	"github.com/gin-gonic/gin"
-	apperrors "music/internal/common/errors"
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
 )
 
 // ErrorResponse represents the standard error payload structure.

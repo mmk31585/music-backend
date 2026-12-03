@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/mmk31585/music-backend/internal/platform/events"
 	"go.uber.org/zap"
-	"music/internal/platform/events"
 )
 
 var (

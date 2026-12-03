@@ -11,11 +11,11 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	apperrors "music/internal/common/errors"
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
 
+	"github.com/mmk31585/music-backend/internal/platform/events"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 	"go.uber.org/zap"
-	"music/internal/platform/events"
-	platformstorage "music/internal/platform/storage"
 )
 
 var (

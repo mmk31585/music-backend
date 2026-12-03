@@ -16,8 +16,8 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
-	"music/internal/pkg/audioinfo"
-	platformstorage "music/internal/platform/storage"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
+	"github.com/mmk31585/music-backend/internal/pkg/audioinfo"
 )
 
 type Config struct {

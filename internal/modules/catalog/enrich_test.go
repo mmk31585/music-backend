@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"music/internal/modules/ingestion/enrichment"
+	"github.com/mmk31585/music-backend/internal/modules/ingestion/enrichment"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"

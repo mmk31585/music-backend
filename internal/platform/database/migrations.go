@@ -9,7 +9,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 
-	"music/migrations"
+	"github.com/mmk31585/music-backend/migrations"
 )
 
 // resolveURL resolves ${VAR} references in a connection string.

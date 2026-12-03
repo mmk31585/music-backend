@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"music/internal/pkg/audioinfo"
+	"github.com/mmk31585/music-backend/internal/pkg/audioinfo"
 
 	"github.com/dhowden/tag"
 )

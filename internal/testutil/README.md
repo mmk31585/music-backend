@@ -20,7 +20,7 @@ The package uses `testcontainers-go` to spin up temporary containers for:
 ```go
 import (
 	"testing"
-	"music/internal/testutil"
+	"github.com/mmk31585/music-backend/testutil"
 )
 
 func TestWithContainers(t *testing.T) {
@@ -52,7 +52,7 @@ For testing HTTP endpoints:
 
 ```go
 import (
-	"music/internal/testutil"
+	"github.com/mmk31585/music-backend/testutil"
 )
 
 func TestAPI(t *testing.T) {

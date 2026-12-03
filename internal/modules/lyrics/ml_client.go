@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"time"
 
-	"music/internal/config"
+	"github.com/mmk31585/music-backend/internal/config"
 )
 
 // MLServiceClient communicates with the moja-ml-service (Python) to enqueue

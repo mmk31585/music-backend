@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strconv"
 
-	appErr "music/internal/common/errors"
-	"music/internal/common/response"
+	appErr "github.com/mmk31585/music-backend/internal/common/errors"
+	"github.com/mmk31585/music-backend/internal/common/response"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"

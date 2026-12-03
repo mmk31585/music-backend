@@ -5,9 +5,9 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/mmk31585/music-backend/internal/modules/playlist"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
-	"music/internal/modules/playlist"
 )
 
 // MockPlaylistSvc satisfies PlaylistCollaborator interface

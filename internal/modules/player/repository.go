@@ -8,7 +8,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 
-	apperrors "music/internal/common/errors"
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
 )
 
 var ErrTrackNotFound = apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "track not found", nil)

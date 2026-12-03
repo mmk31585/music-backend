@@ -2,8 +2,9 @@ package album
 
 import (
 	"errors"
-	"music/internal/modules/catalog/common"
 	"net/http"
+
+	"github.com/mmk31585/music-backend/internal/modules/catalog/common"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"

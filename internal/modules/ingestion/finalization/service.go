@@ -22,8 +22,8 @@ import (
 	"go.uber.org/zap"
 	"golang.org/x/image/draw"
 
-	"music/internal/modules/catalog/common"
-	platformstorage "music/internal/platform/storage"
+	"github.com/mmk31585/music-backend/internal/modules/catalog/common"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 )
 
 const (

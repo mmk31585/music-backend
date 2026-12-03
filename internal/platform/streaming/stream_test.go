@@ -11,7 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"music/internal/platform/storage"
+	"github.com/mmk31585/music-backend/internal/platform/storage"
 )
 
 // mockStorage records GetObjectRange calls and returns a fixed byte slice.

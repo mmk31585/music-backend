@@ -7,10 +7,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/mmk31585/music-backend/internal/common/phone"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
-
-	"music/internal/common/phone"
 )
 
 // Allowed is the result of a Check* call.

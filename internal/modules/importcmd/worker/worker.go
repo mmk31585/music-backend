@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"music/internal/modules/importcmd/acquisition"
-	"music/internal/modules/ingestion"
-	"music/internal/platform/metrics"
+	"github.com/mmk31585/music-backend/internal/modules/importcmd/acquisition"
+	"github.com/mmk31585/music-backend/internal/modules/ingestion"
+	"github.com/mmk31585/music-backend/internal/platform/metrics"
 
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"

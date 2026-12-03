@@ -2,7 +2,6 @@ package middleware
 
 import (
 	"errors"
-	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -24,20 +23,4 @@ func BodyLimit(maxBytes int64) gin.HandlerFunc {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
 		c.Next()
 	}
-}
-
-// safeRead reads at most maxBytes from r, returning ErrBodyTooLarge if more data exists.
-func safeRead(r io.Reader, maxBytes int64) ([]byte, error) {
-	buf := make([]byte, maxBytes+1)
-	n, err := io.ReadFull(r, buf)
-	if err == io.ErrUnexpectedEOF {
-		return buf[:n], nil
-	}
-	if err != nil && err != io.EOF {
-		return nil, err
-	}
-	if n == int(maxBytes+1) {
-		return nil, ErrBodyTooLarge
-	}
-	return buf[:n], nil
 }

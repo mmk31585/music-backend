@@ -4,7 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"music/internal/modules/catalog/common"
+
+	"github.com/mmk31585/music-backend/internal/modules/catalog/common"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"

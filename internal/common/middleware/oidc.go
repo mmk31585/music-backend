@@ -2,7 +2,7 @@ package middleware
 
 import (
 	"github.com/gin-gonic/gin"
-	"music/internal/platform/storage"
+	"github.com/mmk31585/music-backend/internal/platform/storage"
 )
 
 // OIDCTokenMiddleware extracts the Vercel OIDC token from the

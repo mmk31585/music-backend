@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"music/internal/platform/fuzzy"
+	"github.com/mmk31585/music-backend/internal/platform/fuzzy"
 )
 
 func Deduplicate(results []Result) []Result {

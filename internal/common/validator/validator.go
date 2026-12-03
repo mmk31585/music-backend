@@ -1,12 +1,11 @@
 package validator
 
 import (
+	"net/http"
 	"strings"
 
-	apperrors "music/internal/common/errors"
-	"net/http"
-
 	govalidator "github.com/go-playground/validator/v10"
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
 )
 
 type Validator struct {

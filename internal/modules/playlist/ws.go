@@ -3,7 +3,7 @@ package playlist
 import (
 	"time"
 
-	"music/internal/platform/ws"
+	"github.com/mmk31585/music-backend/internal/platform/ws"
 
 	"github.com/google/uuid"
 )

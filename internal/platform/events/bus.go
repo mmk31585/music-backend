@@ -306,6 +306,7 @@ func eventFromOutbox(oe OutboxEvent) (Event, error) {
 		Source         string     `json:"source"`
 		Name           string     `json:"name"`
 		Email          string     `json:"email"`
+		Phone          string     `json:"phone,omitempty"`
 		IsPublic       bool       `json:"is_public"`
 		Plan           string     `json:"plan"`
 		Amount         int64      `json:"amount"`
@@ -361,6 +362,7 @@ func eventFromOutbox(oe OutboxEvent) (Event, error) {
 			BaseEvent: base,
 			UserID:    uuidOrZero(p.UserID),
 			Email:     p.Email,
+			Phone:     p.Phone,
 			Name:      p.Name,
 		}, nil
 	}

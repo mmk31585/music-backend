@@ -3,9 +3,10 @@ package artist
 import (
 	"errors"
 	"fmt"
-	"music/internal/modules/catalog/common"
 	"net/http"
 	"strings"
+
+	"github.com/mmk31585/music-backend/internal/modules/catalog/common"
 
 	"github.com/gin-gonic/gin"
 )

@@ -14,8 +14,8 @@ import (
 
 	"go.uber.org/zap"
 
-	"music/internal/platform/circuitbreaker"
-	"music/internal/platform/sms"
+	"github.com/mmk31585/music-backend/internal/platform/circuitbreaker"
+	"github.com/mmk31585/music-backend/internal/platform/sms"
 )
 
 const (

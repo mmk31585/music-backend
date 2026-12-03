@@ -6,14 +6,13 @@ import (
 	"net/http"
 	"time"
 
-	album "music/internal/modules/catalog/album"
-	artistpkg "music/internal/modules/catalog/artist"
-	"music/internal/modules/catalog/track"
-	"music/internal/modules/ingestion/enrichment"
-	lyricsMod "music/internal/modules/lyrics"
-
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/mmk31585/music-backend/internal/modules/catalog/album"
+	artistpkg "github.com/mmk31585/music-backend/internal/modules/catalog/artist"
+	"github.com/mmk31585/music-backend/internal/modules/catalog/track"
+	"github.com/mmk31585/music-backend/internal/modules/ingestion/enrichment"
+	lyricsMod "github.com/mmk31585/music-backend/internal/modules/lyrics"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )

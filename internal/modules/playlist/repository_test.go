@@ -93,6 +93,7 @@ func TestRepository_AddTrack(t *testing.T) {
 
 	playlistID := uuid.New()
 	trackID := uuid.New()
+	userID := uuid.New()
 
 	mock.ExpectBegin()
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT 1 FROM playlist_tracks WHERE playlist_id = $1 FOR UPDATE`)).
@@ -101,8 +102,8 @@ func TestRepository_AddTrack(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT EXISTS(SELECT 1 FROM tracks WHERE id = $1)`)).
 		WithArgs(trackID).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT 1 FROM playlists WHERE id = $1 FOR UPDATE`)).
-		WithArgs(playlistID).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 FOR UPDATE`)).
+		WithArgs(playlistID, userID).
 		WillReturnRows(sqlmock.NewRows([]string{"1"}).AddRow(1))
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT COALESCE(MAX(position), 0) + 1 FROM playlist_tracks WHERE playlist_id = $1`)).
 		WithArgs(playlistID).
@@ -112,7 +113,7 @@ func TestRepository_AddTrack(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectCommit()
 
-	err = repo.AddTrack(context.Background(), playlistID, trackID)
+	err = repo.AddTrack(context.Background(), playlistID, trackID, userID)
 	require.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

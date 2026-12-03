@@ -3,20 +3,18 @@ package otp
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"time"
 
-	apperrors "music/internal/common/errors"
-	"net/http"
-
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
+	"github.com/mmk31585/music-backend/internal/common/phone"
+	"github.com/mmk31585/music-backend/internal/modules/auth"
+	"github.com/mmk31585/music-backend/internal/platform/sms"
+	"github.com/mmk31585/music-backend/internal/platform/sms/limiter"
 	"go.uber.org/zap"
-
-	"music/internal/common/phone"
-	"music/internal/modules/auth"
-	"music/internal/platform/sms"
-	"music/internal/platform/sms/limiter"
 )
 
 // OTPFlowService orchestrates phone+OTP authentication: request/resend/verify,
@@ -394,7 +392,7 @@ func (s *OTPFlowService) LinkPhone(ctx context.Context, userID, phoneNumber, cod
 
 	// Update user's phone number
 	return s.authRepo.UpdateUser(ctx, userID, map[string]any{
-		"phone":            e164,
+		"phone":             e164,
 		"phone_verified_at": time.Now(),
 	})
 }

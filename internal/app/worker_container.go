@@ -6,18 +6,17 @@ import (
 	"path/filepath"
 	"sync"
 
-	catalogTrack "music/internal/modules/catalog/track"
-	"music/internal/modules/importcmd/acquisition"
-	importworker "music/internal/modules/importcmd/worker"
-	"music/internal/modules/ingestion"
-	"music/internal/modules/ingestion/enrichment"
-	platformstorage "music/internal/platform/storage"
-	"music/internal/workers/analytics"
-	"music/internal/workers/cleanup"
-	"music/internal/workers/recommendation"
-
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
+	catalogTrack "github.com/mmk31585/music-backend/internal/modules/catalog/track"
+	"github.com/mmk31585/music-backend/internal/modules/importcmd/acquisition"
+	"github.com/mmk31585/music-backend/internal/modules/importcmd/worker"
+	"github.com/mmk31585/music-backend/internal/modules/ingestion"
+	"github.com/mmk31585/music-backend/internal/modules/ingestion/enrichment"
+	"github.com/mmk31585/music-backend/internal/platform/storage"
+	"github.com/mmk31585/music-backend/internal/workers/analytics"
+	"github.com/mmk31585/music-backend/internal/workers/cleanup"
+	"github.com/mmk31585/music-backend/internal/workers/recommendation"
 	"go.uber.org/zap"
 )
 
@@ -58,7 +57,7 @@ func (c *WorkerContainer) buildWorkers() {
 		downloadDir = filepath.Join(os.TempDir(), "music-imports")
 	}
 
-	dlSvc := importworker.NewDownloadService(proxy)
+	dlSvc := worker.NewDownloadService(proxy)
 	acqSvc := acquisition.NewService(c.App.Logger, proxy)
 
 	sqlDB := stdlib.OpenDBFromPool(c.App.DB)
@@ -80,13 +79,13 @@ func (c *WorkerContainer) buildWorkers() {
 	lrcClient := enrichment.NewLRCLibClient()
 	enricher := enrichment.NewEnricher(mbClient, lfmClient, spotClient, lrcClient, c.App.Logger)
 
-	storageClient, err := platformstorage.New(c.App.ctx, platformstorage.Config{
+	storageClient, err := storage.New(c.App.ctx, storage.Config{
 		Driver: c.App.Config.Storage.Driver,
-		Local: platformstorage.LocalConfig{
+		Local: storage.LocalConfig{
 			BaseDir: c.App.Config.Storage.Local.BaseDir,
 			BaseURL: c.App.Config.Storage.Local.BaseURL,
 		},
-		S3: platformstorage.S3Config{
+		S3: storage.S3Config{
 			Bucket:          c.App.Config.Storage.S3.Bucket,
 			Region:          c.App.Config.Storage.S3.Region,
 			Endpoint:        c.App.Config.Storage.S3.Endpoint,
@@ -106,7 +105,7 @@ func (c *WorkerContainer) buildWorkers() {
 
 	ingestionSvc := ingestion.NewService(storageClient, ingestionRepo, enricher, trackSvc, c.App.Logger)
 
-	c.ImportWorker = importworker.NewImportWorker(
+	c.ImportWorker = worker.NewImportWorker(
 		c.App.Logger,
 		c.App.Redis,
 		dlSvc,

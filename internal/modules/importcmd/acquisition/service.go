@@ -5,8 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"music/internal/platform/metrics"
-
+	"github.com/mmk31585/music-backend/internal/platform/metrics"
 	"go.uber.org/zap"
 )
 

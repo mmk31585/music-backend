@@ -2,9 +2,8 @@ package media
 
 import (
 	"github.com/gin-gonic/gin"
+	"github.com/mmk31585/music-backend/internal/common/middleware"
 	"github.com/redis/go-redis/v9"
-
-	"music/internal/common/middleware"
 )
 
 func RegisterPublicRoutes(rg *gin.RouterGroup, h *Handler, rdb *redis.Client) {

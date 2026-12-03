@@ -7,10 +7,10 @@ import (
 	"sync"
 	"time"
 
-	"music/internal/platform/cache"
-	"music/internal/platform/circuitbreaker"
-	"music/internal/platform/fuzzy"
-	"music/internal/platform/metrics"
+	"github.com/mmk31585/music-backend/internal/platform/cache"
+	"github.com/mmk31585/music-backend/internal/platform/circuitbreaker"
+	"github.com/mmk31585/music-backend/internal/platform/fuzzy"
+	"github.com/mmk31585/music-backend/internal/platform/metrics"
 
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"

@@ -1,6 +1,6 @@
 package player
 
-import "music/internal/common/response"
+import "github.com/mmk31585/music-backend/internal/common/response"
 
 // ErrorResponse is an alias for the standard error response
 type ErrorResponse = response.ErrorResponse

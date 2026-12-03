@@ -12,7 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 
-	platformstorage "music/internal/platform/storage"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 )
 
 // Repository fetches media asset metadata for public (unauthenticated) access.

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"net/http"
 
-	apperrors "music/internal/common/errors"
-	"music/internal/platform/events"
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
+	"github.com/mmk31585/music-backend/internal/platform/events"
 
 	"github.com/google/uuid"
 )
@@ -164,7 +164,7 @@ func (s *Service) AttachFile(ctx context.Context, draftID, userID, storageKey, f
 	if draft.UploadedBy != userID {
 		return apperrors.New(http.StatusForbidden, apperrors.CodeForbidden, "not your draft", nil)
 	}
-	return s.repo.AttachFile(ctx, draftID, storageKey, fileURL, fileSize)
+	return s.repo.AttachFile(ctx, draftID, userID, storageKey, fileURL, fileSize)
 }
 
 func (s *Service) AttachCover(ctx context.Context, draftID, userID, storageKey, fileURL string) error {

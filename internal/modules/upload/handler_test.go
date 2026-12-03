@@ -17,9 +17,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	apperrors "music/internal/common/errors"
-	"music/internal/common/response"
-	platformstorage "music/internal/platform/storage"
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
+	"github.com/mmk31585/music-backend/internal/common/response"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 )
 
 type mockService struct {

@@ -13,10 +13,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	apperrors "music/internal/common/errors"
-	"music/internal/common/response"
-	"music/internal/modules/auth"
-	"music/internal/modules/catalog/common"
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
+	"github.com/mmk31585/music-backend/internal/common/response"
+	"github.com/mmk31585/music-backend/internal/modules/auth"
+	"github.com/mmk31585/music-backend/internal/modules/catalog/common"
 )
 
 type Handler struct {

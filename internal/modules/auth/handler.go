@@ -10,28 +10,24 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
+	"github.com/mmk31585/music-backend/internal/common/response"
+	"github.com/mmk31585/music-backend/internal/common/validator"
 	"go.uber.org/zap"
-
-	apperrors "music/internal/common/errors"
-	"music/internal/common/response"
-	"music/internal/common/validator"
 )
 
 // ServiceInterface defines the service methods needed by the HTTP handler.
 type ServiceInterface interface {
 	Register(ctx context.Context, req RegisterRequest, userAgent, ipAddress string) (AuthResponse, error)
-	Login(ctx context.Context, req LoginRequest, userAgent, ipAddress string) (AuthResponse, error)
 	Refresh(ctx context.Context, req RefreshRequest, userAgent, ipAddress string) (AuthResponse, error)
 	Logout(ctx context.Context, req LogoutRequest) error
 	BlockAccessToken(ctx context.Context, tokenString string) error
-	ForgotPassword(ctx context.Context, email string) error
 	Me(ctx context.Context, userID string) (MeResponse, error)
 	AdminListUsers(ctx context.Context, params ListUsersParams) (AdminListUsersResponse, error)
 	AdminGetUser(ctx context.Context, id string) (AdminUserItem, error)
 	AdminUpdateUser(ctx context.Context, id string, req AdminUpdateUserRequest) (AdminUserItem, error)
 	AdminDeleteUser(ctx context.Context, id string) error
 	UpdateProfile(ctx context.Context, userID string, req UpdateProfileRequest) error
-	ChangePassword(ctx context.Context, userID string, req ChangePasswordRequest) error
 	GetPublicProfile(ctx context.Context, id string) (*User, error)
 	ListSessions(ctx context.Context, userID string) ([]AuthSession, error)
 	DeleteSession(ctx context.Context, sessionID string) error
@@ -105,42 +101,6 @@ func (h *Handler) Register(c *gin.Context) {
 	}
 
 	response.Success(c, http.StatusCreated, "registered successfully", result)
-}
-
-// Login godoc
-// @Summary Log in user
-// @Description Authenticates a user and returns access and refresh token information.
-// @Tags auth
-// @Accept json
-// @Produce json
-// @Param request body LoginRequest true "Login payload"
-// @Success 200 {object} response.SuccessResponse
-// @Failure 400 {object} response.ErrorResponse
-// @Failure 401 {object} response.ErrorResponse
-// @Failure 500 {object} response.ErrorResponse
-// @Router /auth/login [post]
-func (h *Handler) Login(c *gin.Context) {
-	var req LoginRequest
-
-	if err := c.ShouldBindJSON(&req); err != nil {
-		h.logger.Warn("login bind error", zap.Error(err))
-		// Return 400 BadRequest for malformed/empty bodies, not 500
-		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
-		return
-	}
-
-	if err := h.validator.Struct(req); err != nil {
-		response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
-		return
-	}
-
-	result, err := h.service.Login(c.Request.Context(), req, c.Request.UserAgent(), clientIP(c))
-	if err != nil {
-		response.Error(c, err)
-		return
-	}
-
-	response.Success(c, http.StatusOK, "logged in successfully", result)
 }
 
 // Refresh godoc
@@ -218,30 +178,6 @@ func (h *Handler) Logout(c *gin.Context) {
 	}
 
 	response.Success[any](c, http.StatusOK, "logged out successfully", nil)
-}
-
-// ForgotPassword godoc
-// @Summary Request password reset
-// @Description Sends a password reset email if the account exists. Always returns success to prevent email enumeration.
-// @Tags auth
-// @Accept json
-// @Produce json
-// @Param request body ForgotPasswordRequest true "Email to send reset link to"
-// @Success 200 {object} response.SuccessResponse
-// @Router /auth/forgot-password [post]
-func (h *Handler) ForgotPassword(c *gin.Context) {
-	var req ForgotPasswordRequest
-
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
-		return
-	}
-
-	// Always return success to prevent email enumeration.
-	// The actual email sending should be implemented in the service layer.
-	_ = h.service.ForgotPassword(c.Request.Context(), req.Email)
-
-	response.Success[any](c, http.StatusOK, "if the account exists, a password reset link has been sent", nil)
 }
 
 // Me godoc
@@ -549,10 +485,10 @@ func (h *Handler) AdminAuditLogsHandler(c *gin.Context) {
 	}
 
 	response.Success(c, http.StatusOK, "audit logs retrieved", AuditLogsResponse{
-		Items:     items,
-		Total:     total,
-		Page:      page,
-		PageSize:  pageSize,
+		Items:    items,
+		Total:    total,
+		Page:     page,
+		PageSize: pageSize,
 	})
 }
 
@@ -743,27 +679,6 @@ func (h *Handler) UpdateProfile(c *gin.Context) {
 	}
 
 	response.Success(c, http.StatusOK, "profile updated", result)
-}
-
-func (h *Handler) ChangePassword(c *gin.Context) {
-	userID := UserIDFromContext(c)
-	if userID == "" {
-		response.Error(c, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "authentication required", nil))
-		return
-	}
-
-	var req ChangePasswordRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body", nil))
-		return
-	}
-
-	if err := h.service.ChangePassword(c.Request.Context(), userID, req); err != nil {
-		response.Error(c, err)
-		return
-	}
-
-	response.Success[any](c, http.StatusOK, "password changed", nil)
 }
 
 func (h *Handler) GetPublicProfile(c *gin.Context) {

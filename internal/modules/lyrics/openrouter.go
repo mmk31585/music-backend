@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"music/internal/config"
+	"github.com/mmk31585/music-backend/internal/config"
 )
 
 // OpenRouterClient communicates with OpenRouter's OpenAI-compatible API

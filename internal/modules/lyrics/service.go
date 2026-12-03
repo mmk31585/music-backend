@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"music/internal/modules/lyrics/lrc"
+	"github.com/mmk31585/music-backend/internal/modules/lyrics/lrc"
 )
 
 var (

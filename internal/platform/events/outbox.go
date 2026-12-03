@@ -57,6 +57,7 @@ func NewOutboxEvent(event Event) OutboxEvent {
 	case UserRegisteredEvent:
 		payload["user_id"] = e.UserID.String()
 		payload["email"] = e.Email
+		payload["phone"] = e.Phone
 		payload["name"] = e.Name
 	}
 

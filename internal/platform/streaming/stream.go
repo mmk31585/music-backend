@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"music/internal/platform/storage"
+	"github.com/mmk31585/music-backend/internal/platform/storage"
 )
 
 // Source describes a media asset to be streamed.

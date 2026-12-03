@@ -114,6 +114,7 @@ type UserRegisteredEvent struct {
 
 	UserID uuid.UUID `json:"user_id"`
 	Email  string    `json:"email"`
+	Phone  string    `json:"phone,omitempty"`
 	Name   string    `json:"name"`
 }
 

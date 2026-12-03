@@ -12,7 +12,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"go.uber.org/zap"
 
-	platformstorage "music/internal/platform/storage"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 )
 
 type mockStorage struct {

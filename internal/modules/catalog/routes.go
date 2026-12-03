@@ -2,12 +2,11 @@ package catalog
 
 import (
 	"github.com/gin-gonic/gin"
-
-	"music/internal/modules/catalog/album"
-	"music/internal/modules/catalog/artist"
-	"music/internal/modules/catalog/genre"
-	"music/internal/modules/catalog/stats"
-	"music/internal/modules/catalog/track"
+	"github.com/mmk31585/music-backend/internal/modules/catalog/album"
+	"github.com/mmk31585/music-backend/internal/modules/catalog/artist"
+	"github.com/mmk31585/music-backend/internal/modules/catalog/genre"
+	"github.com/mmk31585/music-backend/internal/modules/catalog/stats"
+	"github.com/mmk31585/music-backend/internal/modules/catalog/track"
 )
 
 type Handlers struct {

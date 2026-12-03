@@ -7,64 +7,63 @@ import (
 	"path/filepath"
 	"time"
 
-	"music/internal/common/middleware"
-	"music/internal/modules/ai"
-	"music/internal/modules/analytics"
-	"music/internal/modules/auth"
-	"music/internal/modules/auth/otp"
-	"music/internal/modules/cacheadmin"
-	"music/internal/modules/catalog"
-	"music/internal/modules/catalog/album"
-	artist "music/internal/modules/catalog/artist"
-	"music/internal/modules/catalog/genre"
-	"music/internal/modules/catalog/stats"
-	"music/internal/modules/catalog/track"
-	"music/internal/modules/contribution"
-	"music/internal/modules/covers"
-	"music/internal/modules/creator"
-	"music/internal/modules/dashboard"
-	"music/internal/modules/features"
-	"music/internal/modules/follow"
-	"music/internal/modules/gamification"
-	"music/internal/modules/health"
-	"music/internal/modules/history"
-	"music/internal/modules/importcmd"
-	"music/internal/modules/importcmd/acquisition"
-	importsearch "music/internal/modules/importcmd/search"
-	importworker "music/internal/modules/importcmd/worker"
-	"music/internal/modules/ingestion"
-	"music/internal/modules/ingestion/enrichment"
-	"music/internal/modules/ingestion/finalization"
-	"music/internal/modules/library"
-	"music/internal/modules/lyrics"
-	"music/internal/modules/media"
-	"music/internal/modules/moderation"
-	"music/internal/modules/notification"
-	"music/internal/modules/permissions"
-	"music/internal/modules/player"
-	"music/internal/modules/playlist"
-	publicmedia "music/internal/modules/public/media"
-	"music/internal/modules/queue"
-	"music/internal/modules/reactions"
-	"music/internal/modules/recommendation"
-	"music/internal/modules/reputation"
-	"music/internal/modules/search"
-	"music/internal/modules/social"
-	"music/internal/modules/subscription"
-	"music/internal/modules/upload"
-	"music/internal/modules/video"
-	"music/internal/platform/events"
-	"music/internal/platform/sms"
-	smsfake "music/internal/platform/sms/fake"
-	smskavenegar "music/internal/platform/sms/kavenegar"
-	"music/internal/platform/sms/limiter"
-	platformstorage "music/internal/platform/storage"
-	"music/internal/platform/streaming"
-	"music/internal/platform/ws"
-
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
+	"github.com/mmk31585/music-backend/internal/common/middleware"
+	"github.com/mmk31585/music-backend/internal/modules/ai"
+	"github.com/mmk31585/music-backend/internal/modules/analytics"
+	"github.com/mmk31585/music-backend/internal/modules/auth"
+	"github.com/mmk31585/music-backend/internal/modules/auth/otp"
+	"github.com/mmk31585/music-backend/internal/modules/cacheadmin"
+	"github.com/mmk31585/music-backend/internal/modules/catalog"
+	"github.com/mmk31585/music-backend/internal/modules/catalog/album"
+	"github.com/mmk31585/music-backend/internal/modules/catalog/artist"
+	"github.com/mmk31585/music-backend/internal/modules/catalog/genre"
+	"github.com/mmk31585/music-backend/internal/modules/catalog/stats"
+	"github.com/mmk31585/music-backend/internal/modules/catalog/track"
+	"github.com/mmk31585/music-backend/internal/modules/contribution"
+	"github.com/mmk31585/music-backend/internal/modules/covers"
+	"github.com/mmk31585/music-backend/internal/modules/creator"
+	"github.com/mmk31585/music-backend/internal/modules/dashboard"
+	"github.com/mmk31585/music-backend/internal/modules/features"
+	"github.com/mmk31585/music-backend/internal/modules/follow"
+	"github.com/mmk31585/music-backend/internal/modules/gamification"
+	"github.com/mmk31585/music-backend/internal/modules/health"
+	"github.com/mmk31585/music-backend/internal/modules/history"
+	"github.com/mmk31585/music-backend/internal/modules/importcmd"
+	"github.com/mmk31585/music-backend/internal/modules/importcmd/acquisition"
+	importsearch "github.com/mmk31585/music-backend/internal/modules/importcmd/search"
+	importworker "github.com/mmk31585/music-backend/internal/modules/importcmd/worker"
+	"github.com/mmk31585/music-backend/internal/modules/ingestion"
+	"github.com/mmk31585/music-backend/internal/modules/ingestion/enrichment"
+	"github.com/mmk31585/music-backend/internal/modules/ingestion/finalization"
+	"github.com/mmk31585/music-backend/internal/modules/library"
+	"github.com/mmk31585/music-backend/internal/modules/lyrics"
+	"github.com/mmk31585/music-backend/internal/modules/media"
+	"github.com/mmk31585/music-backend/internal/modules/moderation"
+	"github.com/mmk31585/music-backend/internal/modules/notification"
+	"github.com/mmk31585/music-backend/internal/modules/permissions"
+	"github.com/mmk31585/music-backend/internal/modules/player"
+	"github.com/mmk31585/music-backend/internal/modules/playlist"
+	publicmedia "github.com/mmk31585/music-backend/internal/modules/public/media"
+	"github.com/mmk31585/music-backend/internal/modules/queue"
+	"github.com/mmk31585/music-backend/internal/modules/reactions"
+	"github.com/mmk31585/music-backend/internal/modules/recommendation"
+	"github.com/mmk31585/music-backend/internal/modules/reputation"
+	"github.com/mmk31585/music-backend/internal/modules/search"
+	"github.com/mmk31585/music-backend/internal/modules/social"
+	"github.com/mmk31585/music-backend/internal/modules/subscription"
+	"github.com/mmk31585/music-backend/internal/modules/upload"
+	"github.com/mmk31585/music-backend/internal/modules/video"
+	"github.com/mmk31585/music-backend/internal/platform/events"
+	"github.com/mmk31585/music-backend/internal/platform/sms"
+	smsfake "github.com/mmk31585/music-backend/internal/platform/sms/fake"
+	smskavenegar "github.com/mmk31585/music-backend/internal/platform/sms/kavenegar"
+	"github.com/mmk31585/music-backend/internal/platform/sms/limiter"
+	"github.com/mmk31585/music-backend/internal/platform/storage"
+	"github.com/mmk31585/music-backend/internal/platform/streaming"
+	"github.com/mmk31585/music-backend/internal/platform/ws"
 	opensearch "github.com/opensearch-project/opensearch-go"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
@@ -81,7 +80,7 @@ type Container struct {
 	enrichCtx  context.Context
 	enrichDone context.CancelFunc
 
-	Storage platformstorage.Storage
+	Storage storage.Storage
 
 	AuthMW         gin.HandlerFunc
 	OptionalAuthMW gin.HandlerFunc
@@ -96,7 +95,7 @@ type Container struct {
 
 	AuthService *auth.Service
 	AuthHandler *auth.Handler
-	OTPFlow *otp.OTPFlowService
+	OTPFlow     *otp.OTPFlowService
 
 	PermissionService *permissions.Service
 	PermissionHandler *permissions.Handler
@@ -304,13 +303,13 @@ func (c *Container) buildFeatures(a *App) {
 }
 
 func (c *Container) buildStorage(a *App) {
-	storageClient, err := platformstorage.New(a.ctx, platformstorage.Config{
+	storageClient, err := storage.New(a.ctx, storage.Config{
 		Driver: a.Config.Storage.Driver,
-		Local: platformstorage.LocalConfig{
+		Local: storage.LocalConfig{
 			BaseDir: a.Config.Storage.Local.BaseDir,
 			BaseURL: a.Config.Storage.Local.BaseURL,
 		},
-		S3: platformstorage.S3Config{
+		S3: storage.S3Config{
 			Bucket:          a.Config.Storage.S3.Bucket,
 			Region:          a.Config.Storage.S3.Region,
 			Endpoint:        a.Config.Storage.S3.Endpoint,

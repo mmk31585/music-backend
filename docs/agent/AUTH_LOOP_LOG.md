@@ -265,3 +265,47 @@ Doing Slice 1 now: migration + model + repository session methods.
 
 - gofmt, go vet ./..., go build ./..., make test (race)
 - Contract: docs/swagger.json unchanged (no API yet in slice 1)
+
+## T-08 Plan (Account lifecycle + audit_logs) — BUILDER
+
+Orientation: GREEN on main. T-02/T-03/T-04/T-05/T-06/T-07 committed. `make test` EXIT=0, `go vet ./...` EXIT=0, `go build ./...` EXIT=0.
+
+## Files to touch (T-08)
+
+1. `migrations/000071_create_audit_logs.sql` (new additive): audit_logs table (id UUID PK, user_id nullable FK users, actor_id nullable FK users, event_type VARCHAR NOT NULL, ip VARCHAR, user_agent TEXT, metadata JSONB, created_at TIMESTAMPTZ); indexes on user_id, actor_id, event_type, created_at.
+
+2. `internal/modules/auth/audit.go` — extend existing AuditRecorder interface with `RecordWithTx(ctx, tx, eventType, userID, actorID, details)`; add `auditLogsRecorder` struct implementing it via DB insert; config flag `AuditLogEnabled` (default ON). Sanitization: metadata allowlist only; phone stored masked/HMAC never plaintext.
+
+3. `internal/config/auth.go` — add `AuditLogEnabled bool` (default true) field.
+
+4. `internal/modules/auth/repository.go` — `FindUserByID` already exists; add `UpdateUserStatus(ctx, id, status, reason)`; keep `is_active` in sync with `status`.
+
+5. `internal/modules/auth/service.go` — `AdminUpdateUserStatus(ctx, actorID, targetID, status, reason)`: validate actor != target, not last admin, status valid; revoke all sessions on suspend/disable; update is_active to match status; audit-log in same tx; return error codes. `AdminChangeUserRole(ctx, actorID, targetID, role)`: audit-log role change.
+
+6. `internal/modules/auth/handler.go` — `AdminUpdateStatusHandler`, `AdminChangeRoleHandler`, `AdminAuditLogsHandler`; ServiceInterface extended.
+
+7. `internal/modules/auth/routes.go` — `PATCH /admin/users/{id}/status`, `PATCH /admin/users/{id}/role`, `GET /admin/audit-logs`.
+
+8. `internal/app/container.go` — wire audit recorder (tx-aware variant for admin).
+
+9. `internal/modules/auth/phone_link.go` (new) — `LinkPhoneHandler`: POST /auth/phone/link, requires authenticated user, OTP verify, links phone to existing account; never auto-merge by guessing.
+
+10. `internal/modules/auth/audit_test.go` + `session_handler_test.go` additions + `phone_link_test.go` — transition matrix, sessions revoked on suspend, admin self-lockout prevention, audit rows created, no sensitive data in metadata.
+
+## Estimated changed lines
+
+~600-800 lines total (> ~200). Splitting into slices:
+
+- Slice 1 (~200 lines): migration 000071 + audit.go recorder + config flag + repository UpdateUserStatus
+- Slice 2 (~200 lines): service.go admin status/role methods + phone link service
+- Slice 3 (~200 lines): handler.go + routes.go admin endpoints + phone link endpoint + container wiring
+- Slice 4 (~200 lines): tests (transition matrix, self-lockout, audit rows, no sensitive data) + REGRESSION.md + STATE.md
+
+Tests (httptest): each transition matrix (allowed/forbidden), sessions revoked on suspend, admin self-lockout prevention, audit rows created, no sensitive data in audit metadata (scan test).
+
+Doing Slice 1 now: migration + audit recorder + config flag + repository status update.
+
+## Slice 1 gates (pending)
+
+- gofmt, go vet ./..., go build ./..., make test (race)
+- Contract: docs/swagger.json unchanged (no API yet in slice 1)

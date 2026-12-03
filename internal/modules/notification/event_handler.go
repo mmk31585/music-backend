@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"music/internal/platform/events"
+	"github.com/mmk31585/music-backend/internal/platform/events"
 )
 
 type EventHandler struct {
@@ -29,6 +29,7 @@ func (h *EventHandler) OnUserRegistered(ctx context.Context, event events.Event)
 		Payload: map[string]any{
 			"userId": e.UserID.String(),
 			"email":  e.Email,
+			"phone":  e.Phone,
 			"name":   e.Name,
 		},
 	})

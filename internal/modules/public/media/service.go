@@ -5,7 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
-	platformstorage "music/internal/platform/storage"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 )
 
 // Service wraps the repository to provide public media access without auth.

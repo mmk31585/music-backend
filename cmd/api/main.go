@@ -10,19 +10,15 @@ import (
 	"syscall"
 	"time"
 
-	"music/internal/app"
-	"music/internal/common/middleware"
-	"music/internal/platform/sentry"
-	"music/internal/platform/tracing"
-
-	// Registers the generated OpenAPI spec with swag so the swagger UI at
-	// /swagger/* can serve /swagger/doc.json. Without this blank import the
-	// registry is empty and the endpoint returns HTTP 500.
-	_ "music/docs"
+	_ "github.com/mmk31585/music-backend/docs"
 
 	"github.com/gin-gonic/gin"
-	"github.com/swaggo/files"
-	"github.com/swaggo/gin-swagger"
+	"github.com/mmk31585/music-backend/internal/app"
+	"github.com/mmk31585/music-backend/internal/common/middleware"
+	"github.com/mmk31585/music-backend/internal/platform/sentry"
+	"github.com/mmk31585/music-backend/internal/platform/tracing"
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
 	otelgin "go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 	"go.uber.org/zap"
 )

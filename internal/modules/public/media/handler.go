@@ -11,10 +11,10 @@ import (
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 
-	appErr "music/internal/common/errors"
-	"music/internal/common/response"
-	platformstorage "music/internal/platform/storage"
-	"music/internal/platform/streaming"
+	appErr "github.com/mmk31585/music-backend/internal/common/errors"
+	"github.com/mmk31585/music-backend/internal/common/response"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
+	"github.com/mmk31585/music-backend/internal/platform/streaming"
 )
 
 // ServiceInterface defines the service methods needed by the public HTTP handler.

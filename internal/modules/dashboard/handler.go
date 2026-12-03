@@ -7,7 +7,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/redis/go-redis/v9"
 
-	"music/internal/common/response"
+	"github.com/mmk31585/music-backend/internal/common/response"
 )
 
 const maintenanceRedisKey = "app:maintenance"

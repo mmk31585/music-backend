@@ -3,8 +3,8 @@ package upload
 import (
 	"github.com/gin-gonic/gin"
 
-	"music/internal/common/response"
-	"music/internal/modules/permissions"
+	"github.com/mmk31585/music-backend/internal/common/response"
+	"github.com/mmk31585/music-backend/internal/modules/permissions"
 )
 
 func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFunc, permSvc permissions.ServiceInterface) {

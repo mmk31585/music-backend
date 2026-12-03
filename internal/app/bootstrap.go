@@ -4,14 +4,13 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/mmk31585/music-backend/internal/common/validator"
+	"github.com/mmk31585/music-backend/internal/config"
+	"github.com/mmk31585/music-backend/internal/platform/cache"
+	"github.com/mmk31585/music-backend/internal/platform/database"
+	"github.com/mmk31585/music-backend/internal/platform/events"
+	"github.com/mmk31585/music-backend/internal/platform/logger"
 	"github.com/redis/go-redis/v9"
-
-	"music/internal/common/validator"
-	"music/internal/config"
-	"music/internal/platform/cache"
-	"music/internal/platform/database"
-	"music/internal/platform/events"
-	platformLogger "music/internal/platform/logger"
 
 	"go.uber.org/zap"
 )
@@ -28,7 +27,7 @@ func Bootstrap(ctx context.Context) (*App, error) {
 		return nil, fmt.Errorf("load config: %w", err)
 	}
 
-	log, err := platformLogger.New(cfg.App.Env, cfg.Log.Level, cfg.Log.Dir)
+	log, err := logger.New(cfg.App.Env, cfg.Log.Level, cfg.Log.Dir)
 	if err != nil {
 		return nil, fmt.Errorf("init logger: %w", err)
 	}

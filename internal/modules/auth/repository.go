@@ -10,8 +10,9 @@ import (
 	"strings"
 	"time"
 
-	apperrors "music/internal/common/errors"
 	"net/http"
+
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -668,7 +669,7 @@ func (r *Repository) UpdateUser(ctx context.Context, id string, updates map[stri
 		// Handle email_verified as a special boolean→SET NULL logic
 		if key == "email_verified" {
 			if b, ok := value.(bool); ok && b {
-				setClauses = append(setClauses, fmt.Sprintf("email_verified_at = NOW()"))
+				setClauses = append(setClauses, "email_verified_at = NOW()")
 				continue
 			}
 			// Set to NULL when false

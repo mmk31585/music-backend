@@ -5,9 +5,10 @@ import (
 	"strings"
 	"time"
 
-	apperrors "music/internal/common/errors"
-	"music/internal/platform/events"
 	"net/http"
+
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
+	"github.com/mmk31585/music-backend/internal/platform/events"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"

@@ -6,7 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"music/internal/common/response"
+	"github.com/mmk31585/music-backend/internal/common/response"
 )
 
 type Handler struct {

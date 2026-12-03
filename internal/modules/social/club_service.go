@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"music/internal/modules/playlist"
+	"github.com/mmk31585/music-backend/internal/modules/playlist"
 )
 
 var (

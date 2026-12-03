@@ -9,12 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"music/internal/modules/importcmd/acquisition"
-	"music/internal/modules/importcmd/search"
-	"music/internal/modules/importcmd/worker"
-	"music/internal/modules/ingestion"
-
 	"github.com/google/uuid"
+	"github.com/mmk31585/music-backend/internal/modules/importcmd/acquisition"
+	"github.com/mmk31585/music-backend/internal/modules/importcmd/search"
+	"github.com/mmk31585/music-backend/internal/modules/importcmd/worker"
+	"github.com/mmk31585/music-backend/internal/modules/ingestion"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )

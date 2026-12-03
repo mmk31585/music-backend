@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
-	osclient "music/internal/platform/opensearch"
+	osclient "github.com/mmk31585/music-backend/internal/platform/opensearch"
 )
 
 func TestSearch_WithMockOS_HappyPath(t *testing.T) {

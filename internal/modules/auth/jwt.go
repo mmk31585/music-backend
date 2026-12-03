@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"time"
 
-	apperrors "music/internal/common/errors"
 	"net/http"
+
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"

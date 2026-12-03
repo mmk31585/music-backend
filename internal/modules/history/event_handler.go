@@ -5,7 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"music/internal/platform/events"
+	"github.com/mmk31585/music-backend/internal/platform/events"
 )
 
 type EventHandler struct {

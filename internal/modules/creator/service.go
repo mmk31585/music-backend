@@ -94,7 +94,7 @@ func (s *Service) UpdateTrack(ctx context.Context, userID, trackID string, req T
 	if !owned {
 		return fmt.Errorf("not a creator")
 	}
-	return s.repo.UpdateTrack(ctx, tid, req)
+	return s.repo.UpdateTrack(ctx, tid, uid, req)
 }
 
 func (s *Service) UpdateAlbum(ctx context.Context, userID, albumID string, req AlbumUpdateRequest) error {
@@ -104,7 +104,7 @@ func (s *Service) UpdateAlbum(ctx context.Context, userID, albumID string, req A
 	if !owned {
 		return fmt.Errorf("not a creator")
 	}
-	return s.repo.UpdateAlbum(ctx, aid, req)
+	return s.repo.UpdateAlbum(ctx, aid, uid, req)
 }
 
 func (s *Service) DeleteTrack(ctx context.Context, userID, trackID string) error {

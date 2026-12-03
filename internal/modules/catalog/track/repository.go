@@ -5,8 +5,9 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
-	"music/internal/modules/catalog/common"
 	"strings"
+
+	"github.com/mmk31585/music-backend/internal/modules/catalog/common"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	apperrors "music/internal/common/errors"
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"

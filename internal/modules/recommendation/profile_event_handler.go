@@ -4,8 +4,8 @@ import (
 	"context"
 	"log"
 
-	"music/internal/modules/history"
-	"music/internal/platform/events"
+	"github.com/mmk31585/music-backend/internal/modules/history"
+	"github.com/mmk31585/music-backend/internal/platform/events"
 )
 
 // ProfileEventHandler consumes signal and like events to asynchronously

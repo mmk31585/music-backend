@@ -13,7 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"music/internal/modules/history"
+	"github.com/mmk31585/music-backend/internal/modules/history"
 )
 
 const (

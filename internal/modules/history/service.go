@@ -37,7 +37,7 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
-	"music/internal/platform/events"
+	"github.com/mmk31585/music-backend/internal/platform/events"
 )
 
 var (

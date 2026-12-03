@@ -3,11 +3,11 @@ package features
 import (
 	"net/http"
 
-	"music/internal/config"
+	"github.com/mmk31585/music-backend/internal/config"
 
 	"github.com/gin-gonic/gin"
 
-	"music/internal/common/response"
+	"github.com/mmk31585/music-backend/internal/common/response"
 )
 
 func RegisterRoutes(rg *gin.RouterGroup, h *Handler) {

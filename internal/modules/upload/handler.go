@@ -11,10 +11,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	apperrors "music/internal/common/errors"
-	"music/internal/common/response"
-	"music/internal/modules/auth"
-	platformstorage "music/internal/platform/storage"
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
+	"github.com/mmk31585/music-backend/internal/common/response"
+	"github.com/mmk31585/music-backend/internal/modules/auth"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 )
 
 // allowedAudioExt is the allowlist of audio file extensions.

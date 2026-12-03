@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	"music/internal/platform/events"
+	"github.com/mmk31585/music-backend/internal/platform/events"
 
 	"github.com/google/uuid"
 )
@@ -24,9 +24,9 @@ type RepositoryInterface interface {
 	ListPlaylistTracks(ctx context.Context, playlistID uuid.UUID) ([]PlaylistTrackItem, error)
 	ListPublicPlaylists(ctx context.Context) ([]PlaylistListItemResponse, error)
 	ListUserPlaylists(ctx context.Context, userID uuid.UUID) ([]PlaylistListItemResponse, error)
-	AddTrack(ctx context.Context, playlistID, trackID uuid.UUID) error
-	RemoveTrack(ctx context.Context, playlistID, trackID uuid.UUID) error
-	ReorderTrack(ctx context.Context, playlistID, trackID uuid.UUID, newPosition int) error
+	AddTrack(ctx context.Context, playlistID, trackID, userID uuid.UUID) error
+	RemoveTrack(ctx context.Context, playlistID, trackID, userID uuid.UUID) error
+	ReorderTrack(ctx context.Context, playlistID, trackID uuid.UUID, newPosition int, userID uuid.UUID) error
 	IsCollaborator(ctx context.Context, playlistID, userID string) (bool, error)
 	IsCollaborativePlaylist(ctx context.Context, playlistID string) (bool, error)
 	SetCollaborative(ctx context.Context, playlistID string, collab bool) error
@@ -144,7 +144,7 @@ func (s *Service) AddTrack(ctx context.Context, playlistID, userID, trackID uuid
 		return ErrForbiddenPlaylistAccess
 	}
 
-	return s.repo.AddTrack(ctx, playlistID, trackID)
+	return s.repo.AddTrack(ctx, playlistID, trackID, userID)
 }
 
 func (s *Service) RemoveTrack(ctx context.Context, playlistID, userID, trackID uuid.UUID) error {
@@ -156,7 +156,7 @@ func (s *Service) RemoveTrack(ctx context.Context, playlistID, userID, trackID u
 		return ErrForbiddenPlaylistAccess
 	}
 
-	return s.repo.RemoveTrack(ctx, playlistID, trackID)
+	return s.repo.RemoveTrack(ctx, playlistID, trackID, userID)
 }
 
 func (s *Service) ReorderTrack(ctx context.Context, playlistID, userID, trackID uuid.UUID, newPosition int) error {
@@ -168,7 +168,7 @@ func (s *Service) ReorderTrack(ctx context.Context, playlistID, userID, trackID 
 		return ErrForbiddenPlaylistAccess
 	}
 
-	return s.repo.ReorderTrack(ctx, playlistID, trackID, newPosition)
+	return s.repo.ReorderTrack(ctx, playlistID, trackID, newPosition, userID)
 }
 
 // Collaborator delegation methods

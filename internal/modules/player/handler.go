@@ -7,10 +7,10 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
-	apperrors "music/internal/common/errors"
-	"music/internal/common/response"
-	"music/internal/modules/auth"
-	"music/internal/platform/streaming"
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
+	"github.com/mmk31585/music-backend/internal/common/response"
+	"github.com/mmk31585/music-backend/internal/modules/auth"
+	"github.com/mmk31585/music-backend/internal/platform/streaming"
 )
 
 // Handler handles player-related HTTP requests.
@@ -186,7 +186,6 @@ func (h *Handler) StreamAdminTrack(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-
 
 	log.Debug("stream admin track: storage key resolved", zap.String("key", key))
 

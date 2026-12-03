@@ -110,11 +110,7 @@ func RateLimitOptional(rdb *redis.Client, requestsPerMinute int) gin.HandlerFunc
 	}
 }
 
-// RateLimitEmail applies a rate limit per email address from request body.
-// Designed for auth endpoints (login, register, forgot-password) to prevent
-// enumeration and brute-force attacks.
-// Must be used AFTER body binding middleware or with body re-read capability.
-func RateLimitEmail(rdb *redis.Client, requests int, window time.Duration) gin.HandlerFunc {
+func RateLimitPhone(rdb *redis.Client, requests int, window time.Duration) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if rdb == nil {
 			c.Next()
