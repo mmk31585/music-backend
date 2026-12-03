@@ -162,7 +162,7 @@ func (s *Service) verifyTx(ctx context.Context, requestID, code string) (verifie
 	}
 
 	// Step 3: consume — exactly one concurrent winner.
-	if _, err := repo.Consume(ctx, nil, requestID); err != nil {
+	if _, err := repo.Consume(ctx, tx, requestID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Lost the consume race or already consumed/expired.
 			return false, ErrOTPConsumed

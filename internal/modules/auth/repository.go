@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -142,23 +143,30 @@ func (r *Repository) FindUserByPhone(ctx context.Context, phone string) (User, e
 }
 
 // CreateUserWithPhone atomically creates a user with only a phone number, or
-// returns the existing user if the phone is already registered. The INSERT ... ON
-// CONFLICT (phone) DO UPDATE no-op guarantees exactly one row is returned even
-// under concurrent first-logins for the same phone.
+// returns the existing user if the phone is already registered. Because the
+// unique index on phone is partial (WHERE phone IS NOT NULL), ON CONFLICT
+// cannot target it directly; we fall back to SELECT on unique violation.
 func (r *Repository) CreateUserWithPhone(ctx context.Context, user User) (User, error) {
 	phone := ""
 	if user.Phone != nil {
 		phone = *user.Phone
 	}
+	username := strings.TrimSpace(user.Username)
+	if username == "" {
+		username = "user_" + phone
+	}
+	displayName := strings.TrimSpace(user.DisplayName)
+	if displayName == "" {
+		displayName = username
+	}
 	query := `
-		INSERT INTO users (phone, phone_verified_at, status, role)
-		VALUES ($1, NOW(), 'active', 'user')
-		ON CONFLICT (phone) DO UPDATE SET phone_verified_at = users.phone_verified_at
+		INSERT INTO users (phone, username, display_name, phone_verified_at, status, role)
+		VALUES ($1, $2, $3, NOW(), 'active', 'user')
 		RETURNING id, email, username, display_name, password_hash, avatar_url, role, is_active, email_verified_at, phone, phone_verified_at, status, created_at, updated_at
 	`
 
 	var created User
-	err := r.db.QueryRow(ctx, query, phone).Scan(
+	err := r.db.QueryRow(ctx, query, phone, username, displayName).Scan(
 		&created.ID,
 		&created.Email,
 		&created.Username,
@@ -174,13 +182,14 @@ func (r *Repository) CreateUserWithPhone(ctx context.Context, user User) (User, 
 		&created.CreatedAt,
 		&created.UpdatedAt,
 	)
-	if err != nil {
-		if isUniqueViolation(err) {
-			return User{}, apperrors.New(http.StatusConflict, apperrors.CodeConflict, "phone already exists", nil)
-		}
+	if err == nil {
+		return created, nil
+	}
+	if !isUniqueViolation(err) {
 		return User{}, err
 	}
-	return created, nil
+	// Another transaction already inserted this phone; return that user.
+	return r.FindUserByPhone(ctx, phone)
 }
 
 // BeginTx starts a new database transaction.
@@ -521,13 +530,15 @@ func (r *Repository) FindSessionByRefreshTokenAny(ctx context.Context, refreshTo
 
 func (r *Repository) scanUser(row pgx.Row) (User, error) {
 	var user User
+	var email sql.NullString
+	var passwordHash sql.NullString
 
 	err := row.Scan(
 		&user.ID,
-		&user.Email,
+		&email,
 		&user.Username,
 		&user.DisplayName,
-		&user.PasswordHash,
+		&passwordHash,
 		&user.AvatarURL,
 		&user.Role,
 		&user.IsActive,
@@ -540,12 +551,15 @@ func (r *Repository) scanUser(row pgx.Row) (User, error) {
 	)
 
 	if errors.Is(err, pgx.ErrNoRows) {
-		return User{}, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "user not found", nil)
+		return User{}, pgx.ErrNoRows
 	}
 
 	if err != nil {
 		return User{}, err
 	}
+
+	user.Email = email.String
+	user.PasswordHash = passwordHash.String
 
 	return user, nil
 }

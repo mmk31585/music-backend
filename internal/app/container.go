@@ -97,6 +97,10 @@ type Container struct {
 	AuthHandler *auth.Handler
 	OTPFlow     *otp.OTPFlowService
 
+	// SMSProvider is the provider used by the OTP flow (fake in dev/tests,
+	// kavenegar in production). Exposed for integration-test access to codes.
+	SMSProvider sms.Provider
+
 	PermissionService *permissions.Service
 	PermissionHandler *permissions.Handler
 
@@ -402,6 +406,7 @@ func (c *Container) buildAuth(a *App) {
 			nil,
 		)
 	}
+	c.SMSProvider = smsProvider
 
 	inviteCode := os.Getenv("INVITE_CODE")
 	c.OTPFlow = otp.NewOTPFlowService(
