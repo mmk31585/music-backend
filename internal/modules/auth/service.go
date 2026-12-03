@@ -20,6 +20,7 @@ type Service struct {
 	auditRecorder       AuditRecorder
 	maxActiveSessions   int
 	refreshReuseSeconds int
+	inviteCode          string
 }
 
 func NewService(repo RepositoryInterface, tokens *TokenManager) *Service {
@@ -40,6 +41,18 @@ func NewServiceWithPublisher(repo RepositoryInterface, tokens *TokenManager, pub
 		publisher:           publisher,
 		maxActiveSessions:   5,
 		refreshReuseSeconds: 10,
+	}
+}
+
+// NewServiceWithInviteCode is like NewService but configures invite-code
+// gating for new user registration.
+func NewServiceWithInviteCode(repo RepositoryInterface, tokens *TokenManager, inviteCode string) *Service {
+	return &Service{
+		repo:                repo,
+		tokens:              tokens,
+		maxActiveSessions:   5,
+		refreshReuseSeconds: 10,
+		inviteCode:          inviteCode,
 	}
 }
 
@@ -69,35 +82,39 @@ func NewServiceWithAudit(repo RepositoryInterface, tokens *TokenManager, publish
 }
 
 func (s *Service) Register(ctx context.Context, req RegisterRequest, userAgent, ipAddress string) (AuthResponse, error) {
-	email := strings.ToLower(strings.TrimSpace(req.Email))
+	phone := strings.TrimSpace(req.Phone)
 	username := strings.ToLower(strings.TrimSpace(req.Username))
-	displayName := strings.TrimSpace(req.DisplayName)
 
-	passwordHash, err := HashPassword(req.Password)
-	if err != nil {
-		return AuthResponse{}, err
+	// Invite code gating for new user creation.
+	if s.inviteCode != "" && req.InviteCode != s.inviteCode {
+		return AuthResponse{}, apperrors.New(http.StatusForbidden, apperrors.CodeForbidden, "invite code required to create an account", nil)
 	}
 
+	// Check phone not already registered.
+	if _, err := s.repo.FindUserByPhone(ctx, phone); err == nil {
+		return AuthResponse{}, apperrors.New(http.StatusConflict, apperrors.CodeConflict, "phone already registered", nil)
+	}
+
+	now := time.Now()
+	// Create user with phone (OTP already verified in flow). Password hash
+	// left empty — phone+OTP is the sole credential.
 	user, err := s.repo.CreateUser(ctx, User{
-		Email:        email,
-		Username:     username,
-		DisplayName:  displayName,
-		PasswordHash: passwordHash,
+		Phone:           &phone,
+		Username:        username,
+		DisplayName:     username,
+		PhoneVerifiedAt: &now,
 	})
 	if err != nil {
 		return AuthResponse{}, err
 	}
 
-	// Emit user.registered so downstream consumers (welcome notification,
-	// analytics) run. Best-effort: registration must not fail if the bus does.
+	// Emit user.registered so downstream consumers run. Best-effort.
 	if s.publisher != nil {
 		userID, perr := uuid.Parse(user.ID)
 		if perr == nil {
 			if err := s.publisher.Publish(ctx, events.UserRegisteredEvent{
 				BaseEvent: events.NewBaseEvent(),
 				UserID:    userID,
-				Email:     user.Email,
-				Name:      user.DisplayName,
 			}); err != nil {
 				zap.L().Warn("failed to publish user.registered event", zap.Error(err))
 			}
@@ -108,9 +125,9 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest, userAgent, 
 }
 
 func (s *Service) Login(ctx context.Context, req LoginRequest, userAgent, ipAddress string) (AuthResponse, error) {
-	value := strings.ToLower(strings.TrimSpace(req.Email))
+	phone := strings.TrimSpace(req.Phone)
 
-	user, err := s.repo.FindUserByEmailOrUsername(ctx, value)
+	user, err := s.repo.FindUserByPhone(ctx, phone)
 	if err != nil {
 		return AuthResponse{}, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "invalid credentials", nil)
 	}
@@ -119,10 +136,8 @@ func (s *Service) Login(ctx context.Context, req LoginRequest, userAgent, ipAddr
 		return AuthResponse{}, apperrors.New(http.StatusForbidden, apperrors.CodeForbidden, "user account is disabled", nil)
 	}
 
-	if !CheckPassword(req.Password, user.PasswordHash) {
-		return AuthResponse{}, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "invalid credentials", nil)
-	}
-
+	// Phone ownership already established by OTP verification; no password
+	// check needed.
 	return s.createAuthResponse(ctx, s.repo, user, userAgent, ipAddress, "")
 }
 

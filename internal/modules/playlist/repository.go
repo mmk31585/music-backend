@@ -322,7 +322,7 @@ func (r *Repository) GetTrackPosition(ctx context.Context, playlistID, trackID u
 	return pos, err
 }
 
-func (r *Repository) AddTrack(ctx context.Context, playlistID, trackID uuid.UUID) error {
+func (r *Repository) AddTrack(ctx context.Context, playlistID, trackID, userID uuid.UUID) error {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return err
@@ -352,11 +352,11 @@ func (r *Repository) AddTrack(ctx context.Context, playlistID, trackID uuid.UUID
 	var position int
 	// Serialize all position mutations for this playlist by locking the parent
 	// playlist row (row-level lock survives across concurrent transactions).
-	// PostgreSQL forbids FOR UPDATE on aggregates, so we lock the parent instead.
+	// Scope by user_id so a user cannot mutate another user's playlist.
 	var _locked int
 	if err := tx.QueryRowContext(ctx,
-		`SELECT 1 FROM playlists WHERE id = $1 FOR UPDATE`,
-		playlistID,
+		`SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+		playlistID, userID,
 	).Scan(&_locked); err != nil {
 		return err
 	}
@@ -382,7 +382,7 @@ func (r *Repository) AddTrack(ctx context.Context, playlistID, trackID uuid.UUID
 	return tx.Commit()
 }
 
-func (r *Repository) RemoveTrack(ctx context.Context, playlistID, trackID uuid.UUID) error {
+func (r *Repository) RemoveTrack(ctx context.Context, playlistID, trackID, userID uuid.UUID) error {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return err
@@ -395,6 +395,15 @@ func (r *Repository) RemoveTrack(ctx context.Context, playlistID, trackID uuid.U
 		`SELECT 1 FROM playlist_tracks WHERE playlist_id = $1 FOR UPDATE`,
 		playlistID,
 	).Scan(&dummy); err != nil && err != sql.ErrNoRows {
+		return err
+	}
+
+	// Confirm the playlist belongs to the requesting user before mutating it.
+	var _locked int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+		playlistID, userID,
+	).Scan(&_locked); err != nil {
 		return err
 	}
 
@@ -437,7 +446,7 @@ func (r *Repository) RemoveTrack(ctx context.Context, playlistID, trackID uuid.U
 	return tx.Commit()
 }
 
-func (r *Repository) ReorderTrack(ctx context.Context, playlistID, trackID uuid.UUID, newPosition int) error {
+func (r *Repository) ReorderTrack(ctx context.Context, playlistID, trackID uuid.UUID, newPosition int, userID uuid.UUID) error {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return err
@@ -450,6 +459,15 @@ func (r *Repository) ReorderTrack(ctx context.Context, playlistID, trackID uuid.
 		`SELECT 1 FROM playlist_tracks WHERE playlist_id = $1 FOR UPDATE`,
 		playlistID,
 	).Scan(&dummy); err != nil && err != sql.ErrNoRows {
+		return err
+	}
+
+	// Confirm the playlist belongs to the requesting user before reordering.
+	var _locked int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+		playlistID, userID,
+	).Scan(&_locked); err != nil {
 		return err
 	}
 

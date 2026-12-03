@@ -14,12 +14,10 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFun
 
 	auth := rg.Group("/auth")
 	{
-		// Per-IP + per-email rate limits on auth endpoints to prevent
-		// brute-force and enumeration attacks.
-		auth.POST("/register", middleware.RateLimitIP(rdb, 3, time.Minute), middleware.RateLimitEmail(rdb, 5, time.Minute), handler.Register)
-		auth.POST("/login", middleware.RateLimitIP(rdb, 5, time.Minute), middleware.RateLimitEmail(rdb, 10, time.Minute), handler.Login)
-		auth.POST("/forgot-password", middleware.RateLimitIP(rdb, 3, time.Minute), middleware.RateLimitEmail(rdb, 5, time.Minute), handler.ForgotPassword)
-		auth.POST("/refresh", middleware.RateLimitIP(rdb, 5, time.Minute), middleware.RateLimitEmail(rdb, 5, time.Minute), handler.Refresh)
+		auth.POST("/register", middleware.RateLimitIP(rdb, 3, time.Minute), middleware.RateLimitPhone(rdb, 5, time.Minute), handler.Register)
+		auth.POST("/login", middleware.RateLimitIP(rdb, 5, time.Minute), middleware.RateLimitPhone(rdb, 10, time.Minute), handler.Login)
+		auth.POST("/forgot-password", middleware.RateLimitIP(rdb, 3, time.Minute), middleware.RateLimitPhone(rdb, 5, time.Minute), handler.ForgotPassword)
+		auth.POST("/refresh", middleware.RateLimitIP(rdb, 5, time.Minute), middleware.RateLimitPhone(rdb, 5, time.Minute), handler.Refresh)
 		auth.POST("/logout", authMW, handler.Logout)
 
 		// Protected routes

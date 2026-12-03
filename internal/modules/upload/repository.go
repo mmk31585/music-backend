@@ -28,7 +28,7 @@ type RepositoryInterface interface {
 	GetUserCoUploads(ctx context.Context, userID string) ([]CoUploader, error)
 
 	// File attachment
-	AttachFile(ctx context.Context, id, filePath, fileURL string, fileSize int64) error
+	AttachFile(ctx context.Context, id, userID, filePath, fileURL string, fileSize int64) error
 	AttachCover(ctx context.Context, draftID, url, source string) (*DraftCoverAsset, error)
 	GetCoverAssets(ctx context.Context, draftID string) ([]DraftCoverAsset, error)
 
@@ -203,8 +203,8 @@ func (r *Repository) ListUserDrafts(ctx context.Context, userID string, limit, o
 	return drafts, total, nil
 }
 
-func (r *Repository) AttachFile(ctx context.Context, id, filePath, fileURL string, fileSize int64) error {
-	query := `UPDATE ingestion_drafts SET file_path = $1, file_size = $2, format = $3, updated_at = NOW() WHERE id = $4`
+func (r *Repository) AttachFile(ctx context.Context, id, userID, filePath, fileURL string, fileSize int64) error {
+	query := `UPDATE ingestion_drafts SET file_path = $1, file_size = $2, format = $3, updated_at = NOW() WHERE id = $4 AND uploaded_by = $5`
 	ext := ""
 	for i := len(filePath) - 1; i >= 0; i-- {
 		if filePath[i] == '.' {
@@ -212,7 +212,7 @@ func (r *Repository) AttachFile(ctx context.Context, id, filePath, fileURL strin
 			break
 		}
 	}
-	_, err := r.db.ExecContext(ctx, query, fileURL, fileSize, ext, id)
+	_, err := r.db.ExecContext(ctx, query, fileURL, fileSize, ext, id, userID)
 	return err
 }
 

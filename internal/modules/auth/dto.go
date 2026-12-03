@@ -3,15 +3,13 @@ package auth
 import "time"
 
 type RegisterRequest struct {
-	Email       string `json:"email" validate:"required,email,max=255"`
-	Username    string `json:"username" validate:"required,min=3,max=50"`
-	DisplayName string `json:"displayName" validate:"required,min=2,max=100"`
-	Password    string `json:"password" validate:"required,min=8,max=72"`
+	Phone      string `json:"phone" validate:"required"`
+	Username   string `json:"username" validate:"required,min=3,max=50"`
+	InviteCode string `json:"inviteCode,omitempty"`
 }
 
 type LoginRequest struct {
-	Email    string `json:"email" validate:"required,email"`
-	Password string `json:"password" validate:"required"`
+	Phone    string `json:"phone" validate:"required"`
 }
 type RefreshRequest struct {
 	RefreshToken string `json:"refreshToken" validate:"required"`

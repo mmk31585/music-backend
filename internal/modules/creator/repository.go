@@ -299,7 +299,7 @@ func (r *Repository) GetCreatorContent(ctx context.Context, userID uuid.UUID) (*
 	}, nil
 }
 
-func (r *Repository) UpdateTrack(ctx context.Context, trackID uuid.UUID, req TrackUpdateRequest) error {
+func (r *Repository) UpdateTrack(ctx context.Context, trackID, userID uuid.UUID, req TrackUpdateRequest) error {
 	_, err := r.db.NamedExecContext(ctx, `
 		UPDATE tracks SET
 			title = COALESCE(NULLIF(:title, ''), title),
@@ -307,9 +307,10 @@ func (r *Repository) UpdateTrack(ctx context.Context, trackID uuid.UUID, req Tra
 			explicit = COALESCE(:explicit, explicit),
 			track_number = :track_number,
 			lyrics = :lyrics
-		WHERE id = :id
+		WHERE id = :id AND artist_id = :user_id
 	`, map[string]interface{}{
 		"id":            trackID,
+		"user_id":       userID,
 		"title":         req.Title,
 		"persian_title": req.PersianTitle,
 		"explicit":      req.Explicit,
@@ -319,7 +320,7 @@ func (r *Repository) UpdateTrack(ctx context.Context, trackID uuid.UUID, req Tra
 	return err
 }
 
-func (r *Repository) UpdateAlbum(ctx context.Context, albumID uuid.UUID, req AlbumUpdateRequest) error {
+func (r *Repository) UpdateAlbum(ctx context.Context, albumID, userID uuid.UUID, req AlbumUpdateRequest) error {
 	_, err := r.db.NamedExecContext(ctx, `
 		UPDATE albums SET
 			title = COALESCE(NULLIF(:title, ''), title),
@@ -327,9 +328,10 @@ func (r *Repository) UpdateAlbum(ctx context.Context, albumID uuid.UUID, req Alb
 			description = :description,
 			album_type = COALESCE(NULLIF(:album_type, ''), album_type),
 			release_date = COALESCE(NULLIF(:release_date, '')::date, release_date)
-		WHERE id = :id
+		WHERE id = :id AND artist_id = :user_id
 	`, map[string]interface{}{
 		"id":            albumID,
+		"user_id":       userID,
 		"title":         req.Title,
 		"persian_title": req.PersianTitle,
 		"description":   req.Description,
