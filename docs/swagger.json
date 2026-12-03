@@ -87,19 +87,19 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -124,19 +124,19 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -208,25 +208,25 @@
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -260,31 +260,31 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -490,25 +490,25 @@
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -579,25 +579,25 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -631,31 +631,31 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -699,37 +699,37 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -761,31 +761,31 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -828,31 +828,31 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -895,31 +895,31 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -958,13 +958,13 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -1010,25 +1010,25 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -1060,31 +1060,31 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -1118,25 +1118,25 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -3192,25 +3192,25 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -3235,19 +3235,19 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -3281,25 +3281,25 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "429": {
                         "description": "Too Many Requests",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "503": {
                         "description": "Service Unavailable",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -3333,25 +3333,25 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "429": {
                         "description": "Too Many Requests",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -3385,31 +3385,31 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "410": {
                         "description": "Gone",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -3445,25 +3445,25 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -3497,25 +3497,25 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -3549,19 +3549,19 @@
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -4166,13 +4166,13 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -4451,7 +4451,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     }
                 }
@@ -4471,7 +4471,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     }
                 }
@@ -4491,13 +4491,13 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "503": {
                         "description": "Service Unavailable",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -7090,19 +7090,19 @@
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "416": {
                         "description": "Requested Range Not Satisfiable",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -7137,13 +7137,13 @@
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -8206,13 +8206,13 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -8243,13 +8243,13 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -8283,19 +8283,19 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -11734,25 +11734,25 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -11781,19 +11781,19 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -11832,25 +11832,25 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -11873,19 +11873,19 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -12047,13 +12047,13 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -12094,19 +12094,19 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -12135,19 +12135,19 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -12222,25 +12222,25 @@
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -12269,25 +12269,25 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -12319,37 +12319,37 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -12383,31 +12383,31 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -12439,25 +12439,25 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -12492,13 +12492,13 @@
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -12532,25 +12532,25 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/music_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -12558,6 +12558,36 @@
         }
     },
     "definitions": {
+        "github_com_mmk31585_music-backend_internal_common_response.ErrorResponse": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "details": {},
+                "message": {
+                    "type": "string"
+                },
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_mmk31585_music-backend_internal_common_response.SuccessResponse": {
+            "type": "object",
+            "properties": {
+                "data": {},
+                "message": {
+                    "type": "string",
+                    "example": "request completed successfully"
+                },
+                "meta": {},
+                "success": {
+                    "type": "boolean",
+                    "example": true
+                }
+            }
+        },
         "internal_modules_ai.EmbeddingRequest": {
             "type": "object",
             "required": [
@@ -14679,36 +14709,6 @@
                         "public",
                         "private"
                     ]
-                }
-            }
-        },
-        "music_internal_common_response.ErrorResponse": {
-            "type": "object",
-            "properties": {
-                "code": {
-                    "type": "string"
-                },
-                "details": {},
-                "message": {
-                    "type": "string"
-                },
-                "success": {
-                    "type": "boolean"
-                }
-            }
-        },
-        "music_internal_common_response.SuccessResponse": {
-            "type": "object",
-            "properties": {
-                "data": {},
-                "message": {
-                    "type": "string",
-                    "example": "request completed successfully"
-                },
-                "meta": {},
-                "success": {
-                    "type": "boolean",
-                    "example": true
                 }
             }
         }

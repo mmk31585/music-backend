@@ -1,5 +1,26 @@
 basePath: /api/v1
 definitions:
+  github_com_mmk31585_music-backend_internal_common_response.ErrorResponse:
+    properties:
+      code:
+        type: string
+      details: {}
+      message:
+        type: string
+      success:
+        type: boolean
+    type: object
+  github_com_mmk31585_music-backend_internal_common_response.SuccessResponse:
+    properties:
+      data: {}
+      message:
+        example: request completed successfully
+        type: string
+      meta: {}
+      success:
+        example: true
+        type: boolean
+    type: object
   internal_modules_ai.EmbeddingRequest:
     properties:
       track_ids:
@@ -1412,27 +1433,6 @@ definitions:
     required:
     - visibility
     type: object
-  music_internal_common_response.ErrorResponse:
-    properties:
-      code:
-        type: string
-      details: {}
-      message:
-        type: string
-      success:
-        type: boolean
-    type: object
-  music_internal_common_response.SuccessResponse:
-    properties:
-      data: {}
-      message:
-        example: request completed successfully
-        type: string
-      meta: {}
-      success:
-        example: true
-        type: boolean
-    type: object
 host: localhost:8080
 info:
   contact: {}
@@ -1490,15 +1490,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: List audit log entries (admin)
@@ -1513,15 +1513,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: List all media
@@ -1542,23 +1542,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Delete a media item
@@ -1605,19 +1605,19 @@ paths:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Upload media file
@@ -1750,19 +1750,19 @@ paths:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Upload official music video
@@ -1810,19 +1810,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: List all users (admin)
@@ -1843,23 +1843,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Delete user (admin)
@@ -1879,23 +1879,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Get user by ID (admin)
@@ -1923,27 +1923,27 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Update user (admin)
@@ -1970,23 +1970,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Change user role (admin)
@@ -2013,23 +2013,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Suspend/disable/reactivate a user (admin)
@@ -2054,11 +2054,11 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: List all videos (admin)
@@ -2080,23 +2080,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Delete a video
@@ -2124,19 +2124,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Update a video (admin)
@@ -2157,19 +2157,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Approve a user edit video
@@ -3551,19 +3551,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       summary: Log out user
       tags:
       - auth
@@ -3576,15 +3576,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Get current user
@@ -3608,19 +3608,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "429":
           description: Too Many Requests
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "503":
           description: Service Unavailable
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       summary: Request OTP
       tags:
       - auth
@@ -3642,19 +3642,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "429":
           description: Too Many Requests
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       summary: Resend OTP
       tags:
       - auth
@@ -3676,23 +3676,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "410":
           description: Gone
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       summary: Verify OTP
       tags:
       - auth
@@ -3712,19 +3712,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Link phone to authenticated account
@@ -3748,19 +3748,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       summary: Refresh access token
       tags:
       - auth
@@ -3782,15 +3782,15 @@ paths:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       summary: Register a new user
       tags:
       - auth
@@ -4182,11 +4182,11 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       summary: Explore videos
       tags:
       - videos
@@ -4375,7 +4375,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
       summary: Health check
       tags:
       - health
@@ -4388,7 +4388,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
       summary: Liveness check
       tags:
       - health
@@ -4402,11 +4402,11 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "503":
           description: Service Unavailable
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       summary: Readiness check
       tags:
       - health
@@ -6137,15 +6137,15 @@ paths:
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "416":
           description: Requested Range Not Satisfiable
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       summary: Serve track audio stream
       tags:
       - public-media
@@ -6169,11 +6169,11 @@ paths:
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       summary: Serve track cover image
       tags:
       - public-media
@@ -6884,11 +6884,11 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Revoke all sessions
@@ -6902,11 +6902,11 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: List active sessions for current user
@@ -6927,15 +6927,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Revoke a session
@@ -9188,19 +9188,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Set track like visibility
@@ -9221,15 +9221,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       summary: List videos for a track
       tags:
       - videos
@@ -9362,11 +9362,11 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       summary: List user's uploaded videos
       tags:
       - videos
@@ -9393,15 +9393,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       summary: Get public liked tracks
       tags:
       - users
@@ -9420,15 +9420,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       summary: Get user music status
       tags:
       - users
@@ -9441,15 +9441,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Clear current music status
@@ -9472,19 +9472,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Set current music status
@@ -9532,19 +9532,19 @@ paths:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Upload a user edit video
@@ -9565,27 +9565,27 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "403":
           description: Forbidden
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Delete own video
@@ -9605,19 +9605,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       summary: Get a single video
       tags:
       - videos
@@ -9636,19 +9636,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Unlike a video
@@ -9668,23 +9668,23 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Like a video
@@ -9709,11 +9709,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       summary: Stream video file
       tags:
       - videos
@@ -9732,19 +9732,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/music_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/music_internal_common_response.ErrorResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Increment video view count
