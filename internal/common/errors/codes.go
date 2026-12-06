@@ -10,4 +10,5 @@ const (
 	CodeConflict         = "CONFLICT"
 	CodeMethodNotAllowed = "METHOD_NOT_ALLOWED"
 	CodeTooManyRequests  = "TOO_MANY_REQUESTS"
+	CodeInvalidCursor    = "INVALID_CURSOR"
 )

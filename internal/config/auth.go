@@ -15,10 +15,6 @@ type AuthConfig struct {
 	AccessTTL        time.Duration
 	RefreshTTL       time.Duration
 
-	// Additive auth feature flags. All default to preserving current behavior
-	// (phone OTP off, password login on, OTP dev mode off) so existing
-	// production paths are unchanged unless explicitly opted in.
-	PhoneOTPEnabled      bool
 	PasswordLoginEnabled bool
 	OTPDevMode           bool
 
@@ -57,8 +53,19 @@ type AuthConfig struct {
 	RefreshReuseGraceSeconds int // grace window for concurrent refresh reuse (default 10s)
 	MaxActiveSessions        int // max active sessions per user (default 5)
 
+	// Realtime / device registry configuration (T-14).
+	RealtimeTicketTTLSeconds      int // WS ticket TTL in seconds (default 30)
+	RealtimeMaxConnectionsPerUser int // max concurrent WS connections per user (default 100)
+	RealtimeHeartbeatInterval     int // client heartbeat interval in seconds (default 15)
+	RealtimeHeartbeatTimeout      int // offline after no heartbeat seconds (default 45)
+
 	// Audit log (T-08).
 	AuditLogEnabled bool // write security events to audit_logs table (default ON)
+
+	// Home new-releases window (T-H2).
+	// Home-section mode restricts new-releases to the last N days; View-All
+	// mode has no window (young catalog must not empty View All).
+	HomeNewReleasesWindowDays int // default 30 days
 }
 
 func loadAuthConfig() AuthConfig {
@@ -201,6 +208,15 @@ func loadAuthConfig() AuthConfig {
 	refreshReuseGraceSeconds := parseAuthInt(os.Getenv("AUTH_REFRESH_REUSE_GRACE_SECONDS"), 10)
 	maxActiveSessions := parseAuthInt(os.Getenv("AUTH_MAX_ACTIVE_SESSIONS"), 5)
 
+	// Realtime config (T-14).
+	realtimeTicketTTLSeconds := parseAuthInt(os.Getenv("AUTH_REALTIME_TICKET_TTL_SECONDS"), 30)
+	realtimeMaxConnectionsPerUser := parseAuthInt(os.Getenv("AUTH_REALTIME_MAX_CONNECTIONS_PER_USER"), 100)
+	realtimeHeartbeatInterval := parseAuthInt(os.Getenv("AUTH_REALTIME_HEARTBEAT_INTERVAL_SECONDS"), 15)
+	realtimeHeartbeatTimeout := parseAuthInt(os.Getenv("AUTH_REALTIME_HEARTBEAT_TIMEOUT_SECONDS"), 45)
+
+	// Home new-releases window (T-H2).
+	homeNewReleasesWindowDays := parseAuthInt(os.Getenv("HOME_NEW_RELEASES_WINDOW_DAYS"), 30)
+
 	// AUTH_AUDIT_LOG_ENABLED — default ON (write security events to
 	// audit_logs table).
 	auditLogEnabled := true
@@ -222,7 +238,6 @@ func loadAuthConfig() AuthConfig {
 		JWTRefreshSecret:                    jwtRefreshSecret,
 		AccessTTL:                           time.Duration(accessTTL) * time.Minute,
 		RefreshTTL:                          time.Duration(refreshTTL) * 24 * time.Hour,
-		PhoneOTPEnabled:                     phoneOTPEnabled,
 		PasswordLoginEnabled:                passwordLoginEnabled,
 		OTPDevMode:                          otpDevMode,
 		OTPPepper:                           otpPepper,
@@ -250,6 +265,11 @@ func loadAuthConfig() AuthConfig {
 		TrustedProxies:                      trustedProxies,
 		RefreshReuseGraceSeconds:            refreshReuseGraceSeconds,
 		MaxActiveSessions:                   maxActiveSessions,
+		RealtimeTicketTTLSeconds:            realtimeTicketTTLSeconds,
+		RealtimeMaxConnectionsPerUser:       realtimeMaxConnectionsPerUser,
+		RealtimeHeartbeatInterval:           realtimeHeartbeatInterval,
+		RealtimeHeartbeatTimeout:            realtimeHeartbeatTimeout,
+		HomeNewReleasesWindowDays:           homeNewReleasesWindowDays,
 		AuditLogEnabled:                     auditLogEnabled,
 	}
 }

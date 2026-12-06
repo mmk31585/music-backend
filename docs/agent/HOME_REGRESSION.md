@@ -1,0 +1,6 @@
+# Regression Ledger — Home Discovery (T-Hxx)
+
+| Task ID | What it guarantees | Test command/file | Last green date |
+|---------|--------------------|-------------------|-----------------|
+| T-H1 | Discoverable-track contract + TrackCard DTO + batch lookup (POST /tracks/lookup). Adds status/published_at/deleted_at columns via migration 000074. Reusable `discoverable`/`playableBy` SQL predicates. `TrackCard` DTO exposes only safe public fields. `BatchLookup` dedupes IDs, preserves order, caps at 50, returns ok/unavailable/not_found. | `go test ./internal/modules/home/... -race -count=1`; `go build ./...`; `go vet ./...` | 2026-12-05 |
+| T-H2 | New Releases endpoint (GET /tracks/new-releases) with keyset pagination. Reuses `discoverable` predicate from T-H1 (I1). Order: published_at DESC, id DESC. Keyset cursor: base64(published_at_unix_micro|id), tampered/invalid → 400 INVALID_CURSOR. limit default 20, hard max 50, clamped. Home scope (scope=home) restricts to HOME_NEW_RELEASES_WINDOW_DAYS (config, default 30); View-All has no window. No OFFSET anywhere. Response: items, has_more, next_cursor. | `go test ./internal/modules/home/... -race -count=1`; `go build ./...`; `go vet ./...` | 2026-12-06 |

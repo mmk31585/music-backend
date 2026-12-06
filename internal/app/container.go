@@ -22,6 +22,7 @@ import (
 	"github.com/mmk31585/music-backend/internal/modules/catalog/genre"
 	"github.com/mmk31585/music-backend/internal/modules/catalog/stats"
 	"github.com/mmk31585/music-backend/internal/modules/catalog/track"
+	"github.com/mmk31585/music-backend/internal/modules/home"
 	"github.com/mmk31585/music-backend/internal/modules/contribution"
 	"github.com/mmk31585/music-backend/internal/modules/covers"
 	"github.com/mmk31585/music-backend/internal/modules/creator"
@@ -49,6 +50,7 @@ import (
 	publicmedia "github.com/mmk31585/music-backend/internal/modules/public/media"
 	"github.com/mmk31585/music-backend/internal/modules/queue"
 	"github.com/mmk31585/music-backend/internal/modules/reactions"
+	"github.com/mmk31585/music-backend/internal/modules/realtime"
 	"github.com/mmk31585/music-backend/internal/modules/recommendation"
 	"github.com/mmk31585/music-backend/internal/modules/reputation"
 	"github.com/mmk31585/music-backend/internal/modules/search"
@@ -129,6 +131,9 @@ type Container struct {
 
 	TrackService *track.Service
 	TrackHandler *track.Handler
+
+	HomeService *home.Service
+	HomeHandler *home.Handler
 
 	LyricsService *lyrics.Service
 	LyricsHandler *lyrics.Handler
@@ -214,6 +219,12 @@ type Container struct {
 
 	AIHandler *ai.Handler
 
+	RealtimeTicketSvc *realtime.TicketService
+	RealtimePresence  *realtime.PresenceManager
+	RealtimeService   *realtime.Service
+	RealtimeHandler   *realtime.Handler
+	RealtimeWSHandler *realtime.WSHandler
+
 	CacheAdminHandler *cacheadmin.Handler
 
 	MLServiceClient  *lyrics.MLServiceClient
@@ -254,6 +265,7 @@ func NewContainer(a *App) *Container {
 	c.buildMedia(a)
 	c.buildPublicMedia(a)
 	c.buildCatalog()
+	c.buildHome(a)
 	c.buildLyrics(a)
 	c.buildCovers(a)
 	c.buildPlaylist()
@@ -281,6 +293,7 @@ func NewContainer(a *App) *Container {
 	c.buildContribution()
 	c.buildImport()
 	c.buildAI(a)
+	c.buildRealtime(a)
 	c.buildCacheadmin()
 	c.buildVideo()
 	c.buildFeatures(a)
@@ -408,7 +421,6 @@ func (c *Container) buildAuth(a *App) {
 	}
 	c.SMSProvider = smsProvider
 
-	inviteCode := os.Getenv("INVITE_CODE")
 	c.OTPFlow = otp.NewOTPFlowService(
 		otp.NewService(a.DB, a.Config.Auth.OTPPepper, a.Config.Auth.OTPCodeTTL, a.Config.Auth.OTPResendMinInterval, a.Config.Auth.OTPMaxAttempts),
 		authRepo,
@@ -416,7 +428,7 @@ func (c *Container) buildAuth(a *App) {
 		otpLimiter,
 		smsProvider,
 		auth.DefaultAuditRecorder(),
-		inviteCode,
+		a.Config.Auth.OTPDevMode,
 		a.DB,
 	)
 }
@@ -501,6 +513,12 @@ func (c *Container) buildCatalog() {
 
 	statsRepo := stats.NewRepository(c.SQLX)
 	c.StatsHandler = stats.NewHandler(stats.NewService(statsRepo))
+}
+
+func (c *Container) buildHome(a *App) {
+	homeRepo := home.NewRepository(c.SQLX)
+	c.HomeService = home.NewService(homeRepo, a.Config.Auth.HomeNewReleasesWindowDays)
+	c.HomeHandler = home.NewHandler(c.HomeService, a.Validator)
 }
 
 func (c *Container) buildEnrich() {
@@ -774,6 +792,41 @@ func (c *Container) buildAI(a *App) {
 		a.Config.AI.EmbeddingModel,
 	)
 	c.AIHandler = ai.NewHandler(ai.NewService(aiRepo, aiClient, zap.L(), a.Config.AI.Enabled))
+}
+
+func (c *Container) buildRealtime(a *App) {
+	deviceRepo := realtime.NewRepository(a.DB)
+	presence := realtime.NewPresenceManager(c.RDB, a.Logger)
+	ticketSvc := realtime.NewTicketService(c.RDB,
+		time.Duration(a.Config.Auth.RealtimeTicketTTLSeconds)*time.Second,
+		a.Logger,
+	)
+	realtimeSvc := realtime.NewService(deviceRepo, presence, a.Logger)
+	realtimeHandler := realtime.NewHandler(realtimeSvc, a.Validator)
+
+	// Session revocation checker: reuse the same check as auth middleware.
+	authRepo := auth.NewRepository(a.DB)
+	sessionRevoked := func(sessionID string) (bool, error) {
+		if c.RDB != nil {
+			n, err := c.RDB.Exists(a.ctx, "session:revoked:"+sessionID).Result()
+			if err == nil && n > 0 {
+				return true, nil
+			}
+		}
+		sess, serr := authRepo.FindSessionByID(a.ctx, sessionID)
+		if serr != nil {
+			return false, nil
+		}
+		return sess.RevokedAt != nil, nil
+	}
+
+	wsHandler := realtime.NewWSHandler(c.WSHub, ticketSvc, sessionRevoked, deviceRepo, presence, a.Logger)
+
+	c.RealtimeTicketSvc = ticketSvc
+	c.RealtimePresence = presence
+	c.RealtimeService = realtimeSvc
+	c.RealtimeHandler = realtimeHandler
+	c.RealtimeWSHandler = wsHandler
 }
 
 func (c *Container) buildCacheadmin() {

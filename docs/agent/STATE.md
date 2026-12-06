@@ -187,7 +187,18 @@
 - Commits: `3690313 feat(sms): add Provider interface, fake provider, and SMS config` (slice 1), `fec81ee feat(sms): add Kavenegar adapter with circuit breaker` (slice 2, self-contained on slice 1).
 - Gates: gofmt clean, `go vet ./...` EXIT=0, `go build ./...` EXIT=0, `go test ./internal/platform/sms/... -race -count=1` EXIT=0, `make test` EXIT=0. docs/swagger.json untouched.
 
-Last updated: 2026-11-30
+Last updated: 2026-12-05
+
+## Session 2026-12-05 — T-H1 Discoverable-track contract + TrackCard DTO + batch lookup — COMMITTED
+
+- `migrations/000074_add_track_published_status.sql` (new, additive): tracks.status (published/draft/archived), tracks.published_at (backfilled from created_at), tracks.deleted_at; partial index idx_tracks_discoverable (static predicates: status='published' AND is_public=TRUE AND deleted_at IS NULL); index idx_tracks_deleted_at. Down drops indexes/columns.
+- `internal/modules/home/` (new module, 7 files): model.go (TrackCard, LookupResult, DiscoverableSQL, PlayableBySQL), dto.go (LookupRequest, LookupResponse, TrackCardResponse), repository.go (RepositoryInterface, Discoverable/PlayableBy/BatchLookup with sqlx), service.go (ServiceInterface), handler.go (LookupTracksHandler), routes.go (RegisterRoutes on /tracks group), repository_test.go (16 table-driven tests, -race).
+- `internal/app/container.go`: buildHome(a), HomeService/HomeHandler fields, home import.
+- `internal/app/routes.go`: home.RegisterRoutes(tracks, c.HomeHandler, a.Validator) — POST /api/v1/tracks/lookup.
+- Reusable predicates: DiscoverableSQL (status='published' AND is_public=TRUE AND published_at<=NOW() AND deleted_at IS NULL), PlayableBySQL (discoverable OR artist-owned).
+- TrackCard exposes only safe public fields: id, title, artist{id,name}, album{id,title}, cover{small}, duration_ms, published_at, playable. No storage keys, internal URLs, signed URLs, owner PII.
+- BatchLookup dedupes IDs, preserves request order, caps at 50, returns per-ID {ok|unavailable|not_found}.
+- Gates: gofmt clean (home module), `go vet ./...` EXIT=0, `go build ./...` EXIT=0, `go test ./... -race -count=1` EXIT=0 (all packages ok). docs/swagger.json unchanged (no existing response shape changed).
 
 ## Session 2026-12-01 — T-05 OTP abuse/cost protection limiter — COMMITTED
 
@@ -224,3 +235,20 @@ Last updated: 2026-12-01
 - `internal/modules/auth/routes.go`: Session routes at /sessions (GET, DELETE, DELETE/{id}) under authMW.
 - `internal/modules/auth/session_handler_test.go` (new): ListSessions empty/with sessions; DeleteSession IDOR (404 not 403); DeleteAllSessions.
 - Pending commit: T-07 slice 3.
+
+## Session 2026-12-06 — T-H2 New Releases endpoint with keyset pagination — COMMITTED
+
+- `internal/common/errors/codes.go`: Added `CodeInvalidCursor = "INVALID_CURSOR"`.
+- `internal/config/auth.go`: Added `HomeNewReleasesWindowDays` config field (env `HOME_NEW_RELEASES_WINDOW_DAYS`, default 30).
+- `internal/modules/home/model.go`: Added `EncodeCursor`/`DecodeCursor` (base64 of `published_at_unix_micro|id`), `ErrInvalidCursor`.
+- `internal/modules/home/repository.go`: Added `NewReleases` to `RepositoryInterface` + implementation — keyset pagination, no OFFSET, discoverable + optional window_days filter, limit clamped 1-50.
+- `internal/modules/home/service.go`: Added `NewReleases` to `ServiceInterface` + `Service` — cursor parsing (400 INVALID_CURSOR on invalid), home/view-all window selection, next_cursor from last card.
+- `internal/modules/home/handler.go`: Added `NewReleasesHandler` (GET /tracks/new-releases) — limit clamping, optional auth.
+- `internal/modules/home/routes.go`: Registered `GET /tracks/new-releases` on `/tracks` group.
+- `internal/modules/home/new_releases_test.go`: 13 table-driven tests — ordering, ties across page boundary (no dup/skip), limit clamping (0/-1/9999), bad cursor variants, window boundary, empty catalog, DB error, cursor round-trip, service-level invalid cursor.
+- `internal/app/container.go`: `buildHome` wires `HomeNewReleasesWindowDays` config.
+- `internal/app/routes.go`: `home.RegisterRoutes(tracks, c.HomeHandler, a.Validator)`.
+- Reuses `discoverable` predicate from T-H1 (I1). `TrackCard` exposes only safe public fields. No OFFSET. Server time (NOW()) only.
+- Gates: gofmt clean (home module), `go vet ./...` EXIT=0, `go build ./...` EXIT=0, `go test ./... -race -count=1` EXIT=0 (all packages ok).
+
+Last updated: 2026-12-06

@@ -22,6 +22,7 @@ import (
 	"github.com/mmk31585/music-backend/internal/modules/follow"
 	"github.com/mmk31585/music-backend/internal/modules/gamification"
 	"github.com/mmk31585/music-backend/internal/modules/health"
+	"github.com/mmk31585/music-backend/internal/modules/home"
 	"github.com/mmk31585/music-backend/internal/modules/history"
 	"github.com/mmk31585/music-backend/internal/modules/importcmd"
 	"github.com/mmk31585/music-backend/internal/modules/ingestion"
@@ -36,6 +37,7 @@ import (
 	publicmedia "github.com/mmk31585/music-backend/internal/modules/public/media"
 	"github.com/mmk31585/music-backend/internal/modules/queue"
 	"github.com/mmk31585/music-backend/internal/modules/reactions"
+	"github.com/mmk31585/music-backend/internal/modules/realtime"
 	"github.com/mmk31585/music-backend/internal/modules/recommendation"
 	"github.com/mmk31585/music-backend/internal/modules/reputation"
 	"github.com/mmk31585/music-backend/internal/modules/search"
@@ -68,9 +70,8 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 	auth.RegisterRoutes(api, c.AuthHandler, c.AuthMW, c.AdminMW, c.RDB)
 
 	// Phone+OTP auth endpoints (gated by AUTH_PHONE_OTP_ENABLED).
-	if a.Config.Auth.PhoneOTPEnabled {
-		auth.RegisterOTPRoutes(api, c.AuthHandler.WithOTPFlow(c.OTPFlow, trustedProxies(a.Config.Auth.TrustedProxies)))
-	}
+	auth.RegisterOTPRoutes(api, c.AuthHandler.WithOTPFlow(c.OTPFlow, trustedProxies(a.Config.Auth.TrustedProxies)))
+
 	permissions.RegisterRoutes(api, c.PermissionHandler, c.AuthMW, c.AdminMW, c.PermissionService)
 	reputation.RegisterRoutes(api, c.ReputationHandler, c.AuthMW)
 	upload.RegisterRoutes(api, c.UploadHandler, c.AuthMW, c.PermissionService)
@@ -98,6 +99,8 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 	tracks.GET("/:trackId", catalogHandlers.Track.Get)
 	tracks.GET("/:trackId/credits", catalogHandlers.Track.Credits)
 	tracks.GET("/:trackId/artists", catalogHandlers.Track.Artists)
+
+	home.RegisterRoutes(tracks, c.HomeHandler, a.Validator)
 
 	catalog.RegisterAdminRoutes(api, catalogHandlers, c.AuthMW, c.AdminMW)
 
@@ -194,6 +197,8 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 	creator.RegisterRoutes(api, c.CreatorHandler, c.AuthMW)
 	social.RegisterRoutes(api, c.SocialHandler, c.AuthMW)
 	ai.RegisterRoutes(api, c.AIHandler, c.AuthMW)
+
+	realtime.RegisterRoutes(api, c.RealtimeHandler, c.AuthMW, c.RealtimeTicketSvc, c.RealtimeWSHandler)
 
 	cacheadmin.RegisterAdminRoutes(api, c.CacheAdminHandler, c.AuthMW, c.AdminMW)
 
