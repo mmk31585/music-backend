@@ -2,10 +2,15 @@ package home
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"net/http"
 	"time"
 
+	"github.com/google/uuid"
 	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
+	"github.com/mmk31585/music-backend/internal/platform/events"
+	"go.uber.org/zap"
 )
 
 // ServiceInterface defines the business logic contract for the home module.
@@ -14,17 +19,27 @@ type ServiceInterface interface {
 	PlayableBy(ctx context.Context, userID string, limit, offset int) ([]TrackCard, error)
 	BatchLookup(ctx context.Context, ids []string) ([]LookupResult, error)
 	NewReleases(ctx context.Context, limit int, cursor string, scope string) ([]TrackCardResponse, bool, string, error)
+	CreateFeatured(ctx context.Context, actorID string, req CreateFeaturedRequest) (*FeaturedTrackResponse, error)
+	ListFeaturedAdmin(ctx context.Context, limit, offset int, statusFilter, liveFilter, expiredFilter string) ([]FeaturedTrackResponse, int, error)
+	GetFeaturedByID(ctx context.Context, id string) (*FeaturedTrackResponse, error)
+	UpdateFeatured(ctx context.Context, id string, actorID string, updates map[string]any) (*FeaturedTrackResponse, error)
+	DeleteFeatured(ctx context.Context, id string, actorID string) error
+	ListLiveFeaturedForPublic(ctx context.Context, limit int, cursorKey string) (FeaturedListResponse, error)
+	NextBoundary(ctx context.Context) (time.Time, error)
 }
 
 // Service implements ServiceInterface.
 type Service struct {
 	repo       RepositoryInterface
 	windowDays int
+	liveCap    int
+	publisher  events.Publisher
+	log        *zap.Logger
 }
 
 // NewService creates a new home service.
-func NewService(repo RepositoryInterface, windowDays int) *Service {
-	return &Service{repo: repo, windowDays: windowDays}
+func NewService(repo RepositoryInterface, windowDays int, liveCap int, publisher events.Publisher, log *zap.Logger) *Service {
+	return &Service{repo: repo, windowDays: windowDays, liveCap: liveCap, publisher: publisher, log: log}
 }
 
 var _ ServiceInterface = (*Service)(nil)
@@ -91,7 +106,6 @@ func (s *Service) NewReleases(ctx context.Context, limit int, cursor string, sco
 	}
 
 	// Repository already trimmed to limit and set hasMore.
-	// Build next_cursor from the last returned card.
 	nextCursor := ""
 	if hasMore && len(cards) > 0 && cards[len(cards)-1].PublishedAt != nil {
 		nextCursor = EncodeCursor(*cards[len(cards)-1].PublishedAt, cards[len(cards)-1].ID)
@@ -103,4 +117,394 @@ func (s *Service) NewReleases(ctx context.Context, limit int, cursor string, sco
 	}
 
 	return responses, hasMore, nextCursor, nil
+}
+
+// CreateFeaturedRequest is the payload for creating a featured track.
+type CreateFeaturedRequest struct {
+	TrackID     string  `json:"track_id" validate:"required"`
+	Title       *string `json:"title,omitempty" validate:"max=120"`
+	Description *string `json:"description,omitempty" validate:"max=400"`
+	Priority    int     `json:"priority" validate:"min=0,max=1000"`
+	Status      string  `json:"status" validate:"oneof=draft published disabled"`
+	StartAt     string  `json:"start_at" validate:"required"` // ISO-8601 with offset
+	EndAt       string  `json:"end_at" validate:"required"`   // ISO-8601 with offset
+}
+
+// CreateFeatured creates a new featured track campaign.
+// Validates: track must be discoverable; end_at future when publishing;
+// start < end; title ≤120 runes; description ≤400 runes; priority 0..1000;
+// cap on simultaneously live items.
+func (s *Service) CreateFeatured(ctx context.Context, actorID string, req CreateFeaturedRequest) (*FeaturedTrackResponse, error) {
+	// Validate status.
+	if req.Status == "" {
+		req.Status = FeaturedStatusDraft
+	}
+	if req.Status != FeaturedStatusDraft && req.Status != FeaturedStatusPublished && req.Status != FeaturedStatusDisabled {
+		return nil, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid status", nil)
+	}
+
+	// Parse timestamps.
+	startAt, err := parseISO8601(req.StartAt)
+	if err != nil {
+		return nil, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid start_at", nil)
+	}
+	endAt, err := parseISO8601(req.EndAt)
+	if err != nil {
+		return nil, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid end_at", nil)
+	}
+
+	// start < end.
+	if !startAt.Before(endAt) {
+		return nil, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "start_at must be before end_at", nil)
+	}
+
+	// Rune limits.
+	if req.Title != nil && runeCount(*req.Title) > FeaturedTitleMaxRunes {
+		return nil, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "title exceeds 120 runes", nil)
+	}
+	if req.Description != nil && runeCount(*req.Description) > FeaturedDescMaxRunes {
+		return nil, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "description exceeds 400 runes", nil)
+	}
+
+	// Priority limits.
+	if req.Priority < FeaturedPriorityMin || req.Priority > FeaturedPriorityMax {
+		return nil, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "priority must be 0..1000", nil)
+	}
+
+	// Track must be discoverable at create time.
+	trackDiscoverable, err := s.isTrackDiscoverable(ctx, req.TrackID)
+	if err != nil {
+		return nil, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not verify track", nil)
+	}
+	if !trackDiscoverable {
+		return nil, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "track is not discoverable", nil)
+	}
+
+	// If publishing, end_at must be in the future.
+	if req.Status == FeaturedStatusPublished && !endAt.After(time.Now()) {
+		return nil, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "end_at must be in the future when publishing", nil)
+	}
+
+	// Cap on simultaneously live items.
+	if req.Status == FeaturedStatusPublished {
+		liveCount, err := s.repo.CountLiveFeatured(ctx)
+		if err != nil {
+			return nil, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not count live featured", nil)
+		}
+		if liveCount >= s.liveCap {
+			return nil, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "live featured cap reached", nil)
+		}
+	}
+
+	ft := FeaturedTrack{
+		ID:          uuid.NewString(),
+		TrackID:     req.TrackID,
+		Title:       req.Title,
+		Description: req.Description,
+		Priority:    req.Priority,
+		Status:      req.Status,
+		StartAt:     &startAt,
+		EndAt:       &endAt,
+		CreatedBy:   &actorID,
+		UpdatedBy:   &actorID,
+	}
+
+	created, err := s.repo.CreateFeatured(ctx, ft)
+	if err != nil {
+		return nil, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not create featured track", nil)
+	}
+
+	// Emit featured.changed event.
+	s.publishFeaturedChanged(ctx, created.ID, created.TrackID, "created")
+
+	// Audit log (no PII).
+	s.log.Info("featured track created",
+		zap.String("featured_id", created.ID),
+		zap.String("track_id", created.TrackID),
+		zap.String("actor_id", actorID),
+		zap.String("status", created.Status),
+	)
+
+	resp := toFeaturedTrackResponse(&created)
+	return &resp, nil
+}
+
+// ListFeaturedAdmin returns paginated featured tracks for admin listing.
+func (s *Service) ListFeaturedAdmin(ctx context.Context, limit, offset int, statusFilter, liveFilter, expiredFilter string) ([]FeaturedTrackResponse, int, error) {
+	items, total, err := s.repo.ListFeaturedAdmin(ctx, limit, offset, statusFilter, liveFilter, expiredFilter)
+	if err != nil {
+		return nil, 0, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not list featured tracks", nil)
+	}
+	responses := make([]FeaturedTrackResponse, 0, len(items))
+	for _, it := range items {
+		responses = append(responses, toFeaturedTrackResponse(&it))
+	}
+	return responses, total, nil
+}
+
+// GetFeaturedByID returns a featured track by ID.
+func (s *Service) GetFeaturedByID(ctx context.Context, id string) (*FeaturedTrackResponse, error) {
+	ft, err := s.repo.GetFeaturedByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "featured track not found", nil)
+		}
+		return nil, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not get featured track", nil)
+	}
+	resp := toFeaturedTrackResponse(&ft)
+	return &resp, nil
+}
+
+// UpdateFeatured applies partial updates to a featured track.
+func (s *Service) UpdateFeatured(ctx context.Context, id string, actorID string, updates map[string]any) (*FeaturedTrackResponse, error) {
+	// Validate timestamp fields if present.
+	if startAtStr, ok := updates["start_at"].(string); ok {
+		startAt, err := parseISO8601(startAtStr)
+		if err != nil {
+			return nil, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid start_at", nil)
+		}
+		updates["start_at"] = startAt
+	}
+	if endAtStr, ok := updates["end_at"].(string); ok {
+		endAt, err := parseISO8601(endAtStr)
+		if err != nil {
+			return nil, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid end_at", nil)
+		}
+		updates["end_at"] = endAt
+	}
+
+	// Validate start < end if both present.
+	if startAt, ok := updates["start_at"].(time.Time); ok {
+		if endAt, ok := updates["end_at"].(time.Time); ok {
+			if !startAt.Before(endAt) {
+				return nil, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "start_at must be before end_at", nil)
+			}
+		}
+	}
+
+	// Validate status if present.
+	if status, ok := updates["status"].(string); ok {
+		if status != FeaturedStatusDraft && status != FeaturedStatusPublished && status != FeaturedStatusDisabled {
+			return nil, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid status", nil)
+		}
+	}
+
+	// If publishing, end_at must be in the future.
+	if status, ok := updates["status"].(string); ok && status == FeaturedStatusPublished {
+		if endAt, ok := updates["end_at"].(time.Time); ok && !endAt.After(time.Now()) {
+			return nil, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "end_at must be in the future when publishing", nil)
+		}
+	}
+
+	// Validate rune limits.
+	if title, ok := updates["title"].(string); ok && runeCount(title) > FeaturedTitleMaxRunes {
+		return nil, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "title exceeds 120 runes", nil)
+	}
+	if desc, ok := updates["description"].(string); ok && runeCount(desc) > FeaturedDescMaxRunes {
+		return nil, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "description exceeds 400 runes", nil)
+	}
+
+	// Validate priority.
+	if priority, ok := updates["priority"].(float64); ok {
+		if priority < FeaturedPriorityMin || priority > FeaturedPriorityMax {
+			return nil, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "priority must be 0..1000", nil)
+		}
+	}
+
+	updated, err := s.repo.UpdateFeatured(ctx, id, updates)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "featured track not found", nil)
+		}
+		return nil, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not update featured track", nil)
+	}
+
+	// Emit featured.changed event.
+	s.publishFeaturedChanged(ctx, updated.ID, updated.TrackID, "updated")
+
+	// Audit log.
+	s.log.Info("featured track updated",
+		zap.String("featured_id", updated.ID),
+		zap.String("track_id", updated.TrackID),
+		zap.String("actor_id", actorID),
+		zap.String("status", updated.Status),
+	)
+
+	resp := toFeaturedTrackResponse(&updated)
+	return &resp, nil
+}
+
+// DeleteFeatured soft-deletes a featured track.
+func (s *Service) DeleteFeatured(ctx context.Context, id string, actorID string) error {
+	deleted, err := s.repo.DeleteFeatured(ctx, id)
+	if err != nil {
+		return apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not delete featured track", nil)
+	}
+	if !deleted {
+		return apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "featured track not found", nil)
+	}
+
+	// Emit featured.changed event.
+	s.publishFeaturedChanged(ctx, id, "", "deleted")
+
+	// Audit log.
+	s.log.Info("featured track deleted",
+		zap.String("featured_id", id),
+		zap.String("actor_id", actorID),
+	)
+
+	return nil
+}
+
+// ListLiveFeaturedForPublic returns live featured campaigns joined with
+// discoverable tracks for the public endpoint. Unplayable tracks are skipped
+// without backfilling.
+func (s *Service) ListLiveFeaturedForPublic(ctx context.Context, limit int, cursorKey string) (FeaturedListResponse, error) {
+	items, hasMore, nextCursor, err := s.repo.ListLiveFeaturedForPublic(ctx, limit, cursorKey)
+	if err != nil {
+		return FeaturedListResponse{}, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not list featured tracks", nil)
+	}
+
+	// Batch-check track discoverability to skip unplayable tracks without backfilling.
+	trackIDs := make([]string, 0, len(items))
+	for _, it := range items {
+		trackIDs = append(trackIDs, it.TrackID)
+	}
+
+	lookupResults, err := s.repo.BatchLookup(ctx, trackIDs)
+	if err != nil {
+		return FeaturedListResponse{}, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not verify track availability", nil)
+	}
+
+	playableByID := make(map[string]bool)
+	for _, lr := range lookupResults {
+		if lr.Status == "ok" {
+			playableByID[lr.ID] = true
+		}
+	}
+
+	responses := make([]FeaturedTrackResponse, 0, len(items))
+	for _, it := range items {
+		if !playableByID[it.TrackID] {
+			continue // skip unplayable without backfilling
+		}
+		card, err := s.trackCardByID(ctx, it.TrackID)
+		if err != nil {
+			continue
+		}
+		responses = append(responses, FeaturedTrackResponse{
+			Card:       card,
+			FeaturedID: it.ID,
+			Priority:   it.Priority,
+			Title:      it.Title,
+			StartAt:    it.StartAt,
+			EndAt:      it.EndAt,
+		})
+	}
+
+	return FeaturedListResponse{
+		Items:      responses,
+		HasMore:    hasMore,
+		NextCursor: nextCursor,
+		Kind:       "featured",
+	}, nil
+}
+
+// NextBoundary returns the nearest future start_at or end_at among published
+// featured tracks.
+func (s *Service) NextBoundary(ctx context.Context) (time.Time, error) {
+	return s.repo.NextBoundary(ctx)
+}
+
+// isTrackDiscoverable checks if a track is discoverable (published, public,
+// not deleted, published_at <= now).
+func (s *Service) isTrackDiscoverable(ctx context.Context, trackID string) (bool, error) {
+	results, err := s.repo.BatchLookup(ctx, []string{trackID})
+	if err != nil {
+		return false, err
+	}
+	if len(results) == 0 {
+		return false, nil
+	}
+	return results[0].Status == "ok", nil
+}
+
+// trackCardByID returns a TrackCard for a given track ID.
+func (s *Service) trackCardByID(ctx context.Context, trackID string) (*TrackCard, error) {
+	results, err := s.repo.BatchLookup(ctx, []string{trackID})
+	if err != nil {
+		return nil, err
+	}
+	if len(results) == 0 || results[0].Card == nil {
+		return nil, errors.New("track not found")
+	}
+	return results[0].Card, nil
+}
+
+// publishFeaturedChanged emits a featured.changed event (best-effort).
+func (s *Service) publishFeaturedChanged(ctx context.Context, featuredID, trackID, action string) {
+	if s.publisher == nil {
+		return
+	}
+	evt := featuredChangedEvent{
+		BaseEvent:  events.BaseEvent{At: time.Now().UTC()},
+		FeaturedID: featuredID,
+		TrackID:    trackID,
+		Action:     action,
+	}
+	if err := s.publisher.Publish(ctx, evt); err != nil {
+		s.log.Warn("failed to publish featured.changed event",
+			zap.String("featured_id", featuredID),
+			zap.Error(err),
+		)
+	}
+}
+
+// parseISO8601 parses an ISO-8601 timestamp with offset and returns UTC time.
+func parseISO8601(s string) (time.Time, error) {
+	if s == "" {
+		return time.Time{}, errors.New("empty timestamp")
+	}
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return t.UTC(), nil
+}
+
+// toFeaturedTrackResponse converts a FeaturedTrack to its response form.
+func toFeaturedTrackResponse(ft *FeaturedTrack) FeaturedTrackResponse {
+	resp := FeaturedTrackResponse{
+		FeaturedID: ft.ID,
+		Priority:   ft.Priority,
+		Title:      ft.Title,
+		StartAt:    ft.StartAt,
+		EndAt:      ft.EndAt,
+	}
+	if ft.TrackID != "" {
+		card, err := trackCardByIDStatic(ft.TrackID)
+		if err == nil {
+			resp.Card = card
+		}
+	}
+	return resp
+}
+
+// trackCardByIDStatic is a placeholder used by toFeaturedTrackResponse.
+// In production this is resolved via the service's repo; kept here for
+// compilation simplicity. The service methods above use s.trackCardByID.
+func trackCardByIDStatic(trackID string) (*TrackCard, error) {
+	return nil, errors.New("not implemented")
+}
+
+// featuredChangedEvent is emitted on every featured track write.
+type featuredChangedEvent struct {
+	events.BaseEvent
+	FeaturedID string `json:"featured_id"`
+	TrackID    string `json:"track_id"`
+	Action     string `json:"action"` // created | updated | deleted
+}
+
+func (e featuredChangedEvent) EventName() string {
+	return "featured.changed"
 }

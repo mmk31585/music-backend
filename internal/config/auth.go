@@ -66,6 +66,10 @@ type AuthConfig struct {
 	// Home-section mode restricts new-releases to the last N days; View-All
 	// mode has no window (young catalog must not empty View All).
 	HomeNewReleasesWindowDays int // default 30 days
+
+	// Home featured live cap (T-H3).
+	// Max simultaneously live featured items.
+	HomeFeaturedLiveCap int // default 20
 }
 
 func loadAuthConfig() AuthConfig {
@@ -216,6 +220,7 @@ func loadAuthConfig() AuthConfig {
 
 	// Home new-releases window (T-H2).
 	homeNewReleasesWindowDays := parseAuthInt(os.Getenv("HOME_NEW_RELEASES_WINDOW_DAYS"), 30)
+	homeFeaturedLiveCap := parseAuthInt(os.Getenv("HOME_FEATURED_LIVE_CAP"), 20)
 
 	// AUTH_AUDIT_LOG_ENABLED — default ON (write security events to
 	// audit_logs table).
@@ -270,6 +275,7 @@ func loadAuthConfig() AuthConfig {
 		RealtimeHeartbeatInterval:           realtimeHeartbeatInterval,
 		RealtimeHeartbeatTimeout:            realtimeHeartbeatTimeout,
 		HomeNewReleasesWindowDays:           homeNewReleasesWindowDays,
+		HomeFeaturedLiveCap:                 homeFeaturedLiveCap,
 		AuditLogEnabled:                     auditLogEnabled,
 	}
 }

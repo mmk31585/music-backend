@@ -97,3 +97,97 @@ const PlayableBySQL = `
 
 // Compile-time UUID check.
 var _ = uuid.Nil
+
+// FeaturedTrack is the DB model for a featured track campaign.
+type FeaturedTrack struct {
+	ID          string     `json:"id" db:"id"`
+	TrackID     string     `json:"track_id" db:"track_id"`
+	Title       *string    `json:"title,omitempty" db:"title"`
+	Description *string    `json:"description,omitempty" db:"description"`
+	Priority    int        `json:"priority" db:"priority"`
+	Status      string     `json:"status" db:"status"`
+	StartAt     *time.Time `json:"start_at" db:"start_at"`
+	EndAt       *time.Time `json:"end_at" db:"end_at"`
+	CreatedBy   *string    `json:"created_by,omitempty" db:"created_by"`
+	UpdatedBy   *string    `json:"updated_by,omitempty" db:"updated_by"`
+	CreatedAt   time.Time  `json:"created_at" db:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at" db:"updated_at"`
+	DeletedAt   *time.Time `json:"deleted_at,omitempty" db:"deleted_at"`
+}
+
+// FeaturedTrackResponse is the public API representation of a featured track.
+// It embeds the TrackCard plus featured-specific metadata.
+type FeaturedTrackResponse struct {
+	Card       *TrackCard `json:"card"`
+	FeaturedID string     `json:"featured_id"`
+	Priority   int        `json:"priority"`
+	Title      *string    `json:"title,omitempty"`
+	StartAt    *time.Time `json:"start_at,omitempty"`
+	EndAt      *time.Time `json:"end_at,omitempty"`
+}
+
+// FeaturedListResponse is the public response for GET /tracks/featured.
+type FeaturedListResponse struct {
+	Items      []FeaturedTrackResponse `json:"items"`
+	HasMore    bool                    `json:"has_more"`
+	NextCursor string                  `json:"next_cursor,omitempty"`
+	Kind       string                  `json:"kind,omitempty"` // "featured" | "starter_picks" (T-H6)
+}
+
+// LivePredSQL is the reusable WHERE clause for "live" featured campaigns:
+// status='published' AND start_at <= now() < end_at AND not deleted.
+// It is intentionally NOT a complete query — callers append it to their own
+// SELECT. The `now()` check is runtime-evaluated, never embedded in an index
+// predicate.
+const LivePredSQL = `
+ft.status = 'published'
+AND ft.start_at <= NOW()
+AND ft.end_at > NOW()
+AND ft.deleted_at IS NULL
+`
+
+// FeaturedStatus values.
+const (
+	FeaturedStatusDraft     = "draft"
+	FeaturedStatusPublished = "published"
+	FeaturedStatusDisabled  = "disabled"
+)
+
+// validation limits.
+const (
+	FeaturedTitleMaxRunes  = 120
+	FeaturedDescMaxRunes   = 400
+	FeaturedPriorityMin    = 0
+	FeaturedPriorityMax    = 1000
+	FeaturedDefaultLimit   = 5
+	FeaturedMaxLimit       = 10
+	FeaturedLiveCapDefault = 20 // max simultaneously live items
+)
+
+// NextBoundary returns the nearest future start_at or end_at among the given
+// published featured tracks, relative to `now`. Used for cache TTL (T-H7).
+// If no future boundary exists, returns the zero time.
+func NextBoundary(now time.Time, items []FeaturedTrack) time.Time {
+	var nearest time.Time
+	for _, it := range items {
+		if it.Status != FeaturedStatusPublished || it.DeletedAt != nil {
+			continue
+		}
+		if it.StartAt != nil && it.StartAt.After(now) {
+			if nearest.IsZero() || it.StartAt.Before(nearest) {
+				nearest = *it.StartAt
+			}
+		}
+		if it.EndAt != nil && it.EndAt.After(now) {
+			if nearest.IsZero() || it.EndAt.Before(nearest) {
+				nearest = *it.EndAt
+			}
+		}
+	}
+	return nearest
+}
+
+// runeCount returns the number of runes in s (Persian-safe).
+func runeCount(s string) int {
+	return len([]rune(s))
+}

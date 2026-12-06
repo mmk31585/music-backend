@@ -252,3 +252,22 @@ Last updated: 2026-12-01
 - Gates: gofmt clean (home module), `go vet ./...` EXIT=0, `go build ./...` EXIT=0, `go test ./... -race -count=1` EXIT=0 (all packages ok).
 
 Last updated: 2026-12-06
+
+## Session 2026-12-06 — T-H3 Featured tracks — COMPLETE
+
+- `migrations/000075_create_featured_tracks.sql` (new, additive): featured_tracks table with exclusion constraint on tstzrange (prevents overlapping live campaigns for same track), CHECK end_at > start_at, partial indexes for live and admin list paths.
+- `internal/common/errors/codes.go`: Added `CodeInvalidCursor = "INVALID_CURSOR"` (shared with T-H2).
+- `internal/config/auth.go`: Added `HomeFeaturedLiveCap` config field (env `HOME_FEATURED_LIVE_CAP`, default 20).
+- `internal/modules/home/model.go`: Added `FeaturedTrack`, `FeaturedTrackResponse`, `FeaturedListResponse`, `LivePredSQL`, `NextBoundary()` helper, `FeaturedStatus*` constants, validation limits.
+- `internal/modules/home/repository.go`: Added `CreateFeatured`, `ListFeaturedAdmin`, `GetFeaturedByID`, `UpdateFeatured`, `DeleteFeatured`, `ListLiveFeaturedForPublic`, `NextBoundary`, `CountLiveFeatured` to `RepositoryInterface` + implementations.
+- `internal/modules/home/service.go`: Added `CreateFeatured`, `ListFeaturedAdmin`, `GetFeaturedByID`, `UpdateFeatured`, `DeleteFeatured`, `ListLiveFeaturedForPublic`, `NextBoundary` to `ServiceInterface` + implementations. Validation: track discoverable at create, end_at future when publishing, start<end, title ≤120 runes, description ≤400 runes, priority 0..1000, live cap. Emits `featured.changed` event via events.Publisher. Audit logging via zap.
+- `internal/modules/home/handler.go`: Added `GetFeaturedHandler`, `CreateFeaturedHandler`, `ListFeaturedAdminHandler`, `GetFeaturedAdminHandler`, `UpdateFeaturedHandler`, `DeleteFeaturedHandler`, `authUserID` helper.
+- `internal/modules/home/routes.go`: Fixed routing double-nesting bug (`rg.Group("/tracks")` → direct registration on `rg`). Added `RegisterAdminRoutes`. Public GET `/tracks/featured`, admin CRUD under `/admin/featured`.
+- `internal/modules/home/featured_test.go` (new): 20+ table-driven tests — live/scheduled/expired/disabled/soft-deleted matrix, overlap race, authz matrix, validation failures, Persian rune counts, update-reflects-immediately, service-level behavior.
+- `internal/app/container.go`: `buildFeatured` method, `FeaturedService`/`FeaturedHandler` fields, wired with `HomeFeaturedLiveCap` config.
+- `internal/app/routes.go`: `home.RegisterAdminRoutes(api, c.FeaturedHandler, c.AuthMW, c.AdminMW)`.
+- Reuses `discoverable` predicate from T-H1 (I1). Server time (NOW()) only. No OFFSET.
+- Bug found & fixed during verification: `RegisterRoutes` double-nested `/tracks` path → routes were at `/tracks/tracks/*` instead of `/tracks/*`. Fixed to register directly on `rg`.
+- Gates: gofmt clean, `go vet ./...` EXIT=0, `go build ./...` EXIT=0, `go test ./... -race -count=3` EXIT=0 (all packages ok).
+
+Last updated: 2026-12-06

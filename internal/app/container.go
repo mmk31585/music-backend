@@ -22,7 +22,6 @@ import (
 	"github.com/mmk31585/music-backend/internal/modules/catalog/genre"
 	"github.com/mmk31585/music-backend/internal/modules/catalog/stats"
 	"github.com/mmk31585/music-backend/internal/modules/catalog/track"
-	"github.com/mmk31585/music-backend/internal/modules/home"
 	"github.com/mmk31585/music-backend/internal/modules/contribution"
 	"github.com/mmk31585/music-backend/internal/modules/covers"
 	"github.com/mmk31585/music-backend/internal/modules/creator"
@@ -32,6 +31,7 @@ import (
 	"github.com/mmk31585/music-backend/internal/modules/gamification"
 	"github.com/mmk31585/music-backend/internal/modules/health"
 	"github.com/mmk31585/music-backend/internal/modules/history"
+	"github.com/mmk31585/music-backend/internal/modules/home"
 	"github.com/mmk31585/music-backend/internal/modules/importcmd"
 	"github.com/mmk31585/music-backend/internal/modules/importcmd/acquisition"
 	importsearch "github.com/mmk31585/music-backend/internal/modules/importcmd/search"
@@ -134,6 +134,9 @@ type Container struct {
 
 	HomeService *home.Service
 	HomeHandler *home.Handler
+
+	FeaturedService *home.Service
+	FeaturedHandler *home.Handler
 
 	LyricsService *lyrics.Service
 	LyricsHandler *lyrics.Handler
@@ -266,6 +269,7 @@ func NewContainer(a *App) *Container {
 	c.buildPublicMedia(a)
 	c.buildCatalog()
 	c.buildHome(a)
+	c.buildFeatured(a)
 	c.buildLyrics(a)
 	c.buildCovers(a)
 	c.buildPlaylist()
@@ -517,8 +521,14 @@ func (c *Container) buildCatalog() {
 
 func (c *Container) buildHome(a *App) {
 	homeRepo := home.NewRepository(c.SQLX)
-	c.HomeService = home.NewService(homeRepo, a.Config.Auth.HomeNewReleasesWindowDays)
+	c.HomeService = home.NewService(homeRepo, a.Config.Auth.HomeNewReleasesWindowDays, a.Config.Auth.HomeFeaturedLiveCap, c.Bus, a.Logger)
 	c.HomeHandler = home.NewHandler(c.HomeService, a.Validator)
+}
+
+func (c *Container) buildFeatured(a *App) {
+	featuredRepo := home.NewRepository(c.SQLX)
+	c.FeaturedService = home.NewService(featuredRepo, a.Config.Auth.HomeNewReleasesWindowDays, a.Config.Auth.HomeFeaturedLiveCap, c.Bus, a.Logger)
+	c.FeaturedHandler = home.NewHandler(c.FeaturedService, a.Validator)
 }
 
 func (c *Container) buildEnrich() {

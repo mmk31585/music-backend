@@ -5,11 +5,22 @@ import (
 	"github.com/mmk31585/music-backend/internal/common/validator"
 )
 
-// RegisterRoutes registers track lookup and new-releases routes.
+// RegisterRoutes registers public track lookup and new-releases/featured routes.
 func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, validator *validator.Validator) {
-	tracks := rg.Group("/tracks")
+	rg.POST("/lookup", handler.LookupTracksHandler)
+	rg.GET("/new-releases", handler.NewReleasesHandler)
+	rg.GET("/featured", handler.GetFeaturedHandler)
+}
+
+// RegisterAdminRoutes registers admin featured track routes.
+func RegisterAdminRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFunc, adminMW gin.HandlerFunc) {
+	admin := rg.Group("/admin/featured")
+	admin.Use(authMW, adminMW)
 	{
-		tracks.POST("/lookup", handler.LookupTracksHandler)
-		tracks.GET("/new-releases", handler.NewReleasesHandler)
+		admin.POST("", handler.CreateFeaturedHandler)
+		admin.GET("", handler.ListFeaturedAdminHandler)
+		admin.GET("/:id", handler.GetFeaturedAdminHandler)
+		admin.PATCH("/:id", handler.UpdateFeaturedHandler)
+		admin.DELETE("/:id", handler.DeleteFeaturedHandler)
 	}
 }

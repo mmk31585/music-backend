@@ -12,6 +12,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 )
 
 // setupMockDB creates a sqlmock database and repository.
@@ -257,7 +258,7 @@ func TestRepository_BatchLookupNotFound(t *testing.T) {
 
 func TestService_BatchLookupTooMany(t *testing.T) {
 	_, _, repo := setupMockDB(t)
-	svc := NewService(repo, 0)
+	svc := NewService(repo, 0, 20, nil, zap.NewNop())
 
 	ids := make([]string, MaxIDs+1)
 	for i := range ids {
@@ -270,7 +271,7 @@ func TestService_BatchLookupTooMany(t *testing.T) {
 
 func TestService_BatchLookupEmpty(t *testing.T) {
 	_, _, repo := setupMockDB(t)
-	svc := NewService(repo, 0)
+	svc := NewService(repo, 0, 20, nil, zap.NewNop())
 
 	results, err := svc.BatchLookup(context.Background(), []string{})
 	require.NoError(t, err)

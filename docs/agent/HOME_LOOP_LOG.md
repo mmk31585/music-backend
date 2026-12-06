@@ -39,3 +39,16 @@ Files touched:
 - internal/app/container.go (buildHome, HomeService/HomeHandler fields, import)
 - internal/app/routes.go (home.RegisterRoutes on /tracks group)
 Risks: SQL column name mismatches with TrackCard db tags; playable flag logic must match DiscoverableSQL/PlayableBySQL predicates; batch lookup dedup + order preservation.
+
+2026-12-06 | T-H3 plan: Featured tracks table, public read, admin CRUD
+Files touched:
+- migrations/000075_create_featured_tracks.sql (additive: featured_tracks table, exclusion constraint on tstzrange for same-track live overlap, CHECK end_at>start_at)
+- internal/modules/home/model.go (FeaturedTrack, FeaturedTrackResponse, LivePredSQL, NextBoundary helper)
+- internal/modules/home/repository.go (RepositoryInterface + Repository: CreateFeatured, ListFeaturedAdmin, GetFeaturedByID, UpdateFeatured, DeleteFeatured, ListLiveFeaturedForPublic, NextBoundary)
+- internal/modules/home/service.go (ServiceInterface + Service: validation rules, business logic, audit + event emission)
+- internal/modules/home/handler.go (FeaturedTrackHandler: public GET /tracks/featured; admin POST/GET/PATCH/DELETE under /admin/featured)
+- internal/modules/home/routes.go (register public + admin routes)
+- internal/modules/home/featured_test.go (table-driven tests: live/scheduled/expired/disabled/soft-deleted matrix; overlap race; authz matrix; validation failures; rune-length limits; update reflects immediately)
+- internal/app/container.go (wire FeaturedService/FeaturedHandler, FeaturedFeaturedLimit config, audit recorder, events bus publisher)
+- internal/app/routes.go (register public GET /tracks/featured and admin routes)
+Risks: exclusion constraint needs btree_gist extension (fallback to advisory lock documented); pagination dedupe by track; Persian rune counting for title/description; authz matrix (guest 401, user 403, admin allowed).

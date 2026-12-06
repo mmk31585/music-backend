@@ -22,8 +22,8 @@ import (
 	"github.com/mmk31585/music-backend/internal/modules/follow"
 	"github.com/mmk31585/music-backend/internal/modules/gamification"
 	"github.com/mmk31585/music-backend/internal/modules/health"
-	"github.com/mmk31585/music-backend/internal/modules/home"
 	"github.com/mmk31585/music-backend/internal/modules/history"
+	"github.com/mmk31585/music-backend/internal/modules/home"
 	"github.com/mmk31585/music-backend/internal/modules/importcmd"
 	"github.com/mmk31585/music-backend/internal/modules/ingestion"
 	"github.com/mmk31585/music-backend/internal/modules/library"
@@ -101,6 +101,7 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 	tracks.GET("/:trackId/artists", catalogHandlers.Track.Artists)
 
 	home.RegisterRoutes(tracks, c.HomeHandler, a.Validator)
+	home.RegisterAdminRoutes(api, c.FeaturedHandler, c.AuthMW, c.AdminMW)
 
 	catalog.RegisterAdminRoutes(api, catalogHandlers, c.AuthMW, c.AdminMW)
 

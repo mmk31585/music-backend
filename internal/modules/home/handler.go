@@ -99,5 +99,241 @@ func (h *Handler) NewReleasesHandler(c *gin.Context) {
 	})
 }
 
+// GetFeaturedHandler handles GET /tracks/featured.
+// @Summary Featured tracks (public)
+// @Description Return live featured campaigns joined with discoverable tracks.
+// @Tags tracks
+// @Produce json
+// @Param limit query int false "page size (default 5, max 10)"
+// @Param cursor query string false "opaque keyset cursor from previous page"
+// @Success 200 {object} response.SuccessResponseData[FeaturedListResponse]
+// @Failure 500 {object} response.ErrorResponse
+// @Router /tracks/featured [get]
+func (h *Handler) GetFeaturedHandler(c *gin.Context) {
+	limit := FeaturedDefaultLimit
+	if v := c.Query("limit"); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
+			limit = parsed
+		}
+	}
+	if limit > FeaturedMaxLimit {
+		limit = FeaturedMaxLimit
+	}
+
+	cursor := c.Query("cursor")
+
+	resp, err := h.service.ListLiveFeaturedForPublic(c.Request.Context(), limit, cursor)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "featured tracks listed", resp)
+}
+
+// CreateFeaturedHandler handles POST /admin/featured.
+// @Summary Create featured track (admin)
+// @Description Create a new featured track campaign.
+// @Tags admin, featured
+// @Accept json
+// @Produce json
+// @Security Bearer
+// @Param request body CreateFeaturedRequest true "featured track request"
+// @Success 201 {object} response.SuccessResponseData[FeaturedTrackResponse]
+// @Failure 400 {object} response.ErrorResponse
+// @Failure 401 {object} response.ErrorResponse
+// @Failure 403 {object} response.ErrorResponse
+// @Failure 500 {object} response.ErrorResponse
+// @Router /admin/featured [post]
+func (h *Handler) CreateFeaturedHandler(c *gin.Context) {
+	actorID := authUserID(c)
+	if actorID == "" {
+		response.Error(c, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "authentication required", nil))
+		return
+	}
+
+	var req CreateFeaturedRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
+		return
+	}
+	if err := h.validator.Struct(req); err != nil {
+		response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed", nil))
+		return
+	}
+
+	resp, err := h.service.CreateFeatured(c.Request.Context(), actorID, req)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusCreated, "featured track created", resp)
+}
+
+// ListFeaturedAdminHandler handles GET /admin/featured.
+// @Summary List featured tracks (admin)
+// @Description List featured tracks with optional filters (status, live, expired).
+// @Tags admin, featured
+// @Produce json
+// @Security Bearer
+// @Param limit query int false "page size (default 20, max 100)"
+// @Param offset query int false "offset (default 0)"
+// @Param status query string false "filter by status (draft, published, disabled)"
+// @Param live query string false "filter to live items (true)"
+// @Param expired query string false "filter to expired items (true)"
+// @Success 200 {object} response.SuccessResponse
+// @Failure 401 {object} response.ErrorResponse
+// @Failure 403 {object} response.ErrorResponse
+// @Failure 500 {object} response.ErrorResponse
+// @Router /admin/featured [get]
+func (h *Handler) ListFeaturedAdminHandler(c *gin.Context) {
+	actorID := authUserID(c)
+	if actorID == "" {
+		response.Error(c, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "authentication required", nil))
+		return
+	}
+
+	limit := 20
+	if v := c.Query("limit"); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
+			limit = parsed
+		}
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	offset := 0
+	if v := c.Query("offset"); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed >= 0 {
+			offset = parsed
+		}
+	}
+
+	items, total, err := h.service.ListFeaturedAdmin(
+		c.Request.Context(), limit, offset,
+		c.Query("status"), c.Query("live"), c.Query("expired"),
+	)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "featured tracks listed", gin.H{
+		"items":  items,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+// GetFeaturedAdminHandler handles GET /admin/featured/:id.
+// @Summary Get featured track (admin)
+// @Description Get a featured track by ID.
+// @Tags admin, featured
+// @Produce json
+// @Security Bearer
+// @Param id path string true "featured track ID"
+// @Success 200 {object} response.SuccessResponseData[FeaturedTrackResponse]
+// @Failure 401 {object} response.ErrorResponse
+// @Failure 403 {object} response.ErrorResponse
+// @Failure 404 {object} response.ErrorResponse
+// @Failure 500 {object} response.ErrorResponse
+// @Router /admin/featured/{id} [get]
+func (h *Handler) GetFeaturedAdminHandler(c *gin.Context) {
+	actorID := authUserID(c)
+	if actorID == "" {
+		response.Error(c, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "authentication required", nil))
+		return
+	}
+
+	id := c.Param("id")
+	resp, err := h.service.GetFeaturedByID(c.Request.Context(), id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "featured track retrieved", resp)
+}
+
+// UpdateFeaturedHandler handles PATCH /admin/featured/:id.
+// @Summary Update featured track (admin)
+// @Description Update a featured track campaign.
+// @Tags admin, featured
+// @Accept json
+// @Produce json
+// @Security Bearer
+// @Param id path string true "featured track ID"
+// @Param request body map[string]any true "featured track updates"
+// @Success 200 {object} response.SuccessResponseData[FeaturedTrackResponse]
+// @Failure 400 {object} response.ErrorResponse
+// @Failure 401 {object} response.ErrorResponse
+// @Failure 403 {object} response.ErrorResponse
+// @Failure 404 {object} response.ErrorResponse
+// @Failure 500 {object} response.ErrorResponse
+// @Router /admin/featured/{id} [patch]
+func (h *Handler) UpdateFeaturedHandler(c *gin.Context) {
+	actorID := authUserID(c)
+	if actorID == "" {
+		response.Error(c, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "authentication required", nil))
+		return
+	}
+
+	id := c.Param("id")
+	var updates map[string]any
+	if err := c.ShouldBindJSON(&updates); err != nil {
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
+		return
+	}
+
+	resp, err := h.service.UpdateFeatured(c.Request.Context(), id, actorID, updates)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "featured track updated", resp)
+}
+
+// DeleteFeaturedHandler handles DELETE /admin/featured/:id.
+// @Summary Delete featured track (admin)
+// @Description Soft-delete a featured track campaign.
+// @Tags admin, featured
+// @Produce json
+// @Security Bearer
+// @Param id path string true "featured track ID"
+// @Success 200 {object} response.SuccessResponse
+// @Failure 401 {object} response.ErrorResponse
+// @Failure 403 {object} response.ErrorResponse
+// @Failure 404 {object} response.ErrorResponse
+// @Failure 500 {object} response.ErrorResponse
+// @Router /admin/featured/{id} [delete]
+func (h *Handler) DeleteFeaturedHandler(c *gin.Context) {
+	actorID := authUserID(c)
+	if actorID == "" {
+		response.Error(c, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "authentication required", nil))
+		return
+	}
+
+	id := c.Param("id")
+	if err := h.service.DeleteFeatured(c.Request.Context(), id, actorID); err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "featured track deleted", struct{}{})
+}
+
+// authUserID extracts the authenticated user ID from the Gin context.
+func authUserID(c *gin.Context) string {
+	if v, ok := c.Get("auth_user_id"); ok {
+		if s, ok := v.(string); ok {
+			return s
+		}
+	}
+	return ""
+}
+
 // Compile-time checks.
 var _ = apperrors.CodeInternal

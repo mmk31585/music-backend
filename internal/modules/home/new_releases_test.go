@@ -16,6 +16,7 @@ import (
 	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 )
 
 // setupMockRepo creates a sqlmock database and repository.
@@ -287,7 +288,7 @@ func TestDecodeCursorInvalid(t *testing.T) {
 
 func TestNewReleasesService(t *testing.T) {
 	_, mock, repo := setupMockRepoNR(t)
-	svc := NewService(repo, 30)
+	svc := NewService(repo, 30, 20, nil, zap.NewNop())
 
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	tracks := []TrackCard{
@@ -309,7 +310,7 @@ func TestNewReleasesService(t *testing.T) {
 
 func TestNewReleasesServiceInvalidCursor(t *testing.T) {
 	_, _, repo := setupMockRepoNR(t)
-	svc := NewService(repo, 30)
+	svc := NewService(repo, 30, 20, nil, zap.NewNop())
 
 	_, _, _, err := svc.NewReleases(context.Background(), 20, "!!!invalid-cursor!!!", "home")
 	require.Error(t, err)
