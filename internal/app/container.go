@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
 	"github.com/mmk31585/music-backend/internal/common/middleware"
+	"github.com/mmk31585/music-backend/internal/config"
 	"github.com/mmk31585/music-backend/internal/modules/ai"
 	"github.com/mmk31585/music-backend/internal/modules/analytics"
 	"github.com/mmk31585/music-backend/internal/modules/auth"
@@ -77,6 +78,8 @@ type Container struct {
 	RDB   *redis.Client
 	WSHub *ws.Hub
 
+	Config *config.Config
+
 	PresenceManager *ws.PresenceManager
 
 	enrichCtx  context.Context
@@ -137,6 +140,9 @@ type Container struct {
 
 	FeaturedService *home.Service
 	FeaturedHandler *home.Handler
+
+	PlaybackService *home.Service
+	PlaybackHandler *home.Handler
 
 	LyricsService *lyrics.Service
 	LyricsHandler *lyrics.Handler
@@ -253,10 +259,11 @@ func NewContainer(a *App) *Container {
 		SQLX: sqlxDB,
 		Bus:  bus,
 		RDB:  a.Redis,
-
 		// Lifecycle: derive from the app's cancellable context
 		enrichCtx:  a.AddBackground(),
 		enrichDone: a.BackgroundDone,
+
+		Config: a.Config,
 	}
 
 	c.buildHealth(a)
@@ -270,6 +277,7 @@ func NewContainer(a *App) *Container {
 	c.buildCatalog()
 	c.buildHome(a)
 	c.buildFeatured(a)
+	c.buildPlayback(a)
 	c.buildLyrics(a)
 	c.buildCovers(a)
 	c.buildPlaylist()
@@ -531,6 +539,12 @@ func (c *Container) buildFeatured(a *App) {
 	c.FeaturedHandler = home.NewHandler(c.FeaturedService, a.Validator)
 }
 
+func (c *Container) buildPlayback(a *App) {
+	playbackRepo := home.NewRepository(c.SQLX)
+	c.PlaybackService = home.NewService(playbackRepo, a.Config.Auth.HomeNewReleasesWindowDays, a.Config.Auth.HomeFeaturedLiveCap, c.Bus, a.Logger)
+	c.PlaybackHandler = home.NewHandler(c.PlaybackService, a.Validator)
+}
+
 func (c *Container) buildEnrich() {
 	deezerClient := enrichment.NewDeezerClient()
 	coverArtClient := enrichment.NewCoverArtClient()
@@ -652,7 +666,11 @@ func (c *Container) buildHomeFeed(a *App) {
 
 func (c *Container) buildAnalytics() {
 	analyticsRepo := analytics.NewRepository(c.SQLX)
-	c.AnalyticsService = analytics.NewService(analyticsRepo)
+	c.AnalyticsService = analytics.NewService(
+		analyticsRepo,
+		c.Config.Analytics.Enabled,
+		c.Config.Analytics.SampleRate,
+	)
 	c.AnalyticsHandler = analytics.NewHandler(c.AnalyticsService)
 }
 

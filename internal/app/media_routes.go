@@ -31,34 +31,53 @@ func RegisterMediaRoutes(r *gin.Engine, mediaRoot string) {
 		return
 	}
 
-	// mediaHandler serves GET /uploads/*filepath and handles PUT /uploads/*filepath
-	// for direct client-to-server uploads (used by the presigned upload flow).
-	mediaHandler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		// Set CORS headers for all responses (http.Error bypasses Gin's response writer)
-		origin := req.Header.Get("Origin")
+	corsHeaders := func(c *gin.Context) {
+		origin := c.GetHeader("Origin")
 		if origin != "" {
-			w.Header().Set("Access-Control-Allow-Origin", origin)
-			w.Header().Set("Access-Control-Allow-Credentials", "true")
-			w.Header().Set("Vary", "Origin")
+			c.Header("Access-Control-Allow-Origin", origin)
+			c.Header("Access-Control-Allow-Credentials", "true")
+			c.Header("Vary", "Origin")
 		}
+	}
 
-		// PUT: direct upload proxy — stream request body to local storage.
-		if req.Method == http.MethodPut {
-			servePutUpload(w, req, mediaRoot)
-			return
-		}
-
-		// GET: serve existing file with range/ETag support.
-		serveGetMedia(w, req, mediaRoot)
+	// GET: serve existing media file with range/ETag support.
+	r.GET("/uploads/*filepath", func(c *gin.Context) {
+		corsHeaders(c)
+		serveGetMedia(c.Writer, c.Request, mediaRoot)
 	})
 
-	r.GET("/uploads/*filepath", gin.WrapH(mediaHandler))
-	r.PUT("/uploads/*filepath", gin.WrapH(mediaHandler))
+	// PUT: direct upload proxy — stream request body to local storage.
+	r.PUT("/uploads/*filepath", func(c *gin.Context) {
+		corsHeaders(c)
+		servePutUpload(c.Writer, c.Request, mediaRoot)
+	})
+
+	// OPTIONS: CORS preflight for media endpoints.
+	r.OPTIONS("/uploads/*filepath", func(c *gin.Context) {
+		origin := c.GetHeader("Origin")
+		if origin != "" {
+			c.Header("Access-Control-Allow-Origin", origin)
+			c.Header("Access-Control-Allow-Credentials", "true")
+			c.Header("Access-Control-Allow-Methods", "GET,PUT,OPTIONS")
+			c.Header("Access-Control-Allow-Headers", "Origin, Content-Type, Accept, Authorization, X-Request-ID")
+			c.Header("Access-Control-Max-Age", "600")
+			c.Header("Vary", "Origin")
+		}
+		c.Status(http.StatusNoContent)
+	})
 }
 
 // serveGetMedia handles GET /uploads/*filepath — serves an existing file with
 // ETag, range, and cache headers.
 func serveGetMedia(w http.ResponseWriter, req *http.Request, mediaRoot string) {
+	// Set CORS headers for cross-origin access (e.g., frontend on different port fetching cover images).
+	origin := req.Header.Get("Origin")
+	if origin != "" {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+		w.Header().Set("Vary", "Origin")
+	}
+
 	requestedPath := req.URL.Path[len("/uploads/"):]
 
 	if requestedPath == "" {

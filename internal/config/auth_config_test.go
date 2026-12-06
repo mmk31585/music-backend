@@ -94,7 +94,6 @@ func TestLoadAuthConfig_Defaults(t *testing.T) {
 
 	cfg := loadAuthConfig()
 
-	assert.False(t, cfg.PhoneOTPEnabled, "AUTH_PHONE_OTP_ENABLED defaults to OFF")
 	assert.True(t, cfg.PasswordLoginEnabled, "AUTH_PASSWORD_LOGIN_ENABLED defaults to ON")
 	assert.False(t, cfg.OTPDevMode, "AUTH_OTP_DEV_MODE defaults to OFF")
 	assert.Equal(t, 120*time.Second, cfg.OTPCodeTTL, "OTPCodeTTL defaults to 120s")
@@ -122,7 +121,6 @@ func TestLoadAuthConfig_OverrideFlags(t *testing.T) {
 
 	cfg := loadAuthConfig()
 
-	assert.True(t, cfg.PhoneOTPEnabled)
 	assert.False(t, cfg.PasswordLoginEnabled)
 	assert.True(t, cfg.OTPDevMode)
 	assert.Equal(t, 300*time.Second, cfg.OTPCodeTTL)

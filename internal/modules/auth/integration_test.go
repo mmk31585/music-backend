@@ -22,11 +22,11 @@ import (
 )
 
 var (
-	integrationApp *app.App
-	integrationCN  *app.Container
-	integrationOTP *gin.Engine
+	integrationApp  *app.App
+	integrationCN   *app.Container
+	integrationOTP  *gin.Engine
 	integrationAuth *gin.Engine
-	integrationSMS *fake.Fake
+	integrationSMS  *fake.Fake
 )
 
 func init() {
@@ -37,6 +37,7 @@ func init() {
 	os.Setenv("JWT_REFRESH_SECRET", "test-refresh-secret-32-bytes-long!!!")
 	os.Setenv("AUTH_OTP_PEPPER", "test-otp-pepper-32-bytes-long!!!")
 	os.Setenv("AUTH_PHONE_OTP_ENABLED", "true")
+	os.Setenv("AUTH_OTP_DEV_MODE", "true")
 	os.Setenv("AUTH_LIMITER_ENABLED", "false")
 	os.Setenv("AUTH_PASSWORD_LOGIN_ENABLED", "false")
 
@@ -83,15 +84,15 @@ type otpResp struct {
 	Success bool   `json:"success"`
 	Code    string `json:"code,omitempty"`
 	Data    struct {
-		RequestID   string `json:"requestId"`
-		ExpiresIn   int64  `json:"expiresIn"`
-		ResendAfter int64  `json:"resendAfter"`
+		RequestID    string        `json:"requestId"`
+		ExpiresIn    int64         `json:"expiresIn"`
+		ResendAfter  int64         `json:"resendAfter"`
 		User         auth.AuthUser `json:"user"`
-		IsNewUser    bool    `json:"isNewUser"`
-		AccessToken  string  `json:"access_token"`
-		RefreshToken string  `json:"refresh_token"`
-		TokenType    string  `json:"token_type"`
-		ExpiresInSec int64   `json:"expires_in"`
+		IsNewUser    bool          `json:"isNewUser"`
+		AccessToken  string        `json:"access_token"`
+		RefreshToken string        `json:"refresh_token"`
+		TokenType    string        `json:"token_type"`
+		ExpiresInSec int64         `json:"expires_in"`
 	} `json:"data"`
 }
 
@@ -169,12 +170,16 @@ func requestOTP(t *testing.T, phone, deviceID, purpose string) *httptest.Respons
 	return w
 }
 
-func verifyOTP(t *testing.T, requestID, code string) *httptest.ResponseRecorder {
+func verifyOTP(t *testing.T, requestID, code string, username ...string) *httptest.ResponseRecorder {
 	t.Helper()
-	w := postJSON(t, integrationOTP, "/api/v1/auth/otp/verify", map[string]interface{}{
+	body := map[string]interface{}{
 		"requestId": requestID,
 		"code":      code,
-	})
+	}
+	if len(username) > 0 {
+		body["username"] = username[0]
+	}
+	w := postJSON(t, integrationOTP, "/api/v1/auth/otp/verify", body)
 	if w.Code != http.StatusOK {
 		t.Logf("verifyOTP DEBUG: status=%d body=%s requestID=%s code=%s", w.Code, w.Body.String(), requestID, code)
 	}
@@ -190,9 +195,8 @@ func TestIntegration_NewUser_FirstLogin(t *testing.T) {
 
 	_ = requestOTP(t, "+989123456701", "dev1", "login")
 	code, requestID := waitForSMS(t, "+989123456701")
-	
 
-	w2 := verifyOTP(t, requestID, code)
+	w2 := verifyOTP(t, requestID, code, "newuser1")
 	assert.Equal(t, http.StatusOK, w2.Code)
 	var resp otpResp
 	require.NoError(t, json.Unmarshal(w2.Body.Bytes(), &resp))
@@ -203,7 +207,7 @@ func TestIntegration_NewUser_FirstLogin(t *testing.T) {
 	assert.NotEmpty(t, resp.Data.RefreshToken)
 }
 
-func TestIntegration_NewUser_InvalidInvite(t *testing.T) {
+func TestIntegration_NewUser_NoInviteGate(t *testing.T) {
 	t.Cleanup(func() { cleanupUsers(t, "+989123456702") })
 
 	os.Setenv("INVITE_CODE", "expected-invite")
@@ -212,15 +216,15 @@ func TestIntegration_NewUser_InvalidInvite(t *testing.T) {
 	requestOTP(t, "+989123456702", "dev1", "login")
 	code, requestID := waitForSMS(t, "+989123456702")
 
-	w2 := verifyOTP(t, requestID, code)
-	assert.Equal(t, http.StatusForbidden, w2.Code)
-	var resp struct {
-		Success bool   `json:"success"`
-		Code    string `json:"code"`
-	}
+	w2 := verifyOTP(t, requestID, code, "newuser2")
+	assert.Equal(t, http.StatusOK, w2.Code)
+	var resp otpResp
 	require.NoError(t, json.Unmarshal(w2.Body.Bytes(), &resp))
-	assert.False(t, resp.Success)
-	assert.Equal(t, "INVITE_REQUIRED", resp.Code)
+	assert.True(t, resp.Success)
+	assert.True(t, resp.Data.IsNewUser)
+	assert.Equal(t, "+989123456702", resp.Data.User.Phone)
+	assert.NotEmpty(t, resp.Data.AccessToken)
+	assert.NotEmpty(t, resp.Data.RefreshToken)
 }
 
 func TestIntegration_NewUser_TwoBrowsersSimultaneous(t *testing.T) {
@@ -235,7 +239,7 @@ func TestIntegration_NewUser_TwoBrowsersSimultaneous(t *testing.T) {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			results[idx] = verifyOTP(t, requestID, code).Code
+			results[idx] = verifyOTP(t, requestID, code, "newuser3").Code
 		}(i)
 	}
 	wg.Wait()
@@ -261,13 +265,14 @@ func TestIntegration_Returning_LoginAgain(t *testing.T) {
 	// First login creates the user.
 	requestOTP(t, phone, "dev1", "login")
 	code, requestID := waitForSMS(t, phone)
-	w2 := verifyOTP(t, requestID, code)
+	w2 := verifyOTP(t, requestID, code, "returning_user")
 	assert.Equal(t, http.StatusOK, w2.Code)
 	var resp1 otpResp
 	require.NoError(t, json.Unmarshal(w2.Body.Bytes(), &resp1))
 	assert.True(t, resp1.Data.IsNewUser)
 
 	// Second login returns same user, isNewUser=false.
+	integrationSMS.Clear()
 	requestOTP(t, phone, "dev1", "login")
 	code2, requestID2 := waitForSMS(t, phone)
 	w4 := verifyOTP(t, requestID2, code2)
@@ -284,7 +289,7 @@ func TestIntegration_Returning_LoginFromSixDevices(t *testing.T) {
 
 	requestOTP(t, phone, "dev1", "login")
 	code, requestID := waitForSMS(t, phone)
-	w2 := verifyOTP(t, requestID, code)
+	w2 := verifyOTP(t, requestID, code, "six_devices_user")
 	assert.Equal(t, http.StatusOK, w2.Code)
 	var resp otpResp
 	require.NoError(t, json.Unmarshal(w2.Body.Bytes(), &resp))
@@ -294,7 +299,8 @@ func TestIntegration_Returning_LoginFromSixDevices(t *testing.T) {
 	// so the 6th should evict the oldest (LRU).
 	for i := 2; i <= 6; i++ {
 		deviceID := "dev" + string(rune('0'+i))
-	requestOTP(t, phone, deviceID, "login")
+		integrationSMS.Clear()
+		requestOTP(t, phone, deviceID, "login")
 		code, requestID := waitForSMS(t, phone)
 		w2 := verifyOTP(t, requestID, code)
 		assert.Equal(t, http.StatusOK, w2.Code)
@@ -324,7 +330,7 @@ func TestIntegration_Returning_Suspended(t *testing.T) {
 
 	requestOTP(t, phone, "dev1", "login")
 	code, requestID := waitForSMS(t, phone)
-	w2 := verifyOTP(t, requestID, code)
+	w2 := verifyOTP(t, requestID, code, "suspended_user")
 	assert.Equal(t, http.StatusOK, w2.Code)
 	var resp otpResp
 	require.NoError(t, json.Unmarshal(w2.Body.Bytes(), &resp))
@@ -334,6 +340,7 @@ func TestIntegration_Returning_Suspended(t *testing.T) {
 	db := integrationCN.SQLX
 	db.MustExecContext(context.Background(), "UPDATE users SET status='suspended' WHERE id=$1", userID)
 
+	integrationSMS.Clear()
 	requestOTP(t, phone, "dev1", "login")
 	code3, requestID3 := waitForSMS(t, phone)
 	w4 := verifyOTP(t, requestID3, code3)
@@ -352,7 +359,7 @@ func TestIntegration_Returning_Disabled(t *testing.T) {
 
 	requestOTP(t, phone, "dev1", "login")
 	code, requestID := waitForSMS(t, phone)
-	w2 := verifyOTP(t, requestID, code)
+	w2 := verifyOTP(t, requestID, code, "disabled_user")
 	assert.Equal(t, http.StatusOK, w2.Code)
 	var resp otpResp
 	require.NoError(t, json.Unmarshal(w2.Body.Bytes(), &resp))
@@ -361,6 +368,7 @@ func TestIntegration_Returning_Disabled(t *testing.T) {
 	db := integrationCN.SQLX
 	db.MustExecContext(context.Background(), "UPDATE users SET status='disabled' WHERE id=$1", userID)
 
+	integrationSMS.Clear()
 	requestOTP(t, phone, "dev1", "login")
 	code3, requestID3 := waitForSMS(t, phone)
 	w4 := verifyOTP(t, requestID3, code3)
@@ -379,7 +387,7 @@ func TestIntegration_Returning_Deleted(t *testing.T) {
 
 	requestOTP(t, phone, "dev1", "login")
 	code, requestID := waitForSMS(t, phone)
-	w2 := verifyOTP(t, requestID, code)
+	w2 := verifyOTP(t, requestID, code, "deleted_user")
 	assert.Equal(t, http.StatusOK, w2.Code)
 	var resp otpResp
 	require.NoError(t, json.Unmarshal(w2.Body.Bytes(), &resp))
@@ -388,6 +396,7 @@ func TestIntegration_Returning_Deleted(t *testing.T) {
 	db := integrationCN.SQLX
 	db.MustExecContext(context.Background(), "UPDATE users SET status='deleted' WHERE id=$1", userID)
 
+	integrationSMS.Clear()
 	requestOTP(t, phone, "dev1", "login")
 	code3, requestID3 := waitForSMS(t, phone)
 	w4 := verifyOTP(t, requestID3, code3)
@@ -435,7 +444,7 @@ func TestIntegration_OTP_Expired(t *testing.T) {
 	t.Cleanup(func() { os.Unsetenv("AUTH_OTP_CODE_TTL_SECONDS") })
 
 	// Re-bootstrap with short TTL.
-	
+
 	a, err := app.Bootstrap(context.Background())
 	require.NoError(t, err)
 	integrationApp = a
@@ -575,7 +584,7 @@ func TestIntegration_OTP_RequestSpam(t *testing.T) {
 	})
 
 	// Re-bootstrap with limiter enabled.
-	
+
 	a, err := app.Bootstrap(context.Background())
 	require.NoError(t, err)
 	integrationApp = a
@@ -849,4 +858,95 @@ func TestIntegration_Session_SuspendedUserToken(t *testing.T) {
 	// Protected call with the (still valid) access token should be 403.
 	w3 := getJSON(t, integrationAuth, "/api/v1/me", token)
 	assert.Equal(t, http.StatusForbidden, w3.Code)
+}
+
+// ============================================================
+// OTP dev-mode code logging + new user registration via verify
+// ============================================================
+
+func TestIntegration_OTPDevModeNewUserAndExistingUser(t *testing.T) {
+	newPhone := "+989123456791"
+	t.Cleanup(func() { cleanupUsers(t, newPhone) })
+
+	// --- New user flow ---
+	t.Log("=== NEW USER ===")
+
+	// Request OTP.
+	w1 := requestOTP(t, newPhone, "dev1", "login")
+	assert.Equal(t, http.StatusOK, w1.Code)
+
+	// Read the OTP code from the fake SMS provider (same code logged in dev mode).
+	code, requestID := waitForSMS(t, newPhone)
+	require.NotEmpty(t, code)
+	require.NotEmpty(t, requestID)
+	t.Logf("OTP code for %s (from dev-mode log equivalent): %s", newPhone, code)
+
+	// Verify with username → new user is created.
+	w2 := verifyOTP(t, requestID, code, "alice_dev_"+newPhone)
+	assert.Equal(t, http.StatusOK, w2.Code)
+	var resp otpResp
+	require.NoError(t, json.Unmarshal(w2.Body.Bytes(), &resp))
+	assert.True(t, resp.Success)
+	assert.True(t, resp.Data.IsNewUser)
+	assert.Equal(t, newPhone, resp.Data.User.Phone)
+	assert.NotEmpty(t, resp.Data.User.ID)
+	assert.NotEmpty(t, resp.Data.AccessToken)
+	assert.NotEmpty(t, resp.Data.RefreshToken)
+	newUserID := resp.Data.User.ID
+
+	// Check DB: user exists with the username we provided.
+	db := integrationCN.SQLX
+	var dbUsername string
+	err := db.GetContext(context.Background(), &dbUsername, "SELECT username FROM users WHERE id=$1", newUserID)
+	require.NoError(t, err)
+	assert.Equal(t, "alice_dev_"+newPhone, dbUsername)
+
+	var dbPhone string
+	err = db.GetContext(context.Background(), &dbPhone, "SELECT phone FROM users WHERE id=$1", newUserID)
+	require.NoError(t, err)
+	assert.Equal(t, newPhone, dbPhone)
+
+	// --- Existing user flow (same phone, no username needed) ---
+	t.Log("=== EXISTING USER ===")
+
+	integrationSMS.Clear()
+	w3 := requestOTP(t, newPhone, "dev1", "login")
+	assert.Equal(t, http.StatusOK, w3.Code)
+
+	code2, requestID2 := waitForSMS(t, newPhone)
+	require.NotEmpty(t, code2)
+	require.NotEmpty(t, requestID2)
+
+	// Existing user → username not required, verify succeeds.
+	w4 := verifyOTP(t, requestID2, code2)
+	assert.Equal(t, http.StatusOK, w4.Code)
+	var resp2 otpResp
+	require.NoError(t, json.Unmarshal(w4.Body.Bytes(), &resp2))
+	assert.True(t, resp2.Success)
+	assert.False(t, resp2.Data.IsNewUser)
+	assert.Equal(t, newPhone, resp2.Data.User.Phone)
+	assert.NotEmpty(t, resp2.Data.AccessToken)
+	assert.NotEmpty(t, resp2.Data.RefreshToken)
+
+	// --- New user without username should fail ---
+	t.Log("=== NEW USER WITHOUT USERNAME (should fail) ===")
+
+	otherPhone := "+989123456792"
+	t.Cleanup(func() { cleanupUsers(t, otherPhone) })
+
+	integrationSMS.Clear()
+	_ = requestOTP(t, otherPhone, "dev1", "login")
+	code3, requestID3 := waitForSMS(t, otherPhone)
+	require.NotEmpty(t, code3)
+	require.NotEmpty(t, requestID3)
+
+	w5 := verifyOTP(t, requestID3, code3) // no username → OTP consumed, 422
+	assert.Equal(t, http.StatusUnprocessableEntity, w5.Code)
+	var errResp struct {
+		Success bool   `json:"success"`
+		Code    string `json:"code"`
+	}
+	require.NoError(t, json.Unmarshal(w5.Body.Bytes(), &errResp))
+	assert.False(t, errResp.Success)
+	assert.Equal(t, "VALIDATION_ERROR", errResp.Code)
 }

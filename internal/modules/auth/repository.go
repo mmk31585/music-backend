@@ -160,8 +160,8 @@ func (r *Repository) CreateUserWithPhone(ctx context.Context, user User) (User, 
 		displayName = username
 	}
 	query := `
-		INSERT INTO users (phone, username, display_name, phone_verified_at, status, role)
-		VALUES ($1, $2, $3, NOW(), 'active', 'user')
+		INSERT INTO users (phone, email, username, display_name, password_hash, phone_verified_at, status, role)
+		VALUES ($1, '', $2, $3, '', NOW(), 'active', 'user')
 		RETURNING id, email, username, display_name, password_hash, avatar_url, role, is_active, email_verified_at, phone, phone_verified_at, status, created_at, updated_at
 	`
 

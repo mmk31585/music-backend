@@ -36,6 +36,17 @@ type CreateEventParams struct {
 	Metadata   map[string]any
 }
 
+// HomeEventParams carries a single home-page analytics event ready for
+// insertion. track_id is intentionally NOT stored in the FK column (home
+// events may reference tracks that don't exist yet, or no track at all); the
+// allowlisted track_id property lives in metadata instead.
+type HomeEventParams struct {
+	UserID     *uuid.UUID
+	AnonymousID *uuid.UUID
+	EventType  string
+	Metadata   map[string]any
+}
+
 func (r *Repository) CreateEvent(ctx context.Context, params CreateEventParams) error {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
@@ -100,6 +111,52 @@ func (r *Repository) CreateEvent(ctx context.Context, params CreateEventParams) 
 			if err := r.upsertAlbumAnalytics(ctx, tx, *params.AlbumID, params.EventType); err != nil {
 				return err
 			}
+		}
+	}
+
+	return tx.Commit()
+}
+
+// CreateHomeEvents inserts a batch of home-page analytics events in a single
+// transaction. Home events do not validate track/artist/album references
+// (they may reference no track, or a track that doesn't exist yet); the
+// allowlisted properties are stored entirely in metadata.
+func (r *Repository) CreateHomeEvents(ctx context.Context, params []HomeEventParams) error {
+	if len(params) == 0 {
+		return nil
+	}
+
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer rollback(tx)
+
+	for _, p := range params {
+		if p.Metadata == nil {
+			p.Metadata = map[string]any{}
+		}
+
+		metadataJSON, err := json.Marshal(p.Metadata)
+		if err != nil {
+			return err
+		}
+
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO analytics_events (
+				user_id,
+				anonymous_id,
+				event_type,
+				metadata
+			)
+			VALUES ($1, $2, $3, $4::jsonb)
+		`,
+			p.UserID,
+			p.AnonymousID,
+			p.EventType,
+			string(metadataJSON),
+		); err != nil {
+			return err
 		}
 	}
 

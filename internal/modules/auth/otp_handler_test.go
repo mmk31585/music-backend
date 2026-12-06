@@ -40,8 +40,8 @@ func (m *mockOTPFlow) ResendOTP(ctx context.Context, requestID, deviceID, ip, pu
 	return args.Get(0).(*OtpRequestResult), args.Error(1)
 }
 
-func (m *mockOTPFlow) VerifyOTP(ctx context.Context, requestID, rawCode, inviteCode, userAgent, ip string) (*OtpVerifyResponse, error) {
-	args := m.Called(ctx, requestID, rawCode, inviteCode, userAgent, ip)
+func (m *mockOTPFlow) VerifyOTP(ctx context.Context, requestID, rawCode, username, userAgent, ip string) (*OtpVerifyResponse, error) {
+	args := m.Called(ctx, requestID, rawCode, username, userAgent, ip)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
 	}
@@ -157,7 +157,7 @@ func TestOTPRequest_RateLimited(t *testing.T) {
 func TestOTPVerify_HappyPath(t *testing.T) {
 	_, mockFlow, r := newOTPHandlerRouter(t)
 
-	mockFlow.On("VerifyOTP", mock.Anything, "req-1", "123456", "", "", mock.Anything).
+	mockFlow.On("VerifyOTP", mock.Anything, "req-1", "123456", "", mock.Anything, mock.Anything).
 		Return(&OtpVerifyResponse{
 			User:         AuthUser{ID: "u-1", Phone: "+989123456789", Role: "user"},
 			IsNewUser:    true,
@@ -196,7 +196,7 @@ func TestOTPVerify_WrongCodeThenFail(t *testing.T) {
 
 	// 5 wrong codes all return OTP_INVALID
 	for i := 0; i < 5; i++ {
-		mockFlow.On("VerifyOTP", mock.Anything, "req-1", "wrong1", "", "", mock.Anything).
+		mockFlow.On("VerifyOTP", mock.Anything, "req-1", "wrong1", "", mock.Anything, mock.Anything).
 			Return(nil, apperrors.New(http.StatusUnauthorized, "OTP_INVALID", "invalid verification code", nil))
 		w := postJSONOTP(t, r, "/api/v1/auth/otp/verify", map[string]interface{}{
 			"requestId": "req-1",
@@ -206,7 +206,7 @@ func TestOTPVerify_WrongCodeThenFail(t *testing.T) {
 	}
 
 	// Correct code after max attempts must still fail (OTP_ATTEMPTS_EXCEEDED)
-	mockFlow.On("VerifyOTP", mock.Anything, "req-1", "123456", "", "", mock.Anything).
+	mockFlow.On("VerifyOTP", mock.Anything, "req-1", "123456", "", mock.Anything, mock.Anything).
 		Return(nil, apperrors.New(http.StatusForbidden, "OTP_ATTEMPTS_EXCEEDED", "too many failed attempts", nil))
 	w := postJSONOTP(t, r, "/api/v1/auth/otp/verify", map[string]interface{}{
 		"requestId": "req-1",
@@ -226,7 +226,7 @@ func TestOTPVerify_WrongCodeThenFail(t *testing.T) {
 func TestOTPVerify_Expired(t *testing.T) {
 	_, mockFlow, r := newOTPHandlerRouter(t)
 
-	mockFlow.On("VerifyOTP", mock.Anything, "req-1", "123456", "", "", mock.Anything).
+	mockFlow.On("VerifyOTP", mock.Anything, "req-1", "123456", "", mock.Anything, mock.Anything).
 		Return(nil, apperrors.New(http.StatusGone, "OTP_EXPIRED", "verification code expired", nil))
 
 	w := postJSONOTP(t, r, "/api/v1/auth/otp/verify", map[string]interface{}{
@@ -284,7 +284,7 @@ func TestOTP_ConcurrentVerifySameOTP(t *testing.T) {
 	_, mockFlow, r := newOTPHandlerRouter(t)
 
 	// Set up one mock expectation that matches all 20 concurrent calls.
-	mockFlow.On("VerifyOTP", mock.Anything, "req-1", "123456", "", "", mock.Anything).
+	mockFlow.On("VerifyOTP", mock.Anything, "req-1", "123456", "", mock.Anything, mock.Anything).
 		Return(&OtpVerifyResponse{
 			User:         AuthUser{ID: "u-1", Phone: "+989123456789", Role: "user"},
 			IsNewUser:    false,
@@ -346,7 +346,7 @@ func TestOTP_SMSProviderDown(t *testing.T) {
 func TestOTP_SuspendedAccount(t *testing.T) {
 	_, mockFlow, r := newOTPHandlerRouter(t)
 
-	mockFlow.On("VerifyOTP", mock.Anything, "req-1", "123456", "", "", mock.Anything).
+	mockFlow.On("VerifyOTP", mock.Anything, "req-1", "123456", "", mock.Anything, mock.Anything).
 		Return(nil, apperrors.New(http.StatusForbidden, "ACCOUNT_SUSPENDED", "account is suspended", nil))
 
 	w := postJSONOTP(t, r, "/api/v1/auth/otp/verify", map[string]interface{}{

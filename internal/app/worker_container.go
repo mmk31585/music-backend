@@ -15,6 +15,7 @@ import (
 	"github.com/mmk31585/music-backend/internal/modules/ingestion/enrichment"
 	"github.com/mmk31585/music-backend/internal/platform/storage"
 	"github.com/mmk31585/music-backend/internal/workers/analytics"
+	"github.com/mmk31585/music-backend/internal/workers/analytics_retention"
 	"github.com/mmk31585/music-backend/internal/workers/cleanup"
 	"github.com/mmk31585/music-backend/internal/workers/recommendation"
 	"go.uber.org/zap"
@@ -29,6 +30,7 @@ type WorkerContainer struct {
 	App *App
 
 	AnalyticsWorker      BackgroundWorker
+	AnalyticsRetentionWorker BackgroundWorker
 	RecommendationWorker BackgroundWorker
 	CleanupWorker        BackgroundWorker
 	ImportWorker         BackgroundWorker
@@ -50,6 +52,11 @@ func (c *WorkerContainer) buildWorkers() {
 	c.AnalyticsWorker = analytics.NewWorker(c.App.DB, c.App.Logger)
 	c.RecommendationWorker = recommendation.NewWorker(c.App.DB, c.App.Logger)
 	c.CleanupWorker = cleanup.NewWorker(c.App.DB, c.App.Logger)
+	c.AnalyticsRetentionWorker = analytics_retention.NewWorker(
+		c.App.DB,
+		c.App.Logger,
+		c.App.Config.Analytics.RetentionDays,
+	)
 
 	proxy := os.Getenv("IMPORT_PROXY")
 	downloadDir := os.Getenv("IMPORT_DOWNLOAD_DIR")
@@ -116,6 +123,7 @@ func (c *WorkerContainer) buildWorkers() {
 
 	c.workers = []BackgroundWorker{
 		c.AnalyticsWorker,
+		c.AnalyticsRetentionWorker,
 		c.RecommendationWorker,
 		c.CleanupWorker,
 		c.ImportWorker,

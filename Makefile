@@ -68,6 +68,9 @@ test: ## go test
 test-auth-regression: ## Run auth regression (characterization) tests
 	go test ./internal/modules/auth/ -run TestLegacyAuth -race -count=1
 
+test-home-regression: ## Home regression (initially no-op)
+	@echo "empty"
+
 test-integration: ## go test with integration tag
 	go test -tags integration -count=1 ./internal/testutil/...
 

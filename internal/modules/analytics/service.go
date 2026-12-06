@@ -3,6 +3,7 @@ package analytics
 import (
 	"context"
 	"errors"
+	"math/rand"
 	"strings"
 
 	"github.com/google/uuid"
@@ -19,11 +20,17 @@ var (
 )
 
 type Service struct {
-	repo *Repository
+	repo      *Repository
+	enabled   bool
+	sampleRate float64
 }
 
-func NewService(repo *Repository) *Service {
-	return &Service{repo: repo}
+func NewService(repo *Repository, enabled bool, sampleRate float64) *Service {
+	return &Service{
+		repo:      repo,
+		enabled:   enabled,
+		sampleRate: sampleRate,
+	}
 }
 
 func (s *Service) TrackEvent(
@@ -91,6 +98,75 @@ func (s *Service) TrackEvent(
 	}
 
 	return s.repo.CreateEvent(ctx, params)
+}
+
+// TrackHomeEvents records a batch of home-page analytics events. Only
+// allowlisted event names are stored; anything else is rejected. Events are
+// subject to sampling (sampleRate): a fraction are accepted but not
+// persisted. Returns the number of events accepted (persisted) and rejected
+// (invalid event names or DB failures).
+func (s *Service) TrackHomeEvents(
+	ctx context.Context,
+	userID *uuid.UUID,
+	events []HomeAnalyticsEvent,
+) (accepted int, rejected int) {
+	if !s.enabled {
+		return 0, 0
+	}
+
+	params := make([]HomeEventParams, 0, len(events))
+
+	for _, e := range events {
+		if !AllowedHomeEventNames[e.EventName] {
+			rejected++
+			continue
+		}
+
+		// Sampling: drop a fraction of accepted events without persisting.
+		if rand.Float64() > s.sampleRate {
+			continue
+		}
+
+		var anonID *uuid.UUID
+		if e.AnonymousID != "" {
+			if parsed, err := uuid.Parse(e.AnonymousID); err == nil {
+				anonID = &parsed
+			}
+		}
+
+		metadata := map[string]any{}
+		if e.Section != "" {
+			metadata["section"] = e.Section
+		}
+		if e.Position != nil {
+			metadata["position"] = *e.Position
+		}
+		if e.TrackID != "" {
+			metadata["track_id"] = e.TrackID
+		}
+		if e.Kind != "" {
+			metadata["kind"] = e.Kind
+		}
+		if e.Surface != "" {
+			metadata["surface"] = e.Surface
+		}
+
+		params = append(params, HomeEventParams{
+			UserID:      userID,
+			AnonymousID: anonID,
+			EventType:   e.EventName,
+			Metadata:    metadata,
+		})
+	}
+
+	if err := s.repo.CreateHomeEvents(ctx, params); err != nil {
+		// On a DB error nothing was persisted.
+		rejected += len(params)
+		return accepted, rejected
+	}
+
+	accepted = len(params)
+	return accepted, rejected
 }
 
 func (s *Service) GetOverview(ctx context.Context) (Overview, error) {

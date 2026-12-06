@@ -14,6 +14,54 @@ type TrackEventResponse struct {
 	Message string `json:"message"`
 }
 
+// Home analytics events are self-hosted, contain no PII, and are submitted in
+// batches. Only the allowlisted properties below are accepted; anything else
+// in the request body is dropped.
+var AllowedHomeEventNames = map[string]bool{
+	string(EventHomeViewed):          true,
+	string(EventHomeSectionViewed):   true,
+	string(EventTrackClicked):        true,
+	string(EventSectionViewAll):      true,
+	string(EventFeaturedTrackClicked): true,
+	string(EventHistoryTrackClicked): true,
+}
+
+var AllowedHomeProperties = map[string]bool{
+	"section":  true,
+	"position": true,
+	"track_id": true,
+	"kind":     true,
+	"surface":  true,
+}
+
+// MaxHomeEventsBatch is the maximum number of events accepted in a single
+// /analytics/events batch submission.
+const MaxHomeEventsBatch = 20
+
+// MaxHomeEventsBodyBytes is the maximum request body size for a batch
+// submission (8 KB).
+const MaxHomeEventsBodyBytes = 8 * 1024
+
+type HomeAnalyticsEvent struct {
+	EventName   string `json:"event_name" binding:"required"`
+	Section     string `json:"section,omitempty"`
+	Position    *int   `json:"position,omitempty"`
+	TrackID     string `json:"track_id,omitempty"`
+	Kind        string `json:"kind,omitempty"`
+	Surface     string `json:"surface,omitempty"`
+	AnonymousID string `json:"anonymous_id,omitempty"`
+}
+
+type HomeAnalyticsBatchRequest struct {
+	Events []HomeAnalyticsEvent `json:"events" binding:"required,min=1,max=20"`
+}
+
+type HomeAnalyticsBatchResponse struct {
+	Accepted int `json:"accepted"`
+	Rejected int `json:"rejected"`
+}
+
+
 type OverviewResponse struct {
 	TotalTracks    int     `json:"total_tracks"`
 	TotalUsers     int     `json:"total_users"`

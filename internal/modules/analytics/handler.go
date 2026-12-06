@@ -1,7 +1,10 @@
 package analytics
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -35,30 +38,58 @@ func (h *Handler) GetOverview(c *gin.Context) {
 	c.JSON(http.StatusOK, ov.ToOverviewResponse())
 }
 
+// batchEvent is used to detect a batch submission: { "events": [...] }.
+type batchEvent struct {
+	Events []json.RawMessage `json:"events"`
+}
+
 // TrackEvent godoc
-// @Summary Track analytics event
-// @Description Records an analytics event for an authenticated or anonymous user.
+// @Summary Track analytics event(s)
+// @Description Records a single analytics event, or a batch of home-page
+// analytics events when the body is { "events": [...] }. Home events use the
+// allowlisted names (home_viewed, home_section_viewed, track_clicked,
+// section_view_all_clicked, featured_track_clicked, history_track_clicked)
+// and allowlisted properties (section, position, track_id, kind, surface);
+// anything else is dropped. Anonymous and authenticated (optional auth) users
+// are both accepted.
 // @Tags analytics
 // @Accept json
 // @Produce json
-// @Param request body TrackEventRequest true "Analytics event payload"
+// @Param request body object true "Single event or { events: [...] } batch"
+// @Success 200 {object} HomeAnalyticsBatchResponse
 // @Success 201 {object} TrackEventResponse
 // @Failure 400 {object} map[string]interface{}
-// @Failure 404 {object} map[string]interface{}
+// @Failure 413 {object} map[string]interface{}
+// @Failure 429 {object} map[string]interface{}
 // @Failure 500 {object} map[string]interface{}
 // @Router /analytics/events [post]
 func (h *Handler) TrackEvent(c *gin.Context) {
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+		return
+	}
+	// Restore the body so legacy single-event binding below can re-read it.
+	c.Request.Body = io.NopCloser(bytes.NewReader(body))
+
+	// Detect a batch submission: { "events": [...] }
+	var batch batchEvent
+	if json.Unmarshal(body, &batch) == nil && len(batch.Events) > 0 {
+		h.trackEventsBatch(c, batch.Events)
+		return
+	}
+
+	// Legacy single-event submission (play/pause/skip/... from the event
+	// handler). Kept for backward compatibility.
 	var req TrackEventRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "invalid request body",
-		})
+	if err := json.Unmarshal(body, &req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
 		return
 	}
 
 	userID := web.GetOptionalUserUUID(c)
 
-	err := h.service.TrackEvent(c.Request.Context(), userID, req)
+	err = h.service.TrackEvent(c.Request.Context(), userID, req)
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrInvalidEventType):
@@ -91,5 +122,34 @@ func (h *Handler) TrackEvent(c *gin.Context) {
 
 	c.JSON(http.StatusCreated, TrackEventResponse{
 		Message: "analytics event recorded",
+	})
+}
+
+// trackEventsBatch processes a batch of home-page analytics events.
+func (h *Handler) trackEventsBatch(c *gin.Context, rawEvents []json.RawMessage) {
+	if len(rawEvents) > MaxHomeEventsBatch {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "batch too large",
+			"max":   MaxHomeEventsBatch,
+		})
+		return
+	}
+
+	events := make([]HomeAnalyticsEvent, 0, len(rawEvents))
+	for _, raw := range rawEvents {
+		var e HomeAnalyticsEvent
+		if err := json.Unmarshal(raw, &e); err != nil {
+			// Malformed individual event: skip it.
+			continue
+		}
+		events = append(events, e)
+	}
+
+	userID := web.GetOptionalUserUUID(c)
+	accepted, rejected := h.service.TrackHomeEvents(c.Request.Context(), userID, events)
+
+	c.JSON(http.StatusOK, HomeAnalyticsBatchResponse{
+		Accepted: accepted,
+		Rejected: rejected,
 	})
 }

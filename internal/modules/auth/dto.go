@@ -9,7 +9,7 @@ type RegisterRequest struct {
 }
 
 type LoginRequest struct {
-	Phone    string `json:"phone" validate:"required"`
+	Phone string `json:"phone" validate:"required"`
 }
 type RefreshRequest struct {
 	RefreshToken string `json:"refreshToken" validate:"required"`
@@ -80,21 +80,21 @@ type LinkPhoneRequest struct {
 // --- Audit log DTOs (T-08) ---
 
 type AuditLogEntry struct {
-	ID        string     `json:"id"`
-	UserID    *string    `json:"userId,omitempty"`
-	ActorID   *string    `json:"actorId,omitempty"`
-	EventType string     `json:"eventType"`
-	IP        string     `json:"ip,omitempty"`
-	UserAgent string     `json:"userAgent,omitempty"`
-	CreatedAt time.Time  `json:"createdAt"`
+	ID        string         `json:"id"`
+	UserID    *string        `json:"userId,omitempty"`
+	ActorID   *string        `json:"actorId,omitempty"`
+	EventType string         `json:"eventType"`
+	IP        string         `json:"ip,omitempty"`
+	UserAgent string         `json:"userAgent,omitempty"`
+	CreatedAt time.Time      `json:"createdAt"`
 	Metadata  map[string]any `json:"metadata,omitempty"`
 }
 
 type AuditLogsResponse struct {
-	Items  []AuditLogEntry `json:"items"`
-	Total  int             `json:"total"`
-	Page   int             `json:"page"`
-	PageSize int           `json:"pageSize"`
+	Items    []AuditLogEntry `json:"items"`
+	Total    int             `json:"total"`
+	Page     int             `json:"page"`
+	PageSize int             `json:"pageSize"`
 }
 
 type UpdateProfileRequest struct {
@@ -114,10 +114,9 @@ type ChangePasswordRequest struct {
 // --- Phone OTP DTOs (T-06, gated by AUTH_PHONE_OTP_ENABLED) ---
 
 type OtpRequestRequest struct {
-	Phone      string `json:"phone" validate:"required"`
-	DeviceID   string `json:"deviceId,omitempty"`
-	Purpose    string `json:"purpose,omitempty" validate:"omitempty,len=5,oneof=login reset"`
-	InviteCode string `json:"inviteCode,omitempty"`
+	Phone    string `json:"phone" validate:"required"`
+	DeviceID string `json:"deviceId,omitempty"`
+	Purpose  string `json:"purpose,omitempty" validate:"omitempty,len=5,oneof=login reset"`
 }
 
 type OtpRequestResult struct {
@@ -132,9 +131,9 @@ type OtpResendRequest struct {
 }
 
 type OtpVerifyRequest struct {
-	RequestID  string `json:"requestId" validate:"required"`
-	Code       string `json:"code" validate:"required,len=6"`
-	InviteCode string `json:"inviteCode,omitempty"`
+	RequestID string `json:"requestId" validate:"required"`
+	Code      string `json:"code" validate:"required,len=6"`
+	Username  string `json:"username,omitempty"`
 }
 
 type OtpResponse struct {

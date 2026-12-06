@@ -39,6 +39,7 @@ type Config struct {
 	MLService  MLServiceConfig
 	OpenRouter OpenRouterConfig
 	Sentry     SentryConfig
+	Analytics  AnalyticsConfig
 
 	// Legacy song module compatibility. The active upload path lives in
 	// internal/modules/media, but these keep old packages buildable until the
@@ -73,6 +74,7 @@ func Load() (*Config, error) {
 		MLService:  loadMLServiceConfig(),
 		OpenRouter: loadOpenRouterConfig(),
 		Sentry:     loadSentryConfig(),
+		Analytics:  loadAnalyticsConfig(),
 
 		// Legacy song module compatibility. The active upload path lives in
 		// internal/modules/media, but these keep old packages buildable until the

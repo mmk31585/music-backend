@@ -12797,9 +12797,6 @@ const docTemplate = `{
                 "deviceId": {
                     "type": "string"
                 },
-                "inviteCode": {
-                    "type": "string"
-                },
                 "phone": {
                     "type": "string"
                 },
@@ -12834,9 +12831,6 @@ const docTemplate = `{
             ],
             "properties": {
                 "code": {
-                    "type": "string"
-                },
-                "inviteCode": {
                     "type": "string"
                 },
                 "requestId": {

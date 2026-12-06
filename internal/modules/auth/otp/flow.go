@@ -29,9 +29,9 @@ type OTPFlowService struct {
 	limiter     limiter.Limiter
 	smsProvider sms.Provider
 	audit       auth.AuditRecorder
-	inviteCode  string
 	accessTTL   time.Duration
 	refreshTTL  time.Duration
+	otpDevMode  bool
 	db          *pgxpool.Pool
 }
 
@@ -43,7 +43,7 @@ func NewOTPFlowService(
 	lim limiter.Limiter,
 	sms sms.Provider,
 	audit auth.AuditRecorder,
-	inviteCode string,
+	otpDevMode bool,
 	db *pgxpool.Pool,
 ) *OTPFlowService {
 	return &OTPFlowService{
@@ -54,10 +54,10 @@ func NewOTPFlowService(
 		limiter:     lim,
 		smsProvider: sms,
 		audit:       audit,
-		inviteCode:  inviteCode,
-		db:          db,
 		accessTTL:   tokens.AccessTTL(),
 		refreshTTL:  tokens.RefreshTTL(),
+		otpDevMode:  otpDevMode,
+		db:          db,
 	}
 }
 
@@ -93,6 +93,15 @@ func (s *OTPFlowService) RequestOTP(ctx context.Context, phoneNumber, deviceID, 
 	if err != nil {
 		zap.L().Warn("otp issue failed", zap.Error(err))
 		return nil, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not issue verification code", nil)
+	}
+
+	if s.otpDevMode {
+		zap.L().Info("dev otp code",
+			zap.String("phone", maskPhone(e164)),
+			zap.String("request_id", requestID),
+			zap.String("code", codePlain),
+			zap.String("purpose", purpose),
+		)
 	}
 
 	_ = s.limiter.RecordSend(ctx, e164, deviceID, ip, purpose)
@@ -172,7 +181,7 @@ func (s *OTPFlowService) ResendOTP(ctx context.Context, requestID, deviceID, ip,
 // status, creates a session, and returns tokens. OTP consumption is atomic
 // (exactly one concurrent winner); user creation uses INSERT ... ON CONFLICT
 // (exactly one user under concurrency).
-func (s *OTPFlowService) VerifyOTP(ctx context.Context, requestID, rawCode, inviteCode, userAgent, ip string) (*auth.OtpVerifyResponse, error) {
+func (s *OTPFlowService) VerifyOTP(ctx context.Context, requestID, rawCode, username, userAgent, ip string) (*auth.OtpVerifyResponse, error) {
 	code := normalizeOTPCode(rawCode)
 	if code == "" {
 		return nil, auth.ErrOTPInvalid()
@@ -234,13 +243,15 @@ func (s *OTPFlowService) VerifyOTP(ctx context.Context, requestID, rawCode, invi
 	switch {
 	case err == nil:
 	case errors.Is(err, pgx.ErrNoRows):
-		if s.inviteCode != "" && inviteCode != s.inviteCode {
-			return nil, auth.ErrInviteRequired()
+		if strings.TrimSpace(username) == "" {
+			return nil, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "username is required for new accounts", nil)
 		}
 		user, err = s.authRepo.CreateUserWithPhone(ctx, auth.User{
-			Phone:  &e164,
-			Role:   auth.UserRoleUser,
-			Status: auth.UserStatusActive,
+			Phone:       &e164,
+			Username:    username,
+			DisplayName: username,
+			Role:        auth.UserRoleUser,
+			Status:      auth.UserStatusActive,
 		})
 		if err != nil {
 			return nil, err

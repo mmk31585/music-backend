@@ -14,7 +14,6 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFun
 
 	auth := rg.Group("/auth")
 	{
-		auth.POST("/register", middleware.RateLimitIP(rdb, 3, time.Minute), middleware.RateLimitPhone(rdb, 5, time.Minute), handler.Register)
 		auth.POST("/refresh", middleware.RateLimitIP(rdb, 5, time.Minute), middleware.RateLimitPhone(rdb, 5, time.Minute), handler.Refresh)
 		auth.POST("/logout", authMW, handler.Logout)
 

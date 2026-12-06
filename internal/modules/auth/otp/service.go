@@ -179,7 +179,7 @@ func (s *Service) verifyTx(ctx context.Context, requestID, code string) (verifie
 // classifyNotIncremented determines why the guarded increment affected zero rows.
 func (s *Service) classifyNotIncremented(ctx context.Context, tx pgx.Tx, requestID string) error {
 	repo := s.repo.WithTx(tx)
-	req, err := repo.FindByID(ctx, nil, requestID)
+	req, err := repo.FindByID(ctx, tx, requestID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrOTPNotFound

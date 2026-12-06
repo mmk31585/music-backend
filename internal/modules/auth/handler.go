@@ -52,7 +52,7 @@ type Handler struct {
 type OTPFlowServiceInterface interface {
 	RequestOTP(ctx context.Context, phone, deviceID, ip, purpose string) (*OtpRequestResult, error)
 	ResendOTP(ctx context.Context, requestID, deviceID, ip, purpose string) (*OtpRequestResult, error)
-	VerifyOTP(ctx context.Context, requestID, rawCode, inviteCode, userAgent, ip string) (*OtpVerifyResponse, error)
+	VerifyOTP(ctx context.Context, requestID, rawCode, username, userAgent, ip string) (*OtpVerifyResponse, error)
 	LinkPhone(ctx context.Context, userID, phone, code, deviceID, ip string) error
 }
 
@@ -808,7 +808,7 @@ func (h *Handler) VerifyOTPHandler(c *gin.Context) {
 		return
 	}
 
-	resp, err := h.otpFlow.VerifyOTP(c.Request.Context(), req.RequestID, req.Code, req.InviteCode, c.Request.UserAgent(), h.extractIP(c))
+	resp, err := h.otpFlow.VerifyOTP(c.Request.Context(), req.RequestID, req.Code, req.Username, c.Request.UserAgent(), h.extractIP(c))
 	if err != nil {
 		response.Error(c, err)
 		return

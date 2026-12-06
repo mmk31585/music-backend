@@ -102,6 +102,7 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 
 	home.RegisterRoutes(tracks, c.HomeHandler, a.Validator)
 	home.RegisterAdminRoutes(api, c.FeaturedHandler, c.AuthMW, c.AdminMW)
+	home.RegisterPlaybackRoutes(api, c.PlaybackHandler)
 
 	catalog.RegisterAdminRoutes(api, catalogHandlers, c.AuthMW, c.AdminMW)
 
@@ -117,7 +118,10 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 	recommendation.RegisterRoutes(api, c.RecommendationHandler, c.OnboardingHandler, c.AuthMW)
 	history.RegisterRoutes(api, c.HistoryHandler, c.AuthMW)
 
-	analytics.RegisterRoutes(api, c.AnalyticsHandler)
+	analytics.RegisterRoutes(api, c.AnalyticsHandler,
+		middleware.BodyLimit(8*1024),
+		middleware.RateLimitOptional(c.RDB, 30),
+	)
 	analytics.RegisterAdminRoutes(api, c.AnalyticsHandler, c.AuthMW, c.AdminMW)
 	notification.RegisterRoutes(api, c.NotificationHandler, c.AuthMW)
 	moderation.RegisterRoutes(api, c.ModerationHandler, c.AuthMW, c.ModeratorMW)
