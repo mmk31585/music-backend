@@ -37,18 +37,25 @@ type Subscription struct {
 }
 
 type Hub struct {
-	mu            sync.RWMutex
-	clients       map[uuid.UUID]*Client
-	Authorize     AuthorizeSub
-	subscriptions map[string]map[*Client]bool
-	broadcast     chan BroadcastMessage
-	register      chan *Client
-	unregister    chan *Client
-	logger        *zap.Logger
-	upgrader      websocket.Upgrader
-	redisClient   *redis.Client
-	maxConnections      int
+	mu                    sync.RWMutex
+	clients               map[uuid.UUID]*Client
+	Authorize             AuthorizeSub
+	subscriptions         map[string]map[*Client]bool
+	broadcast             chan BroadcastMessage
+	register              chan *Client
+	unregister            chan *Client
+	logger                *zap.Logger
+	upgrader              websocket.Upgrader
+	redisClient           *redis.Client
+	maxConnections        int
 	maxConnectionsPerUser int
+	cfg                   WSConfig
+}
+
+// WSConfig holds WebSocket connection configuration.
+type WSConfig struct {
+	HeartbeatInterval int // seconds between client heartbeats (default 15)
+	HeartbeatTimeout  int // seconds without heartbeat before marking offline (default 45)
 }
 
 type BroadcastMessage struct {
@@ -65,14 +72,18 @@ func NewHub(logger *zap.Logger, allowedOrigins []string) *Hub {
 	originChecker := buildOriginChecker(allowedOrigins)
 
 	return &Hub{
-		clients:              make(map[uuid.UUID]*Client),
-		subscriptions:        make(map[string]map[*Client]bool),
-		broadcast:            make(chan BroadcastMessage, 256),
-		register:             make(chan *Client),
-		unregister:           make(chan *Client),
-		logger:               logger,
-		maxConnections:       10000,
+		clients:               make(map[uuid.UUID]*Client),
+		subscriptions:         make(map[string]map[*Client]bool),
+		broadcast:             make(chan BroadcastMessage, 256),
+		register:              make(chan *Client),
+		unregister:            make(chan *Client),
+		logger:                logger,
+		maxConnections:        10000,
 		maxConnectionsPerUser: 10,
+		cfg: WSConfig{
+			HeartbeatInterval: 15,
+			HeartbeatTimeout:  45,
+		},
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:    4096,
 			WriteBufferSize:   4096,
@@ -295,8 +306,8 @@ func (h *Hub) BroadcastToChannel(channel string, message Message, excludeUserID 
 
 func (h *Hub) SendToUser(userID uuid.UUID, message Message) {
 	h.mu.RLock()
+	defer h.mu.RUnlock()
 	client, ok := h.clients[userID]
-	h.mu.RUnlock()
 	if !ok {
 		return
 	}
@@ -343,6 +354,37 @@ func (h *Hub) shutdown() {
 		close(client.Send)
 	}
 	h.logger.Info("ws hub shut down, all clients notified")
+}
+
+// RegisterClient adds a client to the hub via the register channel.
+func (h *Hub) RegisterClient(c *Client) {
+	h.register <- c
+}
+
+// UnregisterClient removes a client from the hub via the unregister channel.
+func (h *Hub) UnregisterClient(c *Client) {
+	h.unregister <- c
+}
+
+// Upgrader returns the hub's websocket upgrader.
+func (h *Hub) Upgrader() *websocket.Upgrader {
+	return &h.upgrader
+}
+
+// Config returns the hub's WebSocket configuration.
+func (h *Hub) Config() WSConfig {
+	return h.cfg
+}
+
+// CloseClientForUser closes any existing WebSocket connection for the given user.
+func (h *Hub) CloseClientForUser(userID uuid.UUID) {
+	h.mu.RLock()
+	oldClient, ok := h.clients[userID]
+	h.mu.RUnlock()
+	if ok {
+		close(oldClient.Send)
+		oldClient.Conn.Close()
+	}
 }
 
 func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {

@@ -99,6 +99,27 @@ func (h *Handler) NewReleasesHandler(c *gin.Context) {
 	})
 }
 
+// GetPopularHandler handles GET /tracks/popular.
+func (h *Handler) GetPopularHandler(c *gin.Context) {
+	limit := 20
+	if v := c.Query("limit"); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
+			limit = parsed
+		}
+	}
+	if limit > 50 {
+		limit = 50
+	}
+
+	results, err := h.service.GetPopular(c.Request.Context(), limit)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "popular tracks listed", results)
+}
+
 // GetFeaturedHandler handles GET /tracks/featured.
 // @Summary Featured tracks (public)
 // @Description Return live featured campaigns joined with discoverable tracks.
@@ -323,6 +344,51 @@ func (h *Handler) DeleteFeaturedHandler(c *gin.Context) {
 	}
 
 	response.Success(c, http.StatusOK, "featured track deleted", struct{}{})
+}
+
+// PlaybackEventsHandler handles POST /playback/events.
+// @Summary Record playback event
+// @Description Record a playback_started or qualified_play event. Optional auth.
+// @Tags playback
+// @Accept json
+// @Produce json
+// @Param request body PlaybackEventRequest true "playback event request"
+// @Success 200 {object} response.SuccessResponseData[PlaybackEventResponse]
+// @Failure 400 {object} response.ErrorResponse
+// @Failure 404 {object} response.ErrorResponse
+// @Failure 429 {object} response.ErrorResponse
+// @Failure 500 {object} response.ErrorResponse
+// @Router /playback/events [post]
+func (h *Handler) PlaybackEventsHandler(c *gin.Context) {
+	var req PlaybackEventRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
+		return
+	}
+	if err := h.validator.Struct(req); err != nil {
+		response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed", nil))
+		return
+	}
+
+	actorID := authUserID(c) // empty if not authenticated
+
+	var anonymousID *string
+	if actorID == "" {
+		// Guests must provide anonymous_id
+		if req.AnonymousID == nil || *req.AnonymousID == "" {
+			response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "anonymous_id required for unauthenticated requests", nil))
+			return
+		}
+		anonymousID = req.AnonymousID
+	}
+
+	resp, err := h.service.RecordPlaybackEvent(c.Request.Context(), actorID, anonymousID, req)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "playback event recorded", resp)
 }
 
 // authUserID extracts the authenticated user ID from the Gin context.

@@ -137,6 +137,8 @@ func (s *TasteProfileService) RecomputeProfile(ctx context.Context, userID strin
 	// Preserve onboarding genres
 	if existing != nil && len(existing.OnboardingGenreIDs) > 0 {
 		profile.OnboardingGenreIDs = existing.OnboardingGenreIDs
+	} else {
+		profile.OnboardingGenreIDs = []string{}
 	}
 
 	if err := s.repo.UpsertProfile(ctx, profile); err != nil {

@@ -191,3 +191,92 @@ func NextBoundary(now time.Time, items []FeaturedTrack) time.Time {
 func runeCount(s string) int {
 	return len([]rune(s))
 }
+
+// Playback event types.
+const (
+	EventTypePlaybackStarted = "playback_started"
+	EventTypeQualifiedPlay   = "qualified_play"
+)
+
+// AllEventTypes returns all valid event types.
+var AllEventTypes = map[string]struct{}{
+	EventTypePlaybackStarted: {},
+	EventTypeQualifiedPlay:   {},
+}
+
+// ValidEventType returns true if et is a recognized event type.
+func ValidEventType(et string) bool {
+	_, ok := AllEventTypes[et]
+	return ok
+}
+
+// PlaybackEventRequest is the payload for POST /playback/events.
+type PlaybackEventRequest struct {
+	PlaySessionID string  `json:"play_session_id" validate:"required"`
+	TrackID       string  `json:"track_id" validate:"required"`
+	EventType     string  `json:"event_type" validate:"required,oneof=playback_started qualified_play"`
+	ListenedMs    *int    `json:"listened_ms,omitempty" validate:"gte=0"`
+	AnonymousID   *string `json:"anonymous_id,omitempty"`
+}
+
+// PlaybackEventResponse is the response for POST /playback/events.
+type PlaybackEventResponse struct {
+	Status  string `json:"status"` // accepted | duplicate | rejected
+	EventID string `json:"event_id,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// ListeningEvent is the DB model for a listening event.
+type ListeningEvent struct {
+	ID            string     `json:"id" db:"id"`
+	PlaySessionID string     `json:"play_session_id" db:"play_session_id"`
+	UserID        *string    `json:"user_id,omitempty" db:"user_id"`
+	AnonymousID   *string    `json:"anonymous_id,omitempty" db:"anonymous_id"`
+	TrackID       string     `json:"track_id" db:"track_id"`
+	EventType     string     `json:"event_type" db:"event_type"`
+	OccurredAt    *time.Time `json:"occurred_at" db:"occurred_at"`
+	ListenedMs    *int       `json:"listened_ms,omitempty" db:"listened_ms"`
+	CreatedAt     *time.Time `json:"created_at,omitempty" db:"created_at"`
+}
+
+// UserRecentTrack is the DB model for a user's recent track.
+type UserRecentTrack struct {
+	UserID       string     `json:"user_id" db:"user_id"`
+	TrackID      string     `json:"track_id" db:"track_id"`
+	LastPlayedAt *time.Time `json:"last_played_at" db:"last_played_at"`
+}
+
+// PlaybackEventConfig holds playback event configuration.
+type PlaybackEventConfig struct {
+	// QualifiedPlayThresholdSeconds is the minimum elapsed time (seconds)
+	// before a qualified_play is accepted.
+	QualifiedPlayThresholdSeconds int `default:"30"`
+	// QualifiedPlayToleranceSeconds is the tolerance window (seconds)
+	// before the threshold.
+	QualifiedPlayToleranceSeconds int `default:"2"`
+	// QualifiedPlayMinDurationPercent is the minimum duration percentage
+	// for tracks under 60 seconds.
+	QualifiedPlayMinDurationPercent int `default:"50"`
+	// ShortTrackThresholdSeconds is the duration below which the
+	// percentage-based rule applies instead of the fixed threshold.
+	ShortTrackThresholdSeconds int `default:"60"`
+	// RateLimitEventsPerMinute is the max events per minute per key.
+	RateLimitEventsPerMinute int `default:"60"`
+	// ListeningEventsRetentionDays is the retention window for raw events.
+	ListeningEventsRetentionDays int `default:"90"`
+}
+
+// DefaultPlaybackEventConfig returns the default config.
+func DefaultPlaybackEventConfig() PlaybackEventConfig {
+	return PlaybackEventConfig{
+		QualifiedPlayThresholdSeconds: 30,
+		QualifiedPlayToleranceSeconds: 2,
+		QualifiedPlayMinDurationPercent: 50,
+		ShortTrackThresholdSeconds:    60,
+		RateLimitEventsPerMinute:      60,
+		ListeningEventsRetentionDays:  90,
+	}
+}
+
+// Compile-time checks.
+var _ = time.Time{}

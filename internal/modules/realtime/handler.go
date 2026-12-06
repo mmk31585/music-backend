@@ -1,0 +1,225 @@
+package realtime
+
+import (
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
+	"github.com/mmk31585/music-backend/internal/common/response"
+	"github.com/mmk31585/music-backend/internal/common/validator"
+	"go.uber.org/zap"
+)
+
+// Handler handles device and ticket HTTP requests.
+type Handler struct {
+	service   ServiceInterface
+	validator *validator.Validator
+	log       *zap.Logger
+}
+
+// NewHandler creates a new device handler.
+func NewHandler(service ServiceInterface, validator *validator.Validator) *Handler {
+	return &Handler{
+		service:   service,
+		validator: validator,
+		log:       zap.L(),
+	}
+}
+
+// RegisterTicketHandler issues a single-use WS ticket.
+// @Summary Issue WebSocket ticket
+// @Description Create a single-use ticket for authenticated WebSocket connections
+// @Tags realtime
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Success 200 {object} response.SuccessResponseData[TicketResponse]
+// @Failure 401 {object} response.ErrorResponse
+// @Failure 500 {object} response.ErrorResponse
+// @Router /realtime/ticket [post]
+func (h *Handler) RegisterTicketHandler(c *gin.Context) {
+	userID := authUserID(c)
+	if userID == "" {
+		response.Error(c, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "authentication required", nil))
+		return
+	}
+
+	// Session ID is extracted from JWT context by middleware.
+	sessionID := c.GetString("current_session_id")
+	if sessionID == "" {
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "no active session", nil))
+		return
+	}
+
+	ticketSvc := c.MustGet("realtime_ticket_svc").(*TicketService)
+	ticket, ttl, err := ticketSvc.Issue(c.Request.Context(), userID, sessionID)
+	if err != nil {
+		response.Error(c, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not issue ticket", nil))
+		return
+	}
+
+	response.Success(c, http.StatusOK, "ticket issued", TicketResponse{
+		Ticket:    ticket,
+		ExpiresIn: int64(ttl.Seconds()),
+	})
+}
+
+// RegisterDeviceHandler registers a new device.
+// @Summary Register device
+// @Description Register a client device for the current user
+// @Tags devices
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param request body DeviceRegisterRequest true "device registration payload"
+// @Success 201 {object} response.SuccessResponseData[DeviceResponse]
+// @Failure 400 {object} response.ErrorResponse
+// @Failure 422 {object} response.ErrorResponse
+// @Failure 500 {object} response.ErrorResponse
+// @Router /devices [post]
+func (h *Handler) RegisterDeviceHandler(c *gin.Context) {
+	userID := authUserID(c)
+	if userID == "" {
+		response.Error(c, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "authentication required", nil))
+		return
+	}
+
+	var req DeviceRegisterRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
+		return
+	}
+	if err := h.validator.Struct(req); err != nil {
+		response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
+		return
+	}
+
+	resp, err := h.service.RegisterDevice(c.Request.Context(), userID, req)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusCreated, "device registered", resp)
+}
+
+// ListDevicesHandler returns the user's devices.
+// @Summary List devices
+// @Description Return all registered devices for the current user
+// @Tags devices
+// @Produce json
+// @Security BearerAuth
+// @Success 200 {object} response.SuccessResponseData[DevicesListResponse]
+// @Failure 401 {object} response.ErrorResponse
+// @Failure 500 {object} response.ErrorResponse
+// @Router /devices [get]
+func (h *Handler) ListDevicesHandler(c *gin.Context) {
+	userID := authUserID(c)
+	if userID == "" {
+		response.Error(c, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "authentication required", nil))
+		return
+	}
+
+	resp, err := h.service.ListDevices(c.Request.Context(), userID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "devices listed", resp)
+}
+
+// RevokeDeviceHandler revokes a specific device.
+// @Summary Revoke device
+// @Description Revoke (deauthorize) a specific device
+// @Tags devices
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param request body RevokeDeviceRequest true "device revocation payload"
+// @Success 200 {object} response.SuccessResponse
+// @Failure 400 {object} response.ErrorResponse
+// @Failure 404 {object} response.ErrorResponse
+// @Failure 500 {object} response.ErrorResponse
+// @Router /devices/revoke [post]
+func (h *Handler) RevokeDeviceHandler(c *gin.Context) {
+	userID := authUserID(c)
+	if userID == "" {
+		response.Error(c, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "authentication required", nil))
+		return
+	}
+
+	var req RevokeDeviceRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
+		return
+	}
+	if err := h.validator.Struct(req); err != nil {
+		response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
+		return
+	}
+
+	if err := h.service.RevokeDevice(c.Request.Context(), userID, req.DeviceID); err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "device revoked", struct{}{})
+}
+
+// RevokeAllDevicesHandler revokes all devices except the current one.
+// @Summary Revoke all devices
+// @Description Revoke all devices except the current connection
+// @Tags devices
+// @Produce json
+// @Security BearerAuth
+// @Success 200 {object} response.SuccessResponseData[RevokeAllDevicesResponse]
+// @Failure 401 {object} response.ErrorResponse
+// @Failure 500 {object} response.ErrorResponse
+// @Router /devices/revoke-all [post]
+func (h *Handler) RevokeAllDevicesHandler(c *gin.Context) {
+	userID := authUserID(c)
+	if userID == "" {
+		response.Error(c, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "authentication required", nil))
+		return
+	}
+
+	currentDeviceID := c.GetString("current_device_id")
+	if currentDeviceID == "" {
+		currentDeviceID = ""
+	}
+
+	resp, err := h.service.RevokeAllDevices(c.Request.Context(), userID, currentDeviceID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "devices revoked", resp)
+}
+
+// authUserID extracts the authenticated user ID from the Gin context.
+func authUserID(c *gin.Context) string {
+	if v, ok := c.Get("auth_user_id"); ok {
+		if s, ok := v.(string); ok {
+			return s
+		}
+	}
+	return ""
+}
+
+// SetTicketService stores the ticket service in the context for handler access.
+// This is used by the ticket handler route.
+func SetTicketService(c *gin.Context, svc *TicketService) {
+	c.Set("realtime_ticket_svc", svc)
+}
+
+// GetTicketService retrieves the ticket service from context.
+func GetTicketService(c *gin.Context) (*TicketService, bool) {
+	v, ok := c.Get("realtime_ticket_svc")
+	if !ok {
+		return nil, false
+	}
+	svc, ok := v.(*TicketService)
+	return svc, ok
+}

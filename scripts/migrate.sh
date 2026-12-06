@@ -16,7 +16,7 @@ fi
 export PATH="$(go env GOPATH)/bin:$PATH"
 
 if [ -z "$POSTGRES_URL" ]; then
-  export POSTGRES_URL="postgres://ava_user:ava_pass@127.0.0.1:5432/ava_db?sslmode=disable"
+  export POSTGRES_URL="postgres://muse:muse@127.0.0.1:5432/muse?sslmode=disable"
 fi
 
 # Prefer the direct (non-pooled) URL for migrations — pgbouncer can choke on DDL.

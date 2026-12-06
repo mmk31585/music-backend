@@ -35,6 +35,7 @@ type RepositoryInterface interface {
 	PlayableBy(ctx context.Context, userID string, limit, offset int) ([]TrackCard, error)
 	BatchLookup(ctx context.Context, ids []string) ([]LookupResult, error)
 	NewReleases(ctx context.Context, limit int, cursorPublishedAt *time.Time, cursorID string, windowDays *int) ([]TrackCard, bool, error)
+	Popular(ctx context.Context, limit int) ([]TrackCard, error)
 	CreateFeatured(ctx context.Context, ft FeaturedTrack) (FeaturedTrack, error)
 	ListFeaturedAdmin(ctx context.Context, limit, offset int, statusFilter, liveFilter, expiredFilter string) ([]FeaturedTrack, int, error)
 	GetFeaturedByID(ctx context.Context, id string) (FeaturedTrack, error)
@@ -43,6 +44,10 @@ type RepositoryInterface interface {
 	ListLiveFeaturedForPublic(ctx context.Context, limit int, cursorKey string) ([]FeaturedTrack, bool, string, error)
 	NextBoundary(ctx context.Context) (time.Time, error)
 	CountLiveFeatured(ctx context.Context) (int, error)
+	InsertListeningEvent(ctx context.Context, le ListeningEvent) (string, bool, error)
+	UpsertUserRecentTrack(ctx context.Context, userID, trackID string) error
+	GetUserRecentTracks(ctx context.Context, userID string, limit int, cursorLastPlayedAt *time.Time, cursorTrackID string) ([]TrackCard, bool, string, error)
+	GetStartedEvent(ctx context.Context, playSessionID string) (*ListeningEvent, error)
 }
 
 // Repository implements RepositoryInterface using sqlx.
@@ -262,9 +267,6 @@ func (r *Repository) BatchLookup(ctx context.Context, ids []string) ([]LookupRes
 	return results, nil
 }
 
-// timeNow returns the current time. Extracted for testability.
-var timeNow = time.Now
-
 // newReleasesQuery is the base SELECT for new-releases keyset pagination.
 // It uses the discoverable predicate plus an optional window_days filter.
 // Keyset WHERE clause is appended by the caller.
@@ -348,6 +350,29 @@ func (r *Repository) NewReleases(
 	}
 
 	return cards, hasMore, nil
+}
+
+// Popular returns popular tracks for the home section.
+func (r *Repository) Popular(ctx context.Context, limit int) ([]TrackCard, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 50 {
+		limit = 50
+	}
+
+	var cards []TrackCard
+	err := r.db.SelectContext(ctx, &cards, `
+		SELECT t.id, t.title, t.artist_name, t.album_name, t.duration_seconds, t.cover_url, t.audio_url, t.play_count, t.created_at
+		FROM tracks t
+		WHERE t.is_public = true AND t.deleted_at IS NULL
+		ORDER BY t.play_count DESC
+		LIMIT $1
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	return cards, nil
 }
 
 // CreateFeatured inserts a new featured track campaign.
@@ -636,3 +661,137 @@ func (r *Repository) CountLiveFeatured(ctx context.Context) (int, error) {
 	}
 	return count, nil
 }
+
+// GetStartedEvent returns the playback_started event for a given session.
+func (r *Repository) GetStartedEvent(ctx context.Context, playSessionID string) (*ListeningEvent, error) {
+	var le ListeningEvent
+	err := r.db.QueryRowContext(ctx, r.db.Rebind(`
+		SELECT id, play_session_id, user_id, anonymous_id, track_id, event_type, occurred_at, listened_ms, created_at
+		FROM listening_events
+		WHERE play_session_id = $1 AND event_type = $2
+		LIMIT 1
+	`), playSessionID, EventTypePlaybackStarted).Scan(
+		&le.ID, &le.PlaySessionID, &le.UserID, &le.AnonymousID, &le.TrackID, &le.EventType, &le.OccurredAt, &le.ListenedMs, &le.CreatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &le, nil
+}
+
+// InsertListeningEvent inserts a listening event. Returns the event ID and
+// whether the event was newly inserted (true) or already existed (false,
+// idempotent duplicate).
+func (r *Repository) InsertListeningEvent(ctx context.Context, le ListeningEvent) (string, bool, error) {
+	result, err := r.db.ExecContext(ctx, r.db.Rebind(`
+		INSERT INTO listening_events (id, play_session_id, user_id, anonymous_id, track_id, event_type, occurred_at, listened_ms, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, NOW(), $7, NOW())
+		ON CONFLICT (play_session_id, event_type) DO NOTHING
+	`), le.ID, le.PlaySessionID, le.UserID, le.AnonymousID, le.TrackID, le.EventType, le.ListenedMs)
+	if err != nil {
+		return "", false, err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return "", false, err
+	}
+	if n == 0 {
+		// Conflict: event already existed (idempotent duplicate).
+		return "", false, nil
+	}
+	return le.ID, true, nil
+}
+
+// UpsertUserRecentTrack upserts a user's recent track entry.
+func (r *Repository) UpsertUserRecentTrack(ctx context.Context, userID, trackID string) error {
+	_, err := r.db.ExecContext(ctx, r.db.Rebind(`
+		INSERT INTO user_recent_tracks (user_id, track_id, last_played_at)
+		VALUES ($1, $2, NOW())
+		ON CONFLICT (user_id, track_id) DO UPDATE SET last_played_at = NOW()
+	`), userID, trackID)
+	return err
+}
+
+// GetUserRecentTracks returns paginated recent tracks for a user, joined with
+// discoverable tracks. Unplayable tracks are skipped but pagination continues.
+// cursorLastPlayedAt/cursorTrackID define the keyset boundary.
+func (r *Repository) GetUserRecentTracks(
+	ctx context.Context,
+	userID string,
+	limit int,
+	cursorLastPlayedAt *time.Time,
+	cursorTrackID string,
+) ([]TrackCard, bool, string, error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	fetchLimit := limit + 1
+
+	whereParts := []string{DiscoverableSQL, "urt.user_id = $1"}
+	args := []any{userID}
+	argIdx := 2
+
+	// Keyset pagination: rows strictly before the cursor in (last_played_at DESC, track_id DESC).
+	if cursorLastPlayedAt != nil && cursorTrackID != "" {
+		whereParts = append(whereParts, fmt.Sprintf(
+			"(urt.last_played_at < $%d OR (urt.last_played_at = $%d AND urt.track_id < $%d))",
+			argIdx, argIdx+1, argIdx+2,
+		))
+		args = append(args, cursorLastPlayedAt.Truncate(time.Microsecond), cursorTrackID)
+		argIdx += 3
+	}
+
+	whereClause := strings.Join(whereParts, " AND ")
+	query := fmt.Sprintf(`
+		SELECT
+			t.id,
+			t.title,
+			t.artist_id,
+			a.name AS artist_name,
+			t.album_id,
+			al.title AS album_title,
+			m_cover.public_url AS cover_small,
+			t.duration_seconds * 1000 AS duration_ms,
+			t.published_at
+		FROM user_recent_tracks urt
+		INNER JOIN tracks t ON t.id = urt.track_id
+		LEFT JOIN artists a ON a.id = t.artist_id
+		LEFT JOIN albums al ON al.id = t.album_id
+		LEFT JOIN media_assets m_cover ON m_cover.id = t.cover_asset_id
+		WHERE %s
+		ORDER BY urt.last_played_at DESC, urt.track_id DESC
+		LIMIT $%d
+	`, whereClause, argIdx)
+	args = append(args, fetchLimit)
+
+	var cards []TrackCard
+	err := r.db.SelectContext(ctx, &cards, r.db.Rebind(query), args...)
+	if err != nil {
+		return nil, false, "", err
+	}
+
+	hasMore := false
+	if len(cards) > limit {
+		hasMore = true
+		cards = cards[:limit]
+	}
+
+	// DiscoverableSQL guarantees playable status.
+	for i := range cards {
+		cards[i].Playable = true
+	}
+
+	// Build next_cursor from the last item.
+	nextCursor := ""
+	if hasMore && len(cards) > 0 && cards[len(cards)-1].PublishedAt != nil {
+		nextCursor = EncodeCursor(*cards[len(cards)-1].PublishedAt, cards[len(cards)-1].ID)
+	}
+
+	return cards, hasMore, nextCursor, nil
+}
+
+// timeNow returns the current time. Extracted for testability.
+var timeNow = time.Now

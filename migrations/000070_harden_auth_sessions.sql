@@ -1,16 +1,16 @@
 -- +goose Up
 
 ALTER TABLE auth_sessions
-    ADD COLUMN device_id VARCHAR(64),
-    ADD COLUMN device_name VARCHAR(100),
-    ADD COLUMN platform VARCHAR(50),
-    ADD COLUMN user_agent TEXT,
-    ADD COLUMN ip TEXT,
-    ADD COLUMN masked_ip TEXT,
-    ADD COLUMN last_used_at TIMESTAMPTZ,
-    ADD COLUMN revoked_reason VARCHAR(50),
-    ADD COLUMN token_family_id UUID,
-    ADD COLUMN replaced_by UUID REFERENCES auth_sessions(id);
+    ADD COLUMN IF NOT EXISTS device_id VARCHAR(64),
+    ADD COLUMN IF NOT EXISTS device_name VARCHAR(100),
+    ADD COLUMN IF NOT EXISTS platform VARCHAR(50),
+    ADD COLUMN IF NOT EXISTS user_agent TEXT,
+    ADD COLUMN IF NOT EXISTS ip TEXT,
+    ADD COLUMN IF NOT EXISTS masked_ip TEXT,
+    ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS revoked_reason VARCHAR(50),
+    ADD COLUMN IF NOT EXISTS token_family_id UUID,
+    ADD COLUMN IF NOT EXISTS replaced_by UUID REFERENCES auth_sessions(id);
 
 CREATE INDEX idx_auth_sessions_token_family ON auth_sessions(token_family_id);
 CREATE INDEX idx_auth_sessions_replaced_by ON auth_sessions(replaced_by);

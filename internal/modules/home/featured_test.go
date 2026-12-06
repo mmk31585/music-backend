@@ -1,13 +1,14 @@
 package home
 
 import (
-	"context"
-	"database/sql"
-	"regexp"
-	"strings"
-	"sync"
-	"testing"
-	"time"
+    "context"
+    "database/sql"
+    "fmt"
+    "regexp"
+    "strings"
+    "sync"
+    "testing"
+    "time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
@@ -48,9 +49,10 @@ func (m *mockRepoFT) PlayableBy(ctx context.Context, userID string, limit, offse
 	return nil, nil
 }
 func (m *mockRepoFT) BatchLookup(ctx context.Context, ids []string) ([]LookupResult, error) {
-	if m.batchLookupMock != nil {
-		return m.batchLookupMock(ctx, ids)
-	}
+    fmt.Printf("BATCHLOOKUP: batchLookupMock nil=%v\n", m.batchLookupMock == nil)
+    if m.batchLookupMock != nil {
+        return m.batchLookupMock(ctx, ids)
+    }
 	results := make([]LookupResult, 0, len(ids))
 	for _, id := range ids {
 		results = append(results, LookupResult{ID: id, Status: "ok", Card: &TrackCard{ID: id, Title: "Track " + id[:8], Playable: true}})
@@ -170,6 +172,18 @@ func (m *mockRepoFT) CountLiveFeatured(ctx context.Context) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.liveCount, nil
+}
+func (m *mockRepoFT) GetStartedEvent(ctx context.Context, playSessionID string) (*ListeningEvent, error) {
+	return nil, sql.ErrNoRows
+}
+func (m *mockRepoFT) GetUserRecentTracks(ctx context.Context, userID string, limit int, cursorLastPlayedAt *time.Time, cursorTrackID string) ([]TrackCard, bool, string, error) {
+	return nil, false, "", nil
+}
+func (m *mockRepoFT) InsertListeningEvent(ctx context.Context, le ListeningEvent) (string, bool, error) {
+	return uuid.NewString(), true, nil
+}
+func (m *mockRepoFT) UpsertUserRecentTrack(ctx context.Context, userID, trackID string) error {
+	return nil
 }
 
 // compile-time check

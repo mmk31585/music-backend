@@ -10,6 +10,7 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, validator *validator.
 	rg.POST("/lookup", handler.LookupTracksHandler)
 	rg.GET("/new-releases", handler.NewReleasesHandler)
 	rg.GET("/featured", handler.GetFeaturedHandler)
+	rg.GET("/popular", handler.GetPopularHandler)
 }
 
 // RegisterAdminRoutes registers admin featured track routes.
@@ -23,4 +24,9 @@ func RegisterAdminRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.Handl
 		admin.PATCH("/:id", handler.UpdateFeaturedHandler)
 		admin.DELETE("/:id", handler.DeleteFeaturedHandler)
 	}
+}
+
+// RegisterPlaybackRoutes registers playback event routes.
+func RegisterPlaybackRoutes(rg *gin.RouterGroup, handler *Handler) {
+	rg.POST("/events", handler.PlaybackEventsHandler)
 }
