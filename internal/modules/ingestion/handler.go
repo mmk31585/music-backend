@@ -475,6 +475,13 @@ func (h *Handler) FinalizeDraft(c *gin.Context) {
 
 	result, err := h.finalizer.Finalize(c.Request.Context(), draft.ID, string(draft.Status), draft.FilePath, draft.Format, finalMeta, draft.ExtractedMetadata)
 	if err != nil {
+		zap.L().Error("finalize draft failed",
+			zap.String("draft_id", id),
+			zap.String("draft_status", string(draft.Status)),
+			zap.String("draft_file", draft.FilePath),
+			zap.String("draft_format", draft.Format),
+			zap.String("error", err.Error()),
+		)
 		response.Error(c, appErr.New(http.StatusInternalServerError, appErr.CodeInternal, "failed to finalize draft: "+err.Error(), err))
 		return
 	}
