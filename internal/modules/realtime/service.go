@@ -38,6 +38,7 @@ func (s *Service) RegisterDevice(ctx context.Context, userID string, req DeviceR
 	device, err := s.repo.RegisterDevice(ctx, Device{
 		UserID:       userID,
 		DeviceID:     req.DeviceID,
+		SessionID:    req.SessionID,
 		DeviceName:   &req.DeviceName,
 		DeviceType:   req.DeviceType,
 		Capabilities: nil,

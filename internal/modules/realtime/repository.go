@@ -39,8 +39,16 @@ func NewRepository(db *pgxpool.Pool) *Repository {
 
 func (r *Repository) RegisterDevice(ctx context.Context, device Device) (Device, error) {
 	query := `
-		INSERT INTO devices (id, user_id, device_id, session_id, device_name, device_type, capabilities, online, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, true, NOW(), NOW())
+		INSERT INTO devices (id, user_id, device_id, session_id, device_name, device_type, capabilities, last_seen_at, online, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), true, NOW(), NOW())
+		ON CONFLICT (user_id, device_id) DO UPDATE SET
+			session_id   = EXCLUDED.session_id,
+			device_name  = EXCLUDED.device_name,
+			device_type  = EXCLUDED.device_type,
+			online       = true,
+			revoked_at   = NULL,
+			last_seen_at = NOW(),
+			updated_at   = NOW()
 		RETURNING id, user_id, device_id, session_id, device_name, device_type, capabilities, last_seen_at, online, revoked_at, created_at, updated_at
 	`
 	var d Device

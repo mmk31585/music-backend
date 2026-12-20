@@ -19,7 +19,8 @@ type TicketResponse struct {
 type DeviceRegisterRequest struct {
 	DeviceID   string `json:"deviceId" validate:"required,min=1,max=128"`
 	DeviceName string `json:"deviceName,omitempty" validate:"max=100"`
-	DeviceType string `json:"deviceType,omitempty" validate:"omitempty,oneof=phone web desktop tv speaker"`
+	DeviceType string `json:"deviceType,omitempty" validate:"omitempty,oneof=phone tablet web desktop tv speaker"`
+	SessionID  string `json:"sessionId,omitempty"`
 }
 
 // DeviceResponse is the API representation of a device.
