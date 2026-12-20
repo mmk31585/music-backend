@@ -148,7 +148,9 @@ func (s *Service) BuildPlaybackResponse(track *PlaybackTrack) PlaybackTrackRespo
 	return PlaybackTrackResponse{
 		ID:              track.ID,
 		Title:           track.Title,
+		ArtistID:        track.ArtistID,
 		ArtistName:      track.ArtistName,
+		AlbumID:         track.AlbumID,
 		AlbumTitle:      track.AlbumTitle,
 		CoverURL:        track.CoverURL,
 		DurationSeconds: track.DurationSeconds,
@@ -163,7 +165,9 @@ func (s *Service) BuildAdminPlaybackResponse(track *PlaybackTrack) PlaybackTrack
 	return PlaybackTrackResponse{
 		ID:              track.ID,
 		Title:           track.Title,
+		ArtistID:        track.ArtistID,
 		ArtistName:      track.ArtistName,
+		AlbumID:         track.AlbumID,
 		AlbumTitle:      track.AlbumTitle,
 		CoverURL:        track.CoverURL,
 		DurationSeconds: track.DurationSeconds,

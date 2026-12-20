@@ -26,7 +26,9 @@ func NewRepository(db *sqlx.DB) *Repository {
 func (r *Repository) GetTrackForPlayback(ctx context.Context, id string) (*PlaybackTrack, error) {
 	query := `
 		SELECT t.id, t.title,
+		       COALESCE(t.artist_id::text, '') AS artist_id,
 		       COALESCE(ar.name, '') AS artist_name,
+		       COALESCE(t.album_id::text, '') AS album_id,
 		       al.title AS album_title,
 		       COALESCE(t.audio_url, '') AS audio_url,  
 		       COALESCE(t.cover_url, '') AS cover_url,   
@@ -45,7 +47,9 @@ func (r *Repository) GetTrackForPlayback(ctx context.Context, id string) (*Playb
 	err := r.db.QueryRowxContext(ctx, query, id).Scan(
 		&track.ID,
 		&track.Title,
+		&track.ArtistID,
 		&track.ArtistName,
+		&track.AlbumID,
 		&track.AlbumTitle,
 		&track.AudioURL,
 		&track.CoverURL,
