@@ -317,3 +317,40 @@ func containsStr(s, substr string) bool {
 	}
 	return false
 }
+
+func TestIsExternalURL(t *testing.T) {
+	db, _, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	sqlxDB := sqlx.NewDb(db, "pgx")
+
+	store := &mockStorage{getURLFn: func(ctx context.Context, key string) (string, error) {
+		return "https://api.example.com/storage", nil
+	}}
+	s := NewService(sqlxDB, store, zap.NewNop())
+
+	base := "https://api.example.com/storage"
+
+	tests := []struct {
+		name string
+		url  string
+		want bool
+	}{
+		{name: "https same base is internal", url: base + "/covers/foo.jpg", want: false},
+		{name: "http same base is internal (was buggy)", url: "http://api.example.com/storage/covers/foo.jpg", want: false},
+		{name: "https external is external", url: "https://other.com/covers/foo.jpg", want: true},
+		{name: "http external is external", url: "http://other.com/covers/foo.jpg", want: true},
+		{name: "relative path is internal", url: "/storage/covers/foo.jpg", want: false},
+		{name: "empty url is internal", url: "", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := s.isExternalURL(tt.url); got != tt.want {
+				t.Fatalf("isExternalURL(%q) = %v, want %v", tt.url, got, tt.want)
+			}
+		})
+	}
+}

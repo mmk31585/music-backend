@@ -835,7 +835,19 @@ func (s *Service) isExternalURL(rawURL string) bool {
 	if baseURL == "" {
 		return strings.HasPrefix(rawURL, "http://") || strings.HasPrefix(rawURL, "https://")
 	}
-	return strings.HasPrefix(rawURL, "http://") || strings.HasPrefix(rawURL, "https://") && !strings.HasPrefix(rawURL, baseURL)
+	// Compare hosts so http:// and https:// on the same origin are both
+	// treated as internal. Without host comparison, a same-origin http:// URL
+	// was wrongly treated as external and needlessly re-hosted during
+	// finalization.
+	baseU, err := url.Parse(baseURL)
+	if err != nil {
+		return strings.HasPrefix(rawURL, "http://") || strings.HasPrefix(rawURL, "https://")
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Host == "" {
+		return strings.HasPrefix(rawURL, "http://") || strings.HasPrefix(rawURL, "https://")
+	}
+	return u.Host != baseU.Host
 }
 
 func (s *Service) rehostExternalImage(ctx context.Context, imageURL, draftID, entityType string) (string, error) {
