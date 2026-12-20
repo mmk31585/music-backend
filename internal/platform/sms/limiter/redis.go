@@ -114,6 +114,9 @@ func (s *redisStore) phoneCap(ctx context.Context, phone string) (Allowed, error
 }
 
 func (s *redisStore) deviceCap(ctx context.Context, deviceID string) (Allowed, error) {
+	if strings.TrimSpace(deviceID) == "" {
+		return Allowed{Allowed: true}, nil
+	}
 	deviceCount, err := s.rdb.Get(ctx, key("device", "send", deviceID)).Int64()
 	if err != nil && err != redis.Nil {
 		return Allowed{}, err
@@ -126,6 +129,9 @@ func (s *redisStore) deviceCap(ctx context.Context, deviceID string) (Allowed, e
 }
 
 func (s *redisStore) ipCap(ctx context.Context, ip string) (Allowed, error) {
+	if strings.TrimSpace(ip) == "" {
+		return Allowed{Allowed: true}, nil
+	}
 	ipCount, err := s.rdb.Get(ctx, key("ip", "send", ip)).Int64()
 	if err != nil && err != redis.Nil {
 		return Allowed{}, err
@@ -138,6 +144,9 @@ func (s *redisStore) ipCap(ctx context.Context, ip string) (Allowed, error) {
 }
 
 func (s *redisStore) distinctPhonesPerIP(ctx context.Context, ip, phone string) (Allowed, error) {
+	if strings.TrimSpace(ip) == "" {
+		return Allowed{Allowed: true}, nil
+	}
 	member, err := s.rdb.SIsMember(ctx, key("ip", "distinct", ip), phone).Result()
 	if err != nil && err != redis.Nil {
 		return Allowed{}, err
@@ -224,17 +233,29 @@ func (s *redisStore) stateForKey(ctx context.Context, k string) (breachCount int
 }
 
 func (s *redisStore) RecordSend(ctx context.Context, phone, deviceID, ip string) error {
-	counters := []struct {
+	type counterSpec struct {
 		key string
 		cap int64
 		ttl time.Duration
-	}{
-		{key: key("phone", "send", phone), cap: int64(s.cfg.MaxSendsPerPhone), ttl: s.cfg.PerPhoneWindow},
-		{key: key("device", "send", deviceID), cap: int64(s.cfg.MaxSendsPerDevicePerHour), ttl: time.Hour},
-		{key: key("ip", "send", ip), cap: int64(s.cfg.MaxSendsPerIPPerHour), ttl: time.Hour},
-		{key: key("global", "hour"), cap: int64(s.cfg.GlobalMaxPerHour), ttl: time.Hour},
-		{key: key("global", "day"), cap: int64(s.cfg.GlobalMaxPerDay), ttl: 24 * time.Hour},
 	}
+	counters := make([]counterSpec, 0, 5)
+	counters = append(counters, counterSpec{
+		key: key("phone", "send", phone), cap: int64(s.cfg.MaxSendsPerPhone), ttl: s.cfg.PerPhoneWindow,
+	})
+	if strings.TrimSpace(deviceID) != "" {
+		counters = append(counters, counterSpec{
+			key: key("device", "send", deviceID), cap: int64(s.cfg.MaxSendsPerDevicePerHour), ttl: time.Hour,
+		})
+	}
+	if strings.TrimSpace(ip) != "" {
+		counters = append(counters, counterSpec{
+			key: key("ip", "send", ip), cap: int64(s.cfg.MaxSendsPerIPPerHour), ttl: time.Hour,
+		})
+	}
+	counters = append(counters,
+		counterSpec{key: key("global", "hour"), cap: int64(s.cfg.GlobalMaxPerHour), ttl: time.Hour},
+		counterSpec{key: key("global", "day"), cap: int64(s.cfg.GlobalMaxPerDay), ttl: 24 * time.Hour},
+	)
 	counts := make([]int64, len(counters))
 	pipe := s.rdb.Pipeline()
 	cmds := make([]*redis.IntCmd, len(counters))
@@ -267,13 +288,15 @@ func (s *redisStore) RecordSend(ctx context.Context, phone, deviceID, ip string)
 		}
 	}
 
-	// Distinct phones per IP.
-	added, _ := s.rdb.SAdd(ctx, key("ip", "distinct", ip), phone).Result()
-	s.rdb.Expire(ctx, key("ip", "distinct", ip), time.Hour)
-	distinctCount, _ := s.rdb.SCard(ctx, key("ip", "distinct", ip)).Result()
-	if added == 1 && distinctCount > int64(s.cfg.MaxDistinctPhonesPerIP) {
-		s.rdb.SRem(ctx, key("ip", "distinct", ip), phone)
-		over = len(counters) // mark distinct as the over counter
+	// Distinct phones per IP (only when IP is present).
+	if strings.TrimSpace(ip) != "" {
+		added, _ := s.rdb.SAdd(ctx, key("ip", "distinct", ip), phone).Result()
+		s.rdb.Expire(ctx, key("ip", "distinct", ip), time.Hour)
+		distinctCount, _ := s.rdb.SCard(ctx, key("ip", "distinct", ip)).Result()
+		if added == 1 && distinctCount > int64(s.cfg.MaxDistinctPhonesPerIP) {
+			s.rdb.SRem(ctx, key("ip", "distinct", ip), phone)
+			over = len(counters) // mark distinct as the over counter
+		}
 	}
 
 	if over >= 0 {

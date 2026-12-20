@@ -385,3 +385,58 @@ func TestIP_UntrustedXFFIgnored(t *testing.T) {
 	assert.Equal(t, "1.2.3.4", ExtractIP("1.2.3.4:8080", "10.0.0.5", nil))
 	assert.Equal(t, "", ExtractIP("", "", nil))
 }
+
+func TestLimiter_EmptyDeviceIDDoesNotShareBucket(t *testing.T) {
+	cfg := testConfig()
+	cfg.GlobalMaxPerHour = 100
+	cfg.MaxSendsPerDevicePerHour = 2
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	l := New(rdb, nil, cfg)
+	ctx := context.Background()
+
+	// 4 distinct users/IPs all omitting deviceId ("") must NOT collapse into a
+	// shared "device:send:" bucket of 2/hour.
+	phones := []string{testPhone, testPhone2, testPhone3, "+989012345678"}
+	for i, p := range phones {
+		ip := fmt.Sprintf("10.0.1.%d", i+1)
+		a, err := l.CheckSend(ctx, p, "", ip, "login")
+		require.NoError(t, err)
+		assert.True(t, a.Allowed, "user %d with empty deviceId must not be blocked", i)
+		require.NoError(t, l.RecordSend(ctx, p, "", ip, "login"))
+	}
+
+	// Verify no "device:send:" key was created in Redis.
+	exists, err := rdb.Exists(ctx, key("device", "send", "")).Result()
+	require.NoError(t, err)
+	assert.Equal(t, int64(0), exists)
+}
+
+func TestLimiter_EmptyIPDoesNotShareBucket(t *testing.T) {
+	cfg := testConfig()
+	cfg.GlobalMaxPerHour = 100
+	cfg.MaxSendsPerIPPerHour = 2
+	cfg.MaxDistinctPhonesPerIP = 1
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	l := New(rdb, nil, cfg)
+	ctx := context.Background()
+
+	phones := []string{testPhone, testPhone2, testPhone3}
+	for i, p := range phones {
+		dev := fmt.Sprintf("dev-%d", i+1)
+		a, err := l.CheckSend(ctx, p, dev, "", "login")
+		require.NoError(t, err)
+		assert.True(t, a.Allowed, "user %d with empty ip must not be blocked by empty ip bucket", i)
+		require.NoError(t, l.RecordSend(ctx, p, dev, "", "login"))
+	}
+
+	existsSend, err := rdb.Exists(ctx, key("ip", "send", "")).Result()
+	require.NoError(t, err)
+	assert.Equal(t, int64(0), existsSend)
+	existsDistinct, err := rdb.Exists(ctx, key("ip", "distinct", "")).Result()
+	require.NoError(t, err)
+	assert.Equal(t, int64(0), existsDistinct)
+}

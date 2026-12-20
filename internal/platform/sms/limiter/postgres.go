@@ -2,6 +2,7 @@ package limiter
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -204,6 +205,9 @@ func (s *postgresStore) phoneCap(ctx context.Context, phone string) (Allowed, er
 }
 
 func (s *postgresStore) deviceCap(ctx context.Context, deviceID string) (Allowed, error) {
+	if strings.TrimSpace(deviceID) == "" {
+		return Allowed{Allowed: true}, nil
+	}
 	deviceCount, err := s.getCounter(ctx, "device:send", deviceID, windowStart(time.Hour))
 	if err != nil {
 		return Allowed{}, err
@@ -216,6 +220,9 @@ func (s *postgresStore) deviceCap(ctx context.Context, deviceID string) (Allowed
 }
 
 func (s *postgresStore) ipCap(ctx context.Context, ip string) (Allowed, error) {
+	if strings.TrimSpace(ip) == "" {
+		return Allowed{Allowed: true}, nil
+	}
 	ipCount, err := s.getCounter(ctx, "ip:send", ip, windowStart(time.Hour))
 	if err != nil {
 		return Allowed{}, err
@@ -252,18 +259,30 @@ func (s *postgresStore) globalCapDay(ctx context.Context) (Allowed, error) {
 }
 
 func (s *postgresStore) RecordSend(ctx context.Context, phone, deviceID, ip string) error {
-	counters := []struct {
+	type counterSpec struct {
 		keyType  string
 		keyValue string
 		window   time.Time
 		cap      int64
-	}{
-		{"phone:send", phone, windowStart(s.cfg.PerPhoneWindow), int64(s.cfg.MaxSendsPerPhone)},
-		{"device:send", deviceID, windowStart(time.Hour), int64(s.cfg.MaxSendsPerDevicePerHour)},
-		{"ip:send", ip, windowStart(time.Hour), int64(s.cfg.MaxSendsPerIPPerHour)},
-		{"global:hour", "global", windowStart(time.Hour), int64(s.cfg.GlobalMaxPerHour)},
-		{"global:day", "global", windowStart(24 * time.Hour), int64(s.cfg.GlobalMaxPerDay)},
 	}
+	counters := make([]counterSpec, 0, 5)
+	counters = append(counters, counterSpec{
+		"phone:send", phone, windowStart(s.cfg.PerPhoneWindow), int64(s.cfg.MaxSendsPerPhone),
+	})
+	if strings.TrimSpace(deviceID) != "" {
+		counters = append(counters, counterSpec{
+			"device:send", deviceID, windowStart(time.Hour), int64(s.cfg.MaxSendsPerDevicePerHour),
+		})
+	}
+	if strings.TrimSpace(ip) != "" {
+		counters = append(counters, counterSpec{
+			"ip:send", ip, windowStart(time.Hour), int64(s.cfg.MaxSendsPerIPPerHour),
+		})
+	}
+	counters = append(counters,
+		counterSpec{"global:hour", "global", windowStart(time.Hour), int64(s.cfg.GlobalMaxPerHour)},
+		counterSpec{"global:day", "global", windowStart(24 * time.Hour), int64(s.cfg.GlobalMaxPerDay)},
+	)
 	counts := make([]int64, len(counters))
 	for i, c := range counters {
 		n, err := s.incrCounter(ctx, c.keyType, c.keyValue, c.window)
