@@ -71,7 +71,7 @@ func (w *Worker) computeContentSimilarity(ctx context.Context) error {
 				WHEN t1.artist_id IS NOT NULL AND t1.artist_id = t2.artist_id THEN 0.8
 				WHEN t1.album_id IS NOT NULL AND t1.album_id = t2.album_id THEN 0.6
 				ELSE 0.0
-			END + CASE WHEN tg1.genre_id = tg2.genre_id THEN 0.3 ELSE 0.0 END AS similarity,
+			END + MAX(CASE WHEN tg1.genre_id IS NOT NULL AND tg1.genre_id = tg2.genre_id THEN 0.3 ELSE 0.0 END) AS similarity,
 			'content',
 			NOW()
 		FROM tracks t1
@@ -80,13 +80,8 @@ func (w *Worker) computeContentSimilarity(ctx context.Context) error {
 		LEFT JOIN track_genres tg2 ON tg2.track_id = t2.id AND tg2.genre_id = tg1.genre_id
 		WHERE (t1.artist_id IS NOT NULL AND t1.artist_id = t2.artist_id)
 		   OR (t1.album_id IS NOT NULL AND t1.album_id = t2.album_id)
-		   OR tg1.genre_id = tg2.genre_id
-		GROUP BY t1.id, t2.id, t1.artist_id, t2.artist_id, t1.album_id, t2.album_id, tg1.genre_id, tg2.genre_id
-		HAVING CASE
-			WHEN t1.artist_id IS NOT NULL AND t1.artist_id = t2.artist_id THEN 0.8
-			WHEN t1.album_id IS NOT NULL AND t1.album_id = t2.album_id THEN 0.6
-			ELSE 0.0
-		END + MAX(CASE WHEN tg1.genre_id = tg2.genre_id THEN 0.3 ELSE 0.0 END) > 0
+		   OR (tg1.genre_id IS NOT NULL AND tg1.genre_id = tg2.genre_id)
+		GROUP BY t1.id, t2.id, t1.artist_id, t2.artist_id, t1.album_id, t2.album_id
 		ON CONFLICT (track_id, similar_track_id)
 		DO UPDATE SET similarity = EXCLUDED.similarity, method = 'content', updated_at = NOW()
 	`)
