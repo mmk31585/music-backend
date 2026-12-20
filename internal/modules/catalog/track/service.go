@@ -3,6 +3,7 @@ package track
 import (
 	"context"
 
+	"github.com/google/uuid"
 	"github.com/mmk31585/music-backend/internal/modules/catalog/common"
 )
 
@@ -105,4 +106,17 @@ func (s *Service) ReplaceArtists(ctx context.Context, id string, artists []Track
 	}
 
 	return s.repo.ReplaceArtists(ctx, uid, artists)
+}
+
+func (s *Service) Publish(ctx context.Context, id string) (*Track, error) {
+	uid, err := common.ParseUUID(id)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.repo.Publish(ctx, uid)
+}
+
+func (s *Service) FindOrCreateGenreIDsByNames(ctx context.Context, names []string) ([]uuid.UUID, error) {
+	return s.repo.FindOrCreateGenreIDsByNames(ctx, names)
 }

@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"strings"
 
+	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 
 	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
@@ -104,11 +106,14 @@ func (r *Repository) RecordPlay(ctx context.Context, trackID, userID string, dur
 		return err
 	}
 
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO listening_history (user_id, track_id, duration, completed) VALUES ($1, $2, $3, $4)`,
-		userID, trackID, duration, completed,
-	); err != nil {
-		return err
+	trimmedUserID := strings.TrimSpace(userID)
+	if _, err := uuid.Parse(trimmedUserID); err == nil {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO listening_history (user_id, track_id, duration, completed) VALUES ($1, $2, $3, $4)`,
+			trimmedUserID, trackID, duration, completed,
+		); err != nil {
+			return err
+		}
 	}
 
 	return tx.Commit()

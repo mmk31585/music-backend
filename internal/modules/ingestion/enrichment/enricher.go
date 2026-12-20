@@ -213,7 +213,6 @@ func resolveScope(scope []EnrichScope) func(Source) bool {
 			allowed[SourceMusicBrainz] = true
 			allowed[SourceLastFM] = true
 			allowed[SourceSpotify] = true
-			allowed[SourceLRCLib] = true
 		case "artist":
 			allowed[SourceLastFM] = true
 			allowed[SourceSpotify] = true

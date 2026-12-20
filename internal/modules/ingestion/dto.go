@@ -27,9 +27,10 @@ type AssetResponse struct {
 }
 
 type ExtractedTags struct {
-	Title       string  `json:"title,omitempty"`
-	Artist      string  `json:"artist,omitempty"`
-	Album       string  `json:"album,omitempty"`
+	Title       string   `json:"title,omitempty"`
+	Artist      string   `json:"artist,omitempty"`
+	Artists     []string `json:"artists,omitempty"`
+	Album       string   `json:"album,omitempty"`
 	AlbumArtist string  `json:"albumArtist,omitempty"`
 	TrackNumber int     `json:"trackNumber,omitempty"`
 	TrackTotal  int     `json:"trackTotal,omitempty"`
@@ -120,6 +121,7 @@ type FinalTrackMetadata struct {
 	DurationSeconds   int    `json:"durationSeconds"`
 	Genre             string `json:"genre,omitempty"`
 	Lyrics            string `json:"lyrics,omitempty"`
+	Language          string `json:"language,omitempty"`
 	Explicit          bool   `json:"explicit"`
 	SpotifyPreviewURL string `json:"spotifyPreviewUrl,omitempty"`
 	CoverURL          string `json:"coverUrl,omitempty"`

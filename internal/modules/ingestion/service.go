@@ -67,11 +67,9 @@ func (s *Service) EnrichDraft(ctx context.Context, draftID string, scope ...enri
 		return nil
 	}
 
-	// Only set status to enriching for full enrichment (no scope) or if coming from pending/failed
-	if len(scope) == 0 || len(scope[0]) == 0 || draft.Status != DraftStatusReview {
-		if err := s.repo.UpdateDraftStatus(ctx, draftID, DraftStatusEnriching); err != nil {
-			return err
-		}
+	// Always persist enriching status before spawning async enrichment so status polling works.
+	if err := s.repo.UpdateDraftStatus(ctx, draftID, DraftStatusEnriching); err != nil {
+		return err
 	}
 
 	tags := parseExtractedTags(draft.ExtractedMetadata)
@@ -82,13 +80,14 @@ func (s *Service) EnrichDraft(ctx context.Context, draftID string, scope ...enri
 }
 
 func (s *Service) enrichAsync(draftID, title, artist, album string, durationSeconds int, scope ...enrichment.EnrichScope) {
+	ctx := context.Background()
+
 	defer func() {
 		if r := recover(); r != nil {
 			s.logger.Error("enrichment panicked", zap.String("draft_id", draftID), zap.Any("recover", r))
+			_ = s.repo.UpdateDraftStatus(ctx, draftID, DraftStatusEnrichmentFailed)
 		}
 	}()
-
-	ctx := context.Background()
 
 	result, err := s.enricher.Enrich(ctx, title, artist, album, durationSeconds, scope...)
 	if err != nil {
@@ -160,6 +159,19 @@ func (s *Service) enrichAsync(draftID, title, artist, album string, durationSeco
 		}
 	}
 
+	if len(scope) > 0 && len(scope[0]) > 0 {
+		existingDraft, getErr := s.repo.GetDraftByID(ctx, draftID)
+		if getErr != nil {
+			s.logger.Warn("failed to load existing draft metadata for merge", zap.String("draft_id", draftID), zap.Error(getErr))
+		} else if existingDraft != nil && existingDraft.EnrichedMetadata != nil && *existingDraft.EnrichedMetadata != "" {
+			if existingResult, decErr := enrichment.DeserializeResult(*existingDraft.EnrichedMetadata); decErr == nil && existingResult != nil {
+				result = mergeEnrichmentResults(existingResult, result, scope[0])
+			} else if decErr != nil {
+				s.logger.Warn("failed to deserialize existing enrichment metadata", zap.String("draft_id", draftID), zap.Error(decErr))
+			}
+		}
+	}
+
 	enrichedJSON, err := enrichment.SerializeResult(result)
 	if err != nil {
 		s.logger.Error("failed to serialize enrichment", zap.String("draft_id", draftID), zap.Error(err))
@@ -174,6 +186,69 @@ func (s *Service) enrichAsync(draftID, title, artist, album string, durationSeco
 		_ = s.repo.UpdateDraftStatus(ctx, draftID, DraftStatusEnrichmentFailed)
 		return
 	}
+}
+
+func mergeEnrichmentResults(existing, incoming *enrichment.EnrichmentResult, scope enrichment.EnrichScope) *enrichment.EnrichmentResult {
+	if existing == nil {
+		return incoming
+	}
+	if incoming == nil {
+		return existing
+	}
+
+	ranSources := make(map[enrichment.Source]bool)
+	for _, sr := range incoming.SourceResults {
+		if sr.Status != enrichment.SourceStatusSkipped {
+			ranSources[sr.Source] = true
+		}
+	}
+	if len(ranSources) == 0 {
+		for _, s := range scope {
+			for _, resolved := range enrichment.ParseScope(string(s)) {
+				ranSources[resolved] = true
+			}
+		}
+	}
+
+	merged := *existing
+	merged.Attempted = existing.Attempted || incoming.Attempted
+
+	if ranSources[enrichment.SourceMusicBrainz] {
+		merged.MusicBrainz = incoming.MusicBrainz
+	}
+	if ranSources[enrichment.SourceLastFM] {
+		merged.LastFM = incoming.LastFM
+	}
+	if ranSources[enrichment.SourceSpotify] {
+		merged.Spotify = incoming.Spotify
+	}
+	if ranSources[enrichment.SourceLRCLib] {
+		merged.LRCLib = incoming.LRCLib
+	}
+
+	suggestions := make([]enrichment.EnrichedSuggestion, 0, len(existing.Suggestions)+len(incoming.Suggestions))
+	for _, sug := range existing.Suggestions {
+		if !ranSources[sug.Source] {
+			suggestions = append(suggestions, sug)
+		}
+	}
+	suggestions = append(suggestions, incoming.Suggestions...)
+	merged.Suggestions = suggestions
+
+	sourceResults := make([]enrichment.SourceResult, 0, len(existing.SourceResults)+len(incoming.SourceResults))
+	for _, sr := range existing.SourceResults {
+		if !ranSources[sr.Source] {
+			sourceResults = append(sourceResults, sr)
+		}
+	}
+	for _, sr := range incoming.SourceResults {
+		if ranSources[sr.Source] {
+			sourceResults = append(sourceResults, sr)
+		}
+	}
+	merged.SourceResults = sourceResults
+
+	return &merged
 }
 
 func (s *Service) createAsset(ctx context.Context, draftID, assetType, url, source string) {
@@ -503,11 +578,8 @@ func (s *Service) CompleteUpload(ctx context.Context, draftID, key, uploadedBy s
 		return nil, ErrNoFileProvided
 	}
 
-	// Extract filename from key (format: ingestion-audio/<draftID>-<filename>)
-	filename := key
-	if parts := strings.SplitN(key, "-", 2); len(parts) == 2 {
-		filename = parts[1]
-	}
+	// Extract filename from key (format: ingestion-audio/<draftID>-[<hash>-]<filename>)
+	filename := extractOriginalFilename(key, draftID)
 
 	ext := strings.ToLower(filepath.Ext(filename))
 	format := formatFromExt(ext)
@@ -772,6 +844,32 @@ func (s *Service) ListDrafts(ctx context.Context, status string, page, limit int
 	}, nil
 }
 
+func extractOriginalFilename(key, draftID string) string {
+	base := key
+	if idx := strings.LastIndex(key, "/"); idx != -1 {
+		base = key[idx+1:]
+	}
+	if draftID != "" && strings.HasPrefix(base, draftID+"-") {
+		base = strings.TrimPrefix(base, draftID+"-")
+	} else if parts := strings.SplitN(base, "-", 2); len(parts) == 2 {
+		base = parts[1]
+	}
+	if len(base) > 17 && base[16] == '-' && isLowerHex(base[:16]) {
+		base = base[17:]
+	}
+	return base
+}
+
+func isLowerHex(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
 func sanitizeFilename(name string) string {
 	name = strings.ToLower(name)
 	hash := sha256.Sum256([]byte(name + uuid.New().String()))
@@ -788,6 +886,8 @@ func detectMimeByExt(ext string) string {
 		return "audio/ogg"
 	case ".m4a", ".aac":
 		return "audio/mp4"
+	case ".wav":
+		return "audio/wav"
 	default:
 		return "application/octet-stream"
 	}
@@ -878,7 +978,10 @@ func (s *Service) SaveFinalMetadata(ctx context.Context, id string, req SaveFina
 	if draft == nil {
 		return ErrDraftNotFound
 	}
-	if draft.Status != DraftStatusReview && draft.Status != DraftStatusEnrichmentFailed {
+	switch draft.Status {
+	case DraftStatusPending, DraftStatusReview, DraftStatusEnrichmentFailed, DraftStatusAccepted:
+		// allowed
+	default:
 		return ErrInvalidStatus
 	}
 
@@ -938,37 +1041,29 @@ func (s *Service) UploadDraftImage(ctx context.Context, draftID, entityType stri
 		return "", fmt.Errorf("read file: %w", err)
 	}
 
-	imageKey1 := fmt.Sprintf("%s/%s-%s-image%s", StorageEnrichDir, draftID, entityType, ext)
-	imageKey2 := fmt.Sprintf("track-covers/%s-cover%s", draftID, ext)
-	mime := detectImageMime(ext)
+	dir := StorageEnrichDir
+	if entityType == "track" || entityType == "cover" {
+		dir = StorageCoverDir
+	}
+	imageKey := fmt.Sprintf("%s/%s-%s%s", dir, draftID, entityType, ext)
+	mimeType := detectImageMime(ext)
 
-	// Upload to BOTH key formats for backward compatibility
-	err1 := s.storage.Upload(ctx, imageKey1, bytes.NewReader(content), int64(len(content)), mime)
-	err2 := s.storage.Upload(ctx, imageKey2, bytes.NewReader(content), int64(len(content)), mime)
-
-	if err1 != nil && err2 != nil {
-		return "", fmt.Errorf("store image: %w", err1)
+	if err := s.storage.Upload(ctx, imageKey, bytes.NewReader(content), int64(len(content)), mimeType); err != nil {
+		return "", fmt.Errorf("store image: %w", err)
 	}
 
-	// Return the new format URL (track-covers/)
-	imageURL, err := s.storage.GetURL(ctx, imageKey2)
+	imageURL, err := s.storage.GetURL(ctx, imageKey)
 	if err != nil {
-		// Fallback to the original format
-		imageURL, err = s.storage.GetURL(ctx, imageKey1)
-		if err != nil {
-			_ = s.storage.Delete(ctx, imageKey1)
-			_ = s.storage.Delete(ctx, imageKey2)
-			return "", fmt.Errorf("get url: %w", err)
+		_ = s.storage.Delete(ctx, imageKey)
+		return "", fmt.Errorf("get url: %w", err)
+	}
+
+	// Only update draft cover URL for track/cover image uploads.
+	if entityType == "track" || entityType == "cover" {
+		if err := s.repo.UpdateDraftCoverURL(ctx, draftID, imageURL); err != nil {
+			s.logger.Warn("failed to save cover URL to draft", zap.String("draft_id", draftID), zap.Error(err))
 		}
 	}
-
-	// Save cover URL to draft record
-	if err := s.repo.UpdateDraftCoverURL(ctx, draftID, imageURL); err != nil {
-		s.logger.Warn("failed to save cover URL to draft", zap.String("draft_id", draftID), zap.Error(err))
-	}
-
-	// Clean up the original format key if new format succeeded
-	_ = s.storage.Delete(ctx, imageKey1)
 
 	return imageURL, nil
 }
@@ -1004,11 +1099,7 @@ func (s *Service) DeleteDraft(ctx context.Context, id, requestingUserID string) 
 		return ErrDraftNotFound
 	}
 
-	// Only the uploader or an admin can delete a draft.
-	// Admin check is enforced at the route level (RequireRole("admin")).
-	if draft.UploadedBy != requestingUserID {
-		return ErrUnauthorized
-	}
+	// Admin access is enforced at the route level (authMW + adminMW), so any admin can delete drafts.
 
 	// If the draft was published to the catalog, delete the catalog track too.
 	if draft.TrackID != nil && *draft.TrackID != "" {

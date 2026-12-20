@@ -7,6 +7,7 @@ func MergeResults(mb *MusicBrainzResult, lfm *LastFMResult, spot *SpotifyResult,
 		MusicBrainz: mb,
 		LastFM:      lfm,
 		Spotify:     spot,
+		LRCLib:      lrc,
 		Attempted:   true,
 	}
 

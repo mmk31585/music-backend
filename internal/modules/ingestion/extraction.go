@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/mmk31585/music-backend/internal/pkg/audioinfo"
@@ -14,9 +15,54 @@ import (
 
 type extractionResult struct {
 	Tags     *ExtractedTags
+	Artists  []string
 	CoverArt []byte
 	CoverExt string
 	Audio    *audioinfo.Info
+}
+
+var (
+	// Unwrap parenthetical/bracketed collaboration clauses like "(feat. X)" or "[با همراهی X]".
+	collabParensRe = regexp.MustCompile(`(?i)[\(\[]\s*(?:(?:feat\.|ft\.)\s*|(?:featuring|feat|ft|با\s+همراهی|همراه\s+با|با\s+حضور|فیت)(?::\s*|\s+))([^\)\]]+?)\s*[\)\]]`)
+	// Delimiters separating multiple artists (English and Persian).
+	artistDelimiterRe = regexp.MustCompile(`(?i)(?:[,،;&/+]+|\s+(?:feat\.|ft\.)\s*|\s+(?:featuring|feat|ft)(?::\s*|\s+)|\s+(?:and|x)\s+|\s+(?:با\s+همراهی|همراه\s+با|با\s+حضور|فیت)(?::\s*|\s+)|\s+و\s+)`)
+	// Leading collaboration marker left after splitting on punctuation (e.g. "A, feat. B").
+	leadingCollabRe = regexp.MustCompile(`(?i)^(?:(?:feat\.|ft\.)\s*|(?:featuring|feat|ft|با\s+همراهی|همراه\s+با|با\s+حضور|فیت)(?::\s*|\s+))`)
+)
+
+// SplitArtistNames splits a raw artist credit string into individual artist names,
+// handling English and Persian collaboration markers and separators while preserving order
+// and deduplicating case-insensitively.
+func SplitArtistNames(raw string) []string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil
+	}
+
+	s = collabParensRe.ReplaceAllString(s, ", $1, ")
+	parts := artistDelimiterRe.Split(s, -1)
+
+	seen := make(map[string]bool, len(parts))
+	artists := make([]string, 0, len(parts))
+	for _, part := range parts {
+		name := strings.TrimSpace(part)
+		name = leadingCollabRe.ReplaceAllString(name, "")
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		key := strings.ToLower(name)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		artists = append(artists, name)
+	}
+
+	if len(artists) == 0 {
+		return nil
+	}
+	return artists
 }
 
 func extractMetadata(fileName string, reader io.ReadSeeker) (*extractionResult, error) {
@@ -60,6 +106,10 @@ func extractMetadata(fileName string, reader io.ReadSeeker) (*extractionResult, 
 		}
 	}
 
+	if result.Tags.Artist != "" {
+		result.Artists = SplitArtistNames(result.Tags.Artist)
+	}
+
 	if result.Tags.Format == "" {
 		result.Tags.Format = format
 	}
@@ -73,6 +123,7 @@ func fillTags(m tag.Metadata, t *ExtractedTags) {
 	}
 	if v := m.Artist(); v != "" {
 		t.Artist = v
+		t.Artists = SplitArtistNames(v)
 	}
 	if v := m.Album(); v != "" {
 		t.Album = v
@@ -115,6 +166,8 @@ func formatFromExt(ext string) string {
 		return "ogg"
 	case ".m4a", ".aac":
 		return "aac"
+	case ".wav":
+		return "wav"
 	default:
 		return ""
 	}

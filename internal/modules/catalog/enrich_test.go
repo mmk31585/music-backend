@@ -197,3 +197,18 @@ func TestEnrichArtist_LogsResults(t *testing.T) {
 	assert.NotEmpty(t, deezerClient.imageURL)
 	assert.NotEmpty(t, lastfmClient.result.ArtistImageURL)
 }
+
+func TestDetectLyricsLanguageAndSuggestions(t *testing.T) {
+	assert.Equal(t, "fa", detectLyricsLanguage("مرغ سحر", "Shajarian"))
+	assert.Equal(t, "en", detectLyricsLanguage("Blue Sky", "Artist"))
+
+	suggs := []enrichment.EnrichedSuggestion{
+		{Field: "album_cover_url_lastfm", Value: "https://lastfm/cover.jpg"},
+		{Field: "album_cover_url", Value: "https://spotify/cover.jpg"},
+		{Field: "genre", Value: "Pop"},
+		{Field: "genre", Value: "pop"},
+		{Field: "genre", Value: "Rock"},
+	}
+	assert.Equal(t, "https://spotify/cover.jpg", pickSuggestionString(suggs, "album_cover_url", "album_cover_url_lastfm"))
+	assert.Equal(t, []string{"Pop", "Rock"}, collectSuggestionStrings(suggs, "genre", 5))
+}

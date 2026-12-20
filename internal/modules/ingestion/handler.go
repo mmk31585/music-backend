@@ -102,7 +102,7 @@ func (h *Handler) Upload(c *gin.Context) {
 		zap.L().Error("service upload failed", zap.String("step", uploadStepS3Put), zap.Error(err))
 		switch {
 		case errors.Is(err, ErrInvalidFileType):
-			response.Error(c, appErr.New(http.StatusBadRequest, appErr.CodeBadRequest, "unsupported audio format (allowed: mp3, flac, ogg, m4a, aac)", err))
+			response.Error(c, appErr.New(http.StatusBadRequest, appErr.CodeBadRequest, "unsupported audio format (allowed: mp3, flac, ogg, m4a, aac, wav)", err))
 		case errors.Is(err, ErrFileTooLarge):
 			response.Error(c, appErr.New(http.StatusBadRequest, appErr.CodeBadRequest, "file exceeds maximum size of 200MB", err))
 		case errors.Is(err, ErrNoFileProvided):
@@ -154,7 +154,7 @@ func (h *Handler) UploadURL(c *gin.Context) {
 		log.Error("prepare upload failed", zap.Error(err))
 		switch {
 		case errors.Is(err, ErrInvalidFileType):
-			response.Error(c, appErr.New(http.StatusBadRequest, appErr.CodeBadRequest, "unsupported audio format (allowed: mp3, flac, ogg, m4a, aac)", err))
+			response.Error(c, appErr.New(http.StatusBadRequest, appErr.CodeBadRequest, "unsupported audio format (allowed: mp3, flac, ogg, m4a, aac, wav)", err))
 		case errors.Is(err, ErrFileTooLarge):
 			response.Error(c, appErr.New(http.StatusBadRequest, appErr.CodeBadRequest, "file exceeds maximum size of 200MB", err))
 		case errors.Is(err, ErrNoFileProvided):
@@ -198,7 +198,7 @@ func (h *Handler) UploadComplete(c *gin.Context) {
 		log.Error("complete upload failed", zap.String("draft_id", req.DraftID), zap.Error(err))
 		switch {
 		case errors.Is(err, ErrInvalidFileType):
-			response.Error(c, appErr.New(http.StatusBadRequest, appErr.CodeBadRequest, "unsupported audio format (allowed: mp3, flac, ogg, m4a, aac)", err))
+			response.Error(c, appErr.New(http.StatusBadRequest, appErr.CodeBadRequest, "unsupported audio format (allowed: mp3, flac, ogg, m4a, aac, wav)", err))
 		case errors.Is(err, ErrNoFileProvided):
 			response.Error(c, appErr.New(http.StatusBadRequest, appErr.CodeBadRequest, "no file provided", err))
 		case errors.Is(err, ErrDuplicateFile):
@@ -295,11 +295,7 @@ func (h *Handler) EnrichDraft(c *gin.Context) {
 		return
 	}
 
-	status := "enriching"
-	if len(scope) > 0 {
-		status = "refetching"
-	}
-	response.Success(c, http.StatusOK, "enrichment started", gin.H{"draftId": id, "status": status})
+	response.Success(c, http.StatusOK, "enrichment started", gin.H{"draftId": id, "status": string(DraftStatusEnriching)})
 }
 
 func (h *Handler) GetDraftSuggestions(c *gin.Context) {
@@ -367,7 +363,7 @@ func (h *Handler) SaveFinalMetadata(c *gin.Context) {
 		case errors.Is(err, ErrDraftNotFound):
 			response.Error(c, appErr.New(http.StatusNotFound, appErr.CodeNotFound, "draft not found", nil))
 		case errors.Is(err, ErrInvalidStatus):
-			response.Error(c, appErr.New(http.StatusBadRequest, appErr.CodeBadRequest, "draft must be in review status", nil))
+			response.Error(c, appErr.New(http.StatusBadRequest, appErr.CodeBadRequest, "draft must be in pending, review, enrichment_failed, or accepted status", nil))
 		default:
 			response.Error(c, appErr.New(http.StatusInternalServerError, appErr.CodeInternal, "failed to save final metadata", err))
 		}

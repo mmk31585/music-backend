@@ -82,6 +82,7 @@ func RegisterAdminRoutes(rg *gin.RouterGroup, h Handlers, authMW gin.HandlerFunc
 		tracks.GET("", h.Track.ListAdmin)
 		tracks.POST("", h.Track.Create)
 		tracks.PATCH("/:trackId", h.Track.Update)
+		tracks.PATCH("/:trackId/publish", h.Track.Publish)
 		tracks.DELETE("/:trackId", h.Track.Delete)
 		tracks.PUT("/:trackId/credits", h.Track.ReplaceCredits)
 		tracks.PUT("/:trackId/artists", h.Track.ReplaceArtists)

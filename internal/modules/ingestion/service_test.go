@@ -2,9 +2,19 @@ package ingestion
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"io"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/jmoiron/sqlx"
+	"github.com/mmk31585/music-backend/internal/modules/ingestion/enrichment"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
+	"go.uber.org/zap"
 )
 
 func TestExtractMetadata_WithFullTags(t *testing.T) {
@@ -152,7 +162,7 @@ func TestFormatFromExt(t *testing.T) {
 		{".ogg", "ogg"},
 		{".m4a", "aac"},
 		{".aac", "aac"},
-		{".wav", ""},
+		{".wav", "wav"},
 		{".txt", ""},
 		{"", ""},
 	}
@@ -225,4 +235,326 @@ func TestParseExtractedTags(t *testing.T) {
 
 func testReader(t *testing.T) io.Reader {
 	return bytes.NewReader([]byte("test"))
+}
+
+func TestSplitArtistNames(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  string
+		want []string
+	}{
+		{name: "empty", raw: "   ", want: nil},
+		{name: "single english", raw: "Mohsen Chavoshi", want: []string{"Mohsen Chavoshi"}},
+		{name: "comma", raw: "Artist A, Artist B, Artist C", want: []string{"Artist A", "Artist B", "Artist C"}},
+		{name: "persian comma", raw: "علی یاسینی، رضا بهرام", want: []string{"علی یاسینی", "رضا بهرام"}},
+		{name: "feat dot", raw: "Artist A feat. Artist B", want: []string{"Artist A", "Artist B"}},
+		{name: "feat colon", raw: "Artist A feat: Artist B", want: []string{"Artist A", "Artist B"}},
+		{name: "feat no dot", raw: "Artist A feat Artist B", want: []string{"Artist A", "Artist B"}},
+		{name: "ft dot", raw: "Artist A ft. Artist B", want: []string{"Artist A", "Artist B"}},
+		{name: "featuring", raw: "Artist A featuring Artist B", want: []string{"Artist A", "Artist B"}},
+		{name: "parens feat", raw: "Artist A (feat. Artist B & Artist C)", want: []string{"Artist A", "Artist B", "Artist C"}},
+		{name: "brackets feat", raw: "Artist A [ft. Artist B, Artist C]", want: []string{"Artist A", "Artist B", "Artist C"}},
+		{name: "comma then feat", raw: "Artist A, feat. Artist B", want: []string{"Artist A", "Artist B"}},
+		{name: "symbols", raw: "A & B; C / D + E", want: []string{"A", "B", "C", "D", "E"}},
+		{name: "and and x", raw: "Artist A and Artist B x Artist C", want: []string{"Artist A", "Artist B", "Artist C"}},
+		{name: "no false split on and/x inside word", raw: "Alexander & Phoenix", want: []string{"Alexander", "Phoenix"}},
+		{name: "persian va", raw: "مهراد هیدن و سهراب ام جی", want: []string{"مهراد هیدن", "سهراب ام جی"}},
+		{name: "no false split on vav inside persian name", raw: "محسن چاوشی و داریوش", want: []string{"محسن چاوشی", "داریوش"}},
+		{name: "persian ba hamrahi", raw: "رضا صادقی با همراهی حامد همایون", want: []string{"رضا صادقی", "حامد همایون"}},
+		{name: "persian hamrah ba", raw: "رضا صادقی همراه با حامد همایون", want: []string{"رضا صادقی", "حامد همایون"}},
+		{name: "persian ba hozoor", raw: "شادمهر عقیلی با حضور سامی بیگی", want: []string{"شادمهر عقیلی", "سامی بیگی"}},
+		{name: "persian feat", raw: "شایع فیت حصین", want: []string{"شایع", "حصین"}},
+		{name: "persian parens", raw: "شایع (با همراهی حصین)", want: []string{"شایع", "حصین"}},
+		{name: "deduplicate case insensitive", raw: "Artist A feat. artist a & Artist B", want: []string{"Artist A", "Artist B"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := SplitArtistNames(tt.raw)
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("SplitArtistNames(%q) = %#v, want %#v", tt.raw, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestExtractOriginalFilename(t *testing.T) {
+	tests := []struct {
+		key     string
+		draftID string
+		want    string
+	}{
+		{"ingestion-audio/01JABC-a1b2c3d4e5f60708-my-song.mp3", "01JABC", "my-song.mp3"},
+		{"ingestion-audio/01JABC-my-song.mp3", "01JABC", "my-song.mp3"},
+		{"ingestion-audio/other-song.mp3", "01JABC", "song.mp3"},
+		{"song.mp3", "01JABC", "song.mp3"},
+	}
+	for _, tt := range tests {
+		got := extractOriginalFilename(tt.key, tt.draftID)
+		if got != tt.want {
+			t.Errorf("extractOriginalFilename(%q, %q) = %q, want %q", tt.key, tt.draftID, got, tt.want)
+		}
+	}
+}
+
+func TestMergeEnrichmentResults(t *testing.T) {
+	existing := &enrichment.EnrichmentResult{
+		MusicBrainz: &enrichment.MusicBrainzResult{Title: "Old MB Title"},
+		Spotify:     &enrichment.SpotifyResult{SpotifyID: "spot-1", AlbumCoverURL: "/local/cover.jpg"},
+		Attempted:   true,
+		Suggestions: []enrichment.EnrichedSuggestion{
+			{Field: "title", Value: "Old MB Title", Source: enrichment.SourceMusicBrainz},
+			{Field: "spotify_id", Value: "spot-1", Source: enrichment.SourceSpotify},
+			{Field: "lyrics", Value: "old lyrics", Source: enrichment.SourceLRCLib},
+		},
+		SourceResults: []enrichment.SourceResult{
+			{Source: enrichment.SourceMusicBrainz, Status: enrichment.SourceStatusSuccess},
+			{Source: enrichment.SourceSpotify, Status: enrichment.SourceStatusSuccess},
+			{Source: enrichment.SourceLRCLib, Status: enrichment.SourceStatusFailed},
+		},
+	}
+
+	incoming := &enrichment.EnrichmentResult{
+		LRCLib:    &enrichment.LRCLibResult{PlainLyrics: "new lyrics"},
+		Attempted: true,
+		Suggestions: []enrichment.EnrichedSuggestion{
+			{Field: "lyrics", Value: "new lyrics", Source: enrichment.SourceLRCLib},
+		},
+		SourceResults: []enrichment.SourceResult{
+			{Source: enrichment.SourceLRCLib, Status: enrichment.SourceStatusSuccess},
+			{Source: enrichment.SourceMusicBrainz, Status: enrichment.SourceStatusSkipped},
+			{Source: enrichment.SourceSpotify, Status: enrichment.SourceStatusSkipped},
+			{Source: enrichment.SourceLastFM, Status: enrichment.SourceStatusSkipped},
+		},
+	}
+
+	merged := mergeEnrichmentResults(existing, incoming, enrichment.EnrichScope{enrichment.SourceLRCLib})
+	if merged.Spotify == nil || merged.Spotify.SpotifyID != "spot-1" {
+		t.Fatalf("expected existing Spotify result to be preserved, got %+v", merged.Spotify)
+	}
+	if merged.MusicBrainz == nil || merged.MusicBrainz.Title != "Old MB Title" {
+		t.Fatalf("expected existing MusicBrainz result to be preserved, got %+v", merged.MusicBrainz)
+	}
+	if merged.LRCLib == nil || merged.LRCLib.PlainLyrics != "new lyrics" {
+		t.Fatalf("expected new LRCLib result, got %+v", merged.LRCLib)
+	}
+	if len(merged.Suggestions) != 3 {
+		t.Fatalf("expected 3 merged suggestions, got %d: %+v", len(merged.Suggestions), merged.Suggestions)
+	}
+	for _, s := range merged.Suggestions {
+		if s.Field == "lyrics" && s.Value != "new lyrics" {
+			t.Errorf("expected updated lyrics suggestion, got %v", s.Value)
+		}
+	}
+	for _, sr := range merged.SourceResults {
+		if sr.Source == enrichment.SourceLRCLib && sr.Status != enrichment.SourceStatusSuccess {
+			t.Errorf("expected lrclib source status success, got %v", sr.Status)
+		}
+		if sr.Source == enrichment.SourceSpotify && sr.Status != enrichment.SourceStatusSuccess {
+			t.Errorf("expected spotify source status preserved as success, got %v", sr.Status)
+		}
+	}
+}
+
+type fakeStorage struct {
+	uploaded map[string][]byte
+	deleted  []string
+}
+
+func (f *fakeStorage) Upload(_ context.Context, key string, r io.Reader, _ int64, _ string) error {
+	if f.uploaded == nil {
+		f.uploaded = map[string][]byte{}
+	}
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+	f.uploaded[key] = b
+	return nil
+}
+func (f *fakeStorage) Get(_ context.Context, key string) ([]byte, error) { return f.uploaded[key], nil }
+func (f *fakeStorage) GetObject(_ context.Context, key string) (io.ReadCloser, error) {
+	return io.NopCloser(bytes.NewReader(f.uploaded[key])), nil
+}
+func (f *fakeStorage) GetObjectRange(_ context.Context, key string, _, _ int64) (io.ReadCloser, error) {
+	return io.NopCloser(bytes.NewReader(f.uploaded[key])), nil
+}
+func (f *fakeStorage) Delete(_ context.Context, key string) error {
+	f.deleted = append(f.deleted, key)
+	delete(f.uploaded, key)
+	return nil
+}
+func (f *fakeStorage) Copy(_ context.Context, _, _ string) error { return nil }
+func (f *fakeStorage) Exists(_ context.Context, key string) (bool, error) {
+	_, ok := f.uploaded[key]
+	return ok, nil
+}
+func (f *fakeStorage) GetURL(_ context.Context, key string) (string, error) {
+	return "https://cdn.example.com/" + key, nil
+}
+func (f *fakeStorage) PresignPut(_ context.Context, key, _ string, _ time.Duration) (string, error) {
+	return "https://cdn.example.com/" + key, nil
+}
+func (f *fakeStorage) Stat(_ context.Context, _ string) (platformstorage.ObjectInfo, error) {
+	return platformstorage.ObjectInfo{}, nil
+}
+
+type fakeMultipartFile struct {
+	*bytes.Reader
+}
+
+func (f fakeMultipartFile) Close() error { return nil }
+
+func TestSaveFinalMetadata_AllowedStatuses(t *testing.T) {
+	allowed := []DraftStatus{DraftStatusPending, DraftStatusReview, DraftStatusEnrichmentFailed, DraftStatusAccepted}
+	for _, st := range allowed {
+		t.Run(string(st), func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+
+			repo := NewRepository(sqlx.NewDb(db, "pgx"))
+			svc := NewService(&fakeStorage{}, repo, nil, nil, zap.NewNop())
+
+			now := time.Now()
+			mock.ExpectQuery(`SELECT .+ FROM ingestion_drafts WHERE id = \$1`).
+				WithArgs("draft-1").
+				WillReturnRows(sqlmock.NewRows([]string{
+					"id", "uploaded_by", "original_filename", "file_path", "file_size",
+					"duration_seconds", "bitrate", "format", "file_hash", "stale", "status",
+					"extracted_metadata", "enriched_metadata", "final_metadata",
+					"artist_id", "album_id", "track_id", "created_at", "updated_at",
+				}).AddRow("draft-1", "u1", "a.mp3", "p", int64(10), nil, nil, "mp3", "", false, st, `{}`, nil, nil, nil, nil, nil, now, now))
+
+			mock.ExpectExec(`UPDATE ingestion_drafts SET final_metadata = \$1::jsonb, status = \$2`).
+				WithArgs(sqlmock.AnyArg(), string(DraftStatusAccepted), "draft-1").
+				WillReturnResult(sqlmock.NewResult(0, 1))
+
+			err = svc.SaveFinalMetadata(context.Background(), "draft-1", SaveFinalMetadataRequest{})
+			if err != nil {
+				t.Fatalf("expected status %s to be allowed, got error: %v", st, err)
+			}
+		})
+	}
+}
+
+func TestDeleteDraft_AllowsDifferentAdmin(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	repo := NewRepository(sqlx.NewDb(db, "pgx"))
+	store := &fakeStorage{uploaded: map[string][]byte{"ingestion-audio/a.mp3": []byte("audio")}}
+	svc := NewService(store, repo, nil, nil, zap.NewNop())
+
+	now := time.Now()
+	mock.ExpectQuery(`SELECT .+ FROM ingestion_drafts WHERE id = \$1`).
+		WithArgs("draft-1").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "uploaded_by", "original_filename", "file_path", "file_size",
+			"duration_seconds", "bitrate", "format", "file_hash", "stale", "status",
+			"extracted_metadata", "enriched_metadata", "final_metadata",
+			"artist_id", "album_id", "track_id", "created_at", "updated_at",
+		}).AddRow("draft-1", "uploader-user", "a.mp3", "ingestion-audio/a.mp3", int64(5), nil, nil, "mp3", "", false, DraftStatusReview, `{}`, nil, nil, nil, nil, nil, now, now))
+
+	mock.ExpectQuery(`SELECT .+ FROM ingestion_draft_assets WHERE draft_id = \$1`).
+		WithArgs("draft-1").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "draft_id", "asset_type", "url", "source", "created_at"}))
+
+	mock.ExpectBegin()
+	mock.ExpectExec(`DELETE FROM ingestion_draft_assets`).WithArgs("draft-1").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`DELETE FROM ingestion_drafts`).WithArgs("draft-1").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	if err := svc.DeleteDraft(context.Background(), "draft-1", "other-admin-user"); err != nil {
+		t.Fatalf("expected different admin to delete draft, got: %v", err)
+	}
+}
+
+func TestUploadDraftImage_UsesEntityTypeAndOnlyUpdatesTrackCover(t *testing.T) {
+	t.Run("artist image does not overwrite track cover", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+
+		repo := NewRepository(sqlx.NewDb(db, "pgx"))
+		store := &fakeStorage{}
+		svc := NewService(store, repo, nil, nil, zap.NewNop())
+
+		now := time.Now()
+		mock.ExpectQuery(`SELECT .+ FROM ingestion_drafts WHERE id = \$1`).
+			WithArgs("draft-1").
+			WillReturnRows(sqlmock.NewRows([]string{
+				"id", "uploaded_by", "original_filename", "file_path", "file_size",
+				"duration_seconds", "bitrate", "format", "file_hash", "stale", "status",
+				"extracted_metadata", "enriched_metadata", "final_metadata",
+				"artist_id", "album_id", "track_id", "created_at", "updated_at",
+			}).AddRow("draft-1", "u1", "a.mp3", "p", int64(10), nil, nil, "mp3", "", false, DraftStatusReview, `{}`, nil, nil, nil, nil, nil, now, now))
+
+		url, err := svc.UploadDraftImage(context.Background(), "draft-1", "artist", fakeMultipartFile{bytes.NewReader([]byte("img"))}, ".png")
+		if err != nil {
+			t.Fatalf("UploadDraftImage failed: %v", err)
+		}
+		wantKey := "enrichment-images/draft-1-artist.png"
+		if _, ok := store.uploaded[wantKey]; !ok {
+			t.Fatalf("expected key %q to be uploaded, got keys: %v", wantKey, store.uploaded)
+		}
+		if len(store.deleted) != 0 {
+			t.Fatalf("expected no keys deleted, got: %v", store.deleted)
+		}
+		if url != "https://cdn.example.com/"+wantKey {
+			t.Errorf("url = %q, want %q", url, "https://cdn.example.com/"+wantKey)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet SQL expectations: %v", err)
+		}
+	})
+
+	t.Run("track image updates draft coverUrl", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+
+		repo := NewRepository(sqlx.NewDb(db, "pgx"))
+		store := &fakeStorage{}
+		svc := NewService(store, repo, nil, nil, zap.NewNop())
+
+		now := time.Now()
+		mock.ExpectQuery(`SELECT .+ FROM ingestion_drafts WHERE id = \$1`).
+			WithArgs("draft-1").
+			WillReturnRows(sqlmock.NewRows([]string{
+				"id", "uploaded_by", "original_filename", "file_path", "file_size",
+				"duration_seconds", "bitrate", "format", "file_hash", "stale", "status",
+				"extracted_metadata", "enriched_metadata", "final_metadata",
+				"artist_id", "album_id", "track_id", "created_at", "updated_at",
+			}).AddRow("draft-1", "u1", "a.mp3", "p", int64(10), nil, nil, "mp3", "", false, DraftStatusReview, `{}`, nil, nil, nil, nil, nil, now, now))
+
+		wantKey := "track-covers/draft-1-track.jpg"
+		wantPayload, _ := json.Marshal(map[string]string{"coverUrl": "https://cdn.example.com/" + wantKey})
+		mock.ExpectExec(`UPDATE ingestion_drafts SET extracted_metadata = COALESCE\(extracted_metadata, '\{\}'::jsonb\) \|\| \$1::jsonb`).
+			WithArgs(string(wantPayload), "draft-1").
+			WillReturnResult(sqlmock.NewResult(0, 1))
+
+		url, err := svc.UploadDraftImage(context.Background(), "draft-1", "track", fakeMultipartFile{bytes.NewReader([]byte("img"))}, ".jpg")
+		if err != nil {
+			t.Fatalf("UploadDraftImage failed: %v", err)
+		}
+		if _, ok := store.uploaded[wantKey]; !ok {
+			t.Fatalf("expected key %q to be uploaded", wantKey)
+		}
+		if url != "https://cdn.example.com/"+wantKey {
+			t.Errorf("url = %q, want %q", url, "https://cdn.example.com/"+wantKey)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet SQL expectations: %v", err)
+		}
+	})
 }

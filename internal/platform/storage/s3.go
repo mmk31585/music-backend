@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -265,13 +266,21 @@ func (s *S3Storage) Stat(ctx context.Context, key string) (ObjectInfo, error) {
 	return info, nil
 }
 
+func escapeS3Key(key string) string {
+	parts := strings.Split(key, "/")
+	for i, part := range parts {
+		parts[i] = url.PathEscape(part)
+	}
+	return strings.Join(parts, "/")
+}
+
 func (s *S3Storage) Copy(ctx context.Context, srcKey, dstKey string) error {
 	srcKey = strings.TrimLeft(srcKey, "/")
 	dstKey = strings.TrimLeft(dstKey, "/")
 
 	_, err := s.client.CopyObject(ctx, &s3.CopyObjectInput{
 		Bucket:     aws.String(s.bucket),
-		CopySource: aws.String(s.bucket + "/" + srcKey),
+		CopySource: aws.String(s.bucket + "/" + escapeS3Key(srcKey)),
 		Key:        aws.String(dstKey),
 	})
 	return err

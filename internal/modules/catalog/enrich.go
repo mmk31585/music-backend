@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -96,11 +97,60 @@ func (h *EnrichHandler) EnrichTrack(c *gin.Context) {
 	}
 
 	// Apply enrichment based on scope
+	lang := strings.TrimSpace(c.Query("lang"))
+	if lang == "" {
+		lang = strings.TrimSpace(c.Query("language"))
+	}
+	if lang == "" {
+		lang = detectLyricsLanguage(tr.Title, artistName)
+	}
 	if enrichment.ScopeContains(scope, enrichment.SourceLRCLib) {
-		h.applyLyrics(c.Request.Context(), trackID, result)
+		h.applyLyrics(c.Request.Context(), trackID, result, lang)
 	}
 
-	// In future: apply cover, artist bio, etc. based on scope
+	// Fill missing cover_url and genres when found in enrichment results.
+	var updateReq track.UpdateRequest
+	needsUpdate := false
+
+	if (tr.CoverURL == nil || strings.TrimSpace(*tr.CoverURL) == "") &&
+		(enrichment.ScopeContains(scope, enrichment.SourceSpotify) ||
+			enrichment.ScopeContains(scope, enrichment.SourceLastFM) ||
+			enrichment.ScopeContains(scope, enrichment.SourceMusicBrainz)) {
+		coverURL := pickSuggestionString(result.Suggestions, "album_cover_url", "album_cover_url_lastfm")
+		if coverURL != "" {
+			coverURLPtr := &coverURL
+			updateReq.CoverURL = &coverURLPtr
+			enriched["cover_url"] = coverURL
+			needsUpdate = true
+		}
+	}
+
+	if len(tr.Genres) == 0 &&
+		(enrichment.ScopeContains(scope, enrichment.SourceMusicBrainz) ||
+			enrichment.ScopeContains(scope, enrichment.SourceLastFM)) {
+		genreNames := collectSuggestionStrings(result.Suggestions, "genre", 5)
+		if len(genreNames) > 0 {
+			if genreIDs, gErr := h.trackSvc.FindOrCreateGenreIDsByNames(c.Request.Context(), genreNames); gErr != nil {
+				h.logger.Warn("failed to resolve enriched genres",
+					zap.String("track_id", trackID),
+					zap.Error(gErr),
+				)
+			} else if len(genreIDs) > 0 {
+				updateReq.GenreIDs = genreIDs
+				enriched["genres"] = genreNames
+				needsUpdate = true
+			}
+		}
+	}
+
+	if needsUpdate {
+		if _, err := h.trackSvc.Update(c.Request.Context(), trackID, updateReq); err != nil {
+			h.logger.Warn("failed to save enriched track metadata",
+				zap.String("track_id", trackID),
+				zap.Error(err),
+			)
+		}
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -147,7 +197,61 @@ func (h *EnrichHandler) getArtistName(ctx context.Context, tr *track.Track) stri
 	return ""
 }
 
-func (h *EnrichHandler) applyLyrics(ctx context.Context, trackID string, result *enrichment.EnrichmentResult) {
+func detectLyricsLanguage(texts ...string) string {
+	for _, s := range texts {
+		for _, r := range s {
+			if (r >= 0x0600 && r <= 0x06FF) ||
+				(r >= 0xFB50 && r <= 0xFDFF) ||
+				(r >= 0xFE70 && r <= 0xFEFF) {
+				return "fa"
+			}
+		}
+	}
+	return "en"
+}
+
+func pickSuggestionString(suggestions []enrichment.EnrichedSuggestion, fields ...string) string {
+	for _, field := range fields {
+		for _, s := range suggestions {
+			if s.Field != field {
+				continue
+			}
+			if v, ok := s.Value.(string); ok {
+				if trimmed := strings.TrimSpace(v); trimmed != "" {
+					return trimmed
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func collectSuggestionStrings(suggestions []enrichment.EnrichedSuggestion, field string, limit int) []string {
+	var out []string
+	seen := make(map[string]bool)
+	for _, s := range suggestions {
+		if s.Field != field {
+			continue
+		}
+		v, ok := s.Value.(string)
+		if !ok {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		lower := strings.ToLower(v)
+		if v == "" || seen[lower] {
+			continue
+		}
+		seen[lower] = true
+		out = append(out, v)
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+	}
+	return out
+}
+
+func (h *EnrichHandler) applyLyrics(ctx context.Context, trackID string, result *enrichment.EnrichmentResult, language ...string) {
 	if result == nil || result.LRCLib == nil {
 		return
 	}
@@ -162,15 +266,23 @@ func (h *EnrichHandler) applyLyrics(ctx context.Context, trackID string, result 
 		return
 	}
 
-	// Remove existing lyrics for "en", then create new
-	existing, lookupErr := h.lyricsService.GetLyricsByTrackAndLanguage(ctx, trackID, "en")
+	lang := ""
+	if len(language) > 0 {
+		lang = strings.TrimSpace(language[0])
+	}
+	if lang == "" {
+		lang = detectLyricsLanguage(lrc.TrackName, lrc.ArtistName, content)
+	}
+
+	// Remove existing lyrics for this language, then create new
+	existing, lookupErr := h.lyricsService.GetLyricsByTrackAndLanguage(ctx, trackID, lang)
 	if lookupErr == nil {
 		_ = h.lyricsService.DeleteLyrics(ctx, existing.ID)
 	}
 
 	_, err := h.lyricsService.CreateLyrics(ctx, lyricsMod.CreateLyricsRequest{
 		TrackID:  trackID,
-		Language: "en",
+		Language: lang,
 		Type:     lrcType,
 		Content:  content,
 	})
@@ -251,9 +363,10 @@ func (h *EnrichHandler) EnrichAllBackground(ctx context.Context) {
 		}
 
 		artistName := h.getArtistName(ctx, &tr)
+		lang := detectLyricsLanguage(tr.Title, artistName)
 
 		// Skip if already enriched (lyrics exist)
-		_, lyricErr := h.lyricsService.GetLyricsByTrackAndLanguage(ctx, tr.ID.String(), "en")
+		_, lyricErr := h.lyricsService.GetLyricsByTrackAndLanguage(ctx, tr.ID.String(), lang)
 		if lyricErr == nil {
 			skipCount++
 			h.logger.Debug("track already enriched, skipping",
@@ -264,12 +377,11 @@ func (h *EnrichHandler) EnrichAllBackground(ctx context.Context) {
 			continue
 		}
 
-		trCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		trCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 
 		result, err := h.enricher.Enrich(trCtx, tr.Title, artistName, "", tr.DurationSeconds)
-		cancel()
-
 		if err != nil {
+			cancel()
 			failCount++
 			h.logger.Warn("enrichment failed for track",
 				zap.String("track_id", tr.ID.String()),
@@ -294,7 +406,8 @@ func (h *EnrichHandler) EnrichAllBackground(ctx context.Context) {
 			successCount++
 		}
 
-		h.applyLyrics(trCtx, tr.ID.String(), result)
+		h.applyLyrics(trCtx, tr.ID.String(), result, lang)
+		cancel()
 		h.logger.Info("enriched track",
 			zap.String("track_id", tr.ID.String()),
 			zap.String("title", tr.Title),

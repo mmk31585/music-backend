@@ -58,3 +58,11 @@ func TestS3Storage_GetURL_NoPublicURLReturnsError(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "no public URL or presign configured")
 }
+
+func TestEscapeS3Key(t *testing.T) {
+	require.Equal(t,
+		"ingestion-audio/draft-1-%D8%B3%D9%84%D8%A7%D9%85%20%231.mp3",
+		escapeS3Key("ingestion-audio/draft-1-سلام #1.mp3"),
+	)
+	require.Equal(t, "catalog-audio/id/simple.mp3", escapeS3Key("catalog-audio/id/simple.mp3"))
+}

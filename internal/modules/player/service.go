@@ -86,15 +86,15 @@ func (s *Service) RedirectStreamTrack(ctx context.Context, audioURL string) (str
 }
 
 func (s *Service) GetPlaybackTrack(ctx context.Context, id string, userID string) (*PlaybackTrack, error) {
-	return s.getPlaybackTrack(ctx, id, userID)
+	return s.getPlaybackTrack(ctx, id, userID, false)
 }
 
 func (s *Service) GetAdminPlaybackTrack(ctx context.Context, id string) (*PlaybackTrack, error) {
-	// Admin can access all tracks, pass empty userID to bypass access check
-	return s.getPlaybackTrack(ctx, id, "")
+	// Admin can access all tracks, including private ones.
+	return s.getPlaybackTrack(ctx, id, "", true)
 }
 
-func (s *Service) getPlaybackTrack(ctx context.Context, id string, userID string) (*PlaybackTrack, error) {
+func (s *Service) getPlaybackTrack(ctx context.Context, id string, userID string, isAdmin bool) (*PlaybackTrack, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return nil, ErrInvalidTrackID
@@ -111,8 +111,8 @@ func (s *Service) getPlaybackTrack(ctx context.Context, id string, userID string
 		return nil, ErrAudioNotFound
 	}
 
-	// If track is private, check user access
-	if !track.IsPublic {
+	// If track is private, check user access (admins bypass this check)
+	if !track.IsPublic && !isAdmin {
 		if userID == "" {
 			s.logger.Warn("error getting playback track: playback is not public and no user")
 			return nil, ErrPrivateTrack
@@ -141,10 +141,17 @@ func (s *Service) BuildPlaybackResponse(track *PlaybackTrack) PlaybackTrackRespo
 		// without needing to send auth cookies to a /stream endpoint.
 		if url, err := s.RedirectStreamTrack(context.Background(), track.AudioURL); err == nil {
 			streamURL = url
+		} else {
+			if s.logger != nil {
+				s.logger.Warn("redirect stream resolution failed, falling back to stream endpoint",
+					zap.String("track_id", track.ID),
+					zap.String("audio_url", track.AudioURL),
+					zap.Error(err),
+				)
+			}
+			streamURL = "/api/v1/player/tracks/" + track.ID + "/stream"
 		}
-	} else if !strings.HasPrefix(streamURL, "/") &&
-		!strings.HasPrefix(streamURL, "http://") &&
-		!strings.HasPrefix(streamURL, "https://") {
+	} else if !strings.HasPrefix(streamURL, "/api/v1/") {
 		streamURL = "/api/v1/player/tracks/" + track.ID + "/stream"
 	}
 
@@ -197,17 +204,59 @@ func (s *Service) ResolveAudioStorageKey(audioURL string) (string, error) {
 		return "", ErrAudioNotFound
 	}
 
+	isURL := false
 	parsedURL, err := url.Parse(audioURL)
 	if err == nil && parsedURL.Scheme != "" {
 		audioURL = parsedURL.Path
+		isURL = true
 	}
 
 	audioURL = strings.ReplaceAll(audioURL, "\\", "/")
 	audioURL = strings.TrimSpace(audioURL)
 	audioURL = strings.TrimPrefix(audioURL, "/")
 
-	audioURL = strings.TrimPrefix(audioURL, "uploads/")
-	audioURL = strings.TrimPrefix(audioURL, "media/")
+	// Match known storage key prefixes (stripping any leading path-style bucket or wrapper prefix).
+	if !strings.Contains("/"+audioURL+"/", "/../") {
+		keyPrefixes := []string{
+			"catalog-audio/",
+			"catalog-covers/",
+			"ingestion-audio/",
+			"track-covers/",
+			"track-audio/",
+		}
+		wrapperPrefixes := []string{
+			"uploads/",
+			"media/",
+		}
+
+		matched := false
+		withSlash := "/" + audioURL
+		for _, p := range keyPrefixes {
+			if strings.HasPrefix(audioURL, p) {
+				matched = true
+				break
+			}
+			if idx := strings.Index(withSlash, "/"+p); idx >= 0 {
+				audioURL = withSlash[idx+1:]
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			for _, p := range wrapperPrefixes {
+				if idx := strings.Index(withSlash, "/"+p); idx >= 0 {
+					audioURL = withSlash[idx+len("/"+p):]
+					matched = true
+					break
+				}
+			}
+		}
+		if !matched && isURL {
+			if _, rest, ok := strings.Cut(audioURL, "/"); ok && rest != "" {
+				audioURL = rest
+			}
+		}
+	}
 
 	if audioURL == "" {
 		return "", ErrInvalidMediaURL

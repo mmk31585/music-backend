@@ -136,7 +136,7 @@ func (c *lrclibClient) SearchLyrics(ctx context.Context, query TrackQuery) (*LRC
 	var best *LRCLibResult
 	for i := range results {
 		r := &results[i]
-		if r.Synced && r.SyncedLyrics != "" {
+		if r.SyncedLyrics != "" {
 			return r, nil // synced is best, return immediately
 		}
 		if best == nil && (r.PlainLyrics != "" || r.SyncedLyrics != "") {

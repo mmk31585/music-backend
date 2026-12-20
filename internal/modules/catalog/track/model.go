@@ -1,10 +1,30 @@
 package track
 
 import (
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+const (
+	StatusDraft       = "draft"
+	StatusNeedsReview = "needs_review"
+	StatusApproved    = "approved"
+	StatusPublished   = "published"
+)
+
+// ErrInvalidStatusTransition is returned when a track cannot be published from its current status.
+var ErrInvalidStatusTransition = errors.New("track cannot be published from its current status")
+
+func isValidStatus(status string) bool {
+	switch status {
+	case StatusDraft, StatusNeedsReview, StatusApproved, StatusPublished:
+		return true
+	default:
+		return false
+	}
+}
 
 // Domain models - db tags only
 type Genre struct {
@@ -41,8 +61,10 @@ type Track struct {
 	AudioMediaID *uuid.UUID `db:"audio_media_id"`
 	CoverMediaID *uuid.UUID `db:"cover_media_id"`
 
-	PlayCount int64 `db:"play_count"`
-	IsPublic  bool  `db:"is_public"`
+	PlayCount   int64      `db:"play_count"`
+	IsPublic    bool       `db:"is_public"`
+	Status      string     `db:"status"`
+	PublishedAt *time.Time `db:"published_at"`
 
 	CreatedAt time.Time  `db:"created_at"`
 	UpdatedAt *time.Time `db:"updated_at"`
@@ -83,6 +105,7 @@ type CreateRequest struct {
 	CoverMediaID *uuid.UUID `json:"cover_media_id"`
 
 	IsPublic *bool       `json:"is_public"`
+	Status   *string     `json:"status"`
 	GenreIDs []uuid.UUID `json:"genre_ids"`
 }
 
@@ -117,6 +140,7 @@ type UpdateRequest struct {
 	CoverMediaID **uuid.UUID `json:"cover_media_id"`
 
 	IsPublic *bool       `json:"is_public"`
+	Status   *string     `json:"status"`
 	GenreIDs []uuid.UUID `json:"genre_ids"`
 }
 

@@ -54,6 +54,7 @@ type MusicBrainzResult struct {
 	MBID        string   `json:"mbid"`
 	Title       string   `json:"title"`
 	ArtistName  string   `json:"artistName"`
+	Artists     []string `json:"artists,omitempty"`
 	ArtistMBID  string   `json:"artistMbid"`
 	AlbumName   string   `json:"albumName"`
 	AlbumMBID   string   `json:"albumMbid"`
@@ -73,11 +74,13 @@ type LastFMResult struct {
 }
 
 type SpotifyResult struct {
-	SpotifyID      string `json:"spotifyId"`
-	PreviewURL     string `json:"previewUrl"`
-	AlbumCoverURL  string `json:"albumCoverUrl"`
-	ArtistImageURL string `json:"artistImageUrl"`
-	Popularity     int    `json:"popularity"`
+	SpotifyID      string   `json:"spotifyId"`
+	ArtistName     string   `json:"artistName,omitempty"`
+	Artists        []string `json:"artists,omitempty"`
+	PreviewURL     string   `json:"previewUrl"`
+	AlbumCoverURL  string   `json:"albumCoverUrl"`
+	ArtistImageURL string   `json:"artistImageUrl"`
+	Popularity     int      `json:"popularity"`
 }
 
 type EnrichedSuggestion struct {
@@ -140,7 +143,7 @@ func ParseScope(scope string) EnrichScope {
 		case "lyrics":
 			out = append(out, SourceLRCLib)
 		case "cover":
-			out = append(out, SourceMusicBrainz, SourceLastFM, SourceSpotify, SourceLRCLib)
+			out = append(out, SourceMusicBrainz, SourceLastFM, SourceSpotify)
 		case "artist":
 			out = append(out, SourceLastFM, SourceSpotify)
 		default:

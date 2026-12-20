@@ -40,17 +40,37 @@ func (r *Repository) GetCoverByTrackID(ctx context.Context, trackID uuid.UUID) (
 		  AND COALESCE(t.is_public, true) = TRUE
 	`, trackID).Scan(&objectKey, &mimeType, &fileSize)
 
-	if err == sql.ErrNoRows {
-		return nil, sql.ErrNoRows
+	if err == nil {
+		return &MediaAsset{
+			ObjectKey: objectKey,
+			MimeType:  derefString(mimeType),
+			FileSize:  derefInt64(fileSize),
+		}, nil
 	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+
+	// Fall back to tracks.cover_url when no media_assets row exists.
+	err = r.db.QueryRowContext(ctx, `
+		SELECT t.cover_url, NULL::text, NULL::bigint
+		FROM tracks t
+		WHERE t.id = $1 AND t.cover_url IS NOT NULL AND t.cover_url != ''
+		  AND COALESCE(t.is_public, true) = TRUE
+	`, trackID).Scan(&objectKey, &mimeType, &fileSize)
 	if err != nil {
 		return nil, err
 	}
 
+	objectKey = normalizeAudioKey(objectKey)
+	if objectKey == "" {
+		return nil, sql.ErrNoRows
+	}
+
 	return &MediaAsset{
 		ObjectKey: objectKey,
-		MimeType:  derefString(mimeType),
-		FileSize:  derefInt64(fileSize),
+		MimeType:  "",
+		FileSize:  0,
 	}, nil
 }
 
@@ -98,7 +118,7 @@ func (r *Repository) GetAudioByTrackID(ctx context.Context, trackID uuid.UUID) (
 
 	return &MediaAsset{
 		ObjectKey: objectKey,
-		MimeType:  "audio/mpeg",
+		MimeType:  "",
 		FileSize:  0,
 	}, nil
 }
@@ -111,15 +131,62 @@ func normalizeAudioKey(audioURL string) string {
 		return ""
 	}
 
+	isURL := false
 	if parsedURL, err := url.Parse(audioURL); err == nil && parsedURL.Scheme != "" {
 		audioURL = parsedURL.Path
+		isURL = true
 	}
 
 	audioURL = strings.ReplaceAll(audioURL, "\\", "/")
 	audioURL = strings.TrimSpace(audioURL)
 	audioURL = strings.TrimPrefix(audioURL, "/")
-	audioURL = strings.TrimPrefix(audioURL, "uploads/")
-	audioURL = strings.TrimPrefix(audioURL, "media/")
+
+	// Match known storage key prefixes (stripping any leading path-style bucket or wrapper prefix).
+	if !strings.Contains("/"+audioURL+"/", "/../") {
+		keyPrefixes := []string{
+			"catalog-audio/",
+			"catalog-covers/",
+			"ingestion-audio/",
+			"track-covers/",
+			"track-audio/",
+		}
+		wrapperPrefixes := []string{
+			"uploads/",
+			"media/",
+		}
+
+		matched := false
+		withSlash := "/" + audioURL
+		for _, p := range keyPrefixes {
+			if strings.HasPrefix(audioURL, p) {
+				matched = true
+				break
+			}
+			if idx := strings.Index(withSlash, "/"+p); idx >= 0 {
+				audioURL = withSlash[idx+1:]
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			for _, p := range wrapperPrefixes {
+				if idx := strings.Index(withSlash, "/"+p); idx >= 0 {
+					audioURL = withSlash[idx+len("/"+p):]
+					matched = true
+					break
+				}
+			}
+		}
+		if !matched && isURL {
+			if _, rest, ok := strings.Cut(audioURL, "/"); ok && rest != "" {
+				audioURL = rest
+			}
+		}
+	}
+
+	if audioURL == "" {
+		return ""
+	}
 
 	cleanKey := filepath.Clean(audioURL)
 	cleanKey = strings.ReplaceAll(cleanKey, "\\", "/")

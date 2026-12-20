@@ -115,8 +115,21 @@ func (s *Service) GetLyricsByTrackAndLanguage(ctx context.Context, trackID, lang
 	return ToLyricsByTrackResponse(lyrics, lines), nil
 }
 
+func detectLanguage(texts ...string) string {
+	for _, s := range texts {
+		for _, r := range s {
+			if (r >= 0x0600 && r <= 0x06FF) ||
+				(r >= 0xFB50 && r <= 0xFDFF) ||
+				(r >= 0xFE70 && r <= 0xFEFF) {
+				return "fa"
+			}
+		}
+	}
+	return "en"
+}
+
 // FetchFromLRC queries LRCLIB for synced lyrics and creates/updates a lyrics record.
-func (s *Service) FetchFromLRC(ctx context.Context, trackID string) (Lyrics, error) {
+func (s *Service) FetchFromLRC(ctx context.Context, trackID string, lang ...string) (Lyrics, error) {
 	// 1. Get track info
 	info, err := s.repo.GetTrackInfo(ctx, trackID)
 	if err != nil {
@@ -146,8 +159,16 @@ func (s *Service) FetchFromLRC(ctx context.Context, trackID string) (Lyrics, err
 		return Lyrics{}, ErrLRCLibEmptyResponse
 	}
 
-	// 3. Remove existing lyrics for this track + "en" if they exist
-	existing, lookupErr := s.repo.GetLyricsByTrackAndLanguage(ctx, trackID, "en")
+	language := ""
+	if len(lang) > 0 {
+		language = strings.TrimSpace(lang[0])
+	}
+	if language == "" {
+		language = detectLanguage(info.Title, info.ArtistName, content)
+	}
+
+	// 3. Remove existing lyrics for this track + language if they exist
+	existing, lookupErr := s.repo.GetLyricsByTrackAndLanguage(ctx, trackID, language)
 	if lookupErr == nil {
 		_ = s.repo.DeleteLyrics(ctx, existing.ID)
 	}
@@ -155,7 +176,7 @@ func (s *Service) FetchFromLRC(ctx context.Context, trackID string) (Lyrics, err
 	// 4. Create new lyrics record
 	req := CreateLyricsRequest{
 		TrackID:  trackID,
-		Language: "en",
+		Language: language,
 		Type:     lrcType,
 		Content:  content,
 	}
@@ -250,14 +271,14 @@ func fetchLRCLib(ctx context.Context, trackName, artistName string, duration int
 
 // lrclibResult mirrors the LRCLIB API response.
 type lrclibResult struct {
-	ID           int    `json:"id"`
-	TrackName    string `json:"trackName"`
-	ArtistName   string `json:"artistName"`
-	AlbumName    string `json:"albumName"`
-	Duration     int    `json:"duration"`
-	Synced       bool   `json:"synced"`
-	PlainLyrics  string `json:"plainLyrics"`
-	SyncedLyrics string `json:"syncedLyrics"`
+	ID           int         `json:"id"`
+	TrackName    string      `json:"trackName"`
+	ArtistName   string      `json:"artistName"`
+	AlbumName    string      `json:"albumName"`
+	Duration     json.Number `json:"duration"`
+	Synced       bool        `json:"synced"`
+	PlainLyrics  string      `json:"plainLyrics"`
+	SyncedLyrics string      `json:"syncedLyrics"`
 }
 
 func (s *Service) GetTrackLyrics(ctx context.Context, trackID, language string) (LyricsByTrackResponse, error) {

@@ -29,8 +29,10 @@ type TrackResponse struct {
 
 	ArtistName *string `json:"artist_name"`
 
-	PlayCount int64 `json:"play_count"`
-	IsPublic  bool  `json:"is_public"`
+	PlayCount   int64      `json:"play_count"`
+	IsPublic    bool       `json:"is_public"`
+	Status      string     `json:"status"`
+	PublishedAt *time.Time `json:"published_at,omitempty"`
 
 	CreatedAt time.Time  `json:"created_at"`
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
@@ -112,6 +114,8 @@ func TrackToResponse(t *Track) *TrackResponse {
 		ArtistName:      artistName,
 		PlayCount:       t.PlayCount,
 		IsPublic:        t.IsPublic,
+		Status:          t.Status,
+		PublishedAt:     t.PublishedAt,
 		CreatedAt:       t.CreatedAt,
 		UpdatedAt:       t.UpdatedAt,
 		Artists:         artists,

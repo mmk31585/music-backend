@@ -115,6 +115,12 @@ func (h *Handler) StreamTrack(c *gin.Context) {
 
 	log.Debug("stream track: playback track resolved", zap.String("audio_url", track.AudioURL))
 
+	if h.service.StreamMode() == "redirect" {
+		log.Debug("stream track: redirecting to presigned URL")
+		h.redirectStream(c, track)
+		return
+	}
+
 	key, err := h.service.ResolveAudioStorageKey(track.AudioURL)
 	if err != nil {
 		log.Debug("stream track: resolve storage key failed", zap.Error(err))

@@ -99,6 +99,7 @@ type TrackMeta struct {
 	DurationSeconds   int    `json:"durationSeconds"`
 	Genre             string `json:"genre,omitempty"`
 	Lyrics            string `json:"lyrics,omitempty"`
+	Language          string `json:"language,omitempty"`
 	Explicit          bool   `json:"explicit"`
 	SpotifyPreviewURL string `json:"spotifyPreviewUrl,omitempty"`
 	CoverURL          string `json:"coverUrl,omitempty"`
@@ -171,7 +172,7 @@ func (s *Service) Finalize(ctx context.Context, draftID, draftStatus, draftFilep
 	assetTrackCover := assetByType(assets, "cover", "track_cover")
 
 	for i := range allArtists {
-		if allArtists[i].ImageURL == "" && assetArtistImage != "" {
+		if i == 0 && allArtists[i].ImageURL == "" && assetArtistImage != "" {
 			allArtists[i].ImageURL = assetArtistImage
 		}
 		if allArtists[i].ImageURL != "" && s.isExternalURL(allArtists[i].ImageURL) {
@@ -278,7 +279,9 @@ func (s *Service) Finalize(ctx context.Context, draftID, draftStatus, draftFilep
 
 	result := &FinalizeResult{
 		ArtistID: primaryArtistID.String(),
-		AlbumID:  albumID.String(),
+	}
+	if albumID != uuid.Nil {
+		result.AlbumID = albumID.String()
 	}
 
 	// Copy and resize track cover from the first matching asset
@@ -320,12 +323,15 @@ func (s *Service) Finalize(ctx context.Context, draftID, draftStatus, draftFilep
 				}
 			}
 		} else {
-			coverKey = fmt.Sprintf("%s/%s/cover", CatalogCoverDir, albumID.String()) + ".jpg"
-			if err := s.storage.Copy(ctx, coverKey, coverKey); err != nil {
-				s.logger.Warn("failed to copy cover art", zap.String("src", coverKey), zap.Error(err))
+			srcCoverKey := coverKey
+			dstCoverKey := fmt.Sprintf("%s/%s/cover.jpg", CatalogCoverDir, albumID.String())
+			if srcCoverKey == "" || srcCoverKey == dstCoverKey {
+				s.logger.Warn("skipping cover art copy: invalid or identical source/destination key", zap.String("src", srcCoverKey))
+			} else if err := s.storage.Copy(ctx, srcCoverKey, dstCoverKey); err != nil {
+				s.logger.Warn("failed to copy cover art", zap.String("src", srcCoverKey), zap.Error(err))
 			} else {
-				copiedKeys = append(copiedKeys, coverKey)
-				if cvURL, cvErr := s.storage.GetURL(ctx, coverKey); cvErr == nil {
+				copiedKeys = append(copiedKeys, dstCoverKey)
+				if cvURL, cvErr := s.storage.GetURL(ctx, dstCoverKey); cvErr == nil {
 					trackCoverURL = cvURL
 				}
 			}
@@ -383,10 +389,11 @@ func (s *Service) Finalize(ctx context.Context, draftID, draftStatus, draftFilep
 		if looksLikeLRC(final.Track.Lyrics) {
 			lyricsType = "lrc"
 		}
-		if err := s.insertLyricsTx(ctx, tx, trackID, "en", lyricsType, final.Track.Lyrics); err != nil {
+		lyricsLang := detectLyricsLanguage(final.Track.Language, final.Track.Lyrics)
+		if err := s.insertLyricsTx(ctx, tx, trackID, lyricsLang, lyricsType, final.Track.Lyrics); err != nil {
 			return nil, fmt.Errorf("lyrics: %w", err)
 		}
-		s.logger.Info("lyrics inserted", zap.String("track_id", trackID.String()), zap.String("type", lyricsType))
+		s.logger.Info("lyrics inserted", zap.String("track_id", trackID.String()), zap.String("type", lyricsType), zap.String("language", lyricsLang))
 	}
 
 	if err := s.updateDraftResultTx(ctx, tx, draftID, primaryArtistID, albumID, trackID); err != nil {
@@ -417,17 +424,54 @@ type insertTrackParams struct {
 	GenreIDs        []uuid.UUID
 }
 
+func (s *Service) generateUniqueSlug(ctx context.Context, tx *sqlx.Tx, artistID uuid.UUID, baseSlug string) (string, error) {
+	rows, err := tx.QueryxContext(ctx, `SELECT slug FROM tracks WHERE artist_id = $1 AND slug LIKE $2`, artistID, baseSlug+"%")
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+
+	existing := make(map[string]bool)
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			return "", err
+		}
+		existing[s] = true
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+
+	if !existing[baseSlug] {
+		return baseSlug, nil
+	}
+
+	for n := 2; n <= 1000; n++ {
+		candidate := fmt.Sprintf("%s-%d", baseSlug, n)
+		if !existing[candidate] {
+			return candidate, nil
+		}
+	}
+
+	return "", fmt.Errorf("unable to generate unique slug for %q: too many collisions", baseSlug)
+}
+
 func (s *Service) insertTrackTx(ctx context.Context, tx *sqlx.Tx, p insertTrackParams) (uuid.UUID, error) {
-	slug := common.Slugify(p.Title)
+	baseSlug := common.Slugify(p.Title)
+	slug, err := s.generateUniqueSlug(ctx, tx, p.ArtistID, baseSlug)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("generate track slug: %w", err)
+	}
 
 	var trackID uuid.UUID
-	err := tx.GetContext(ctx, &trackID, `
+	err = tx.GetContext(ctx, &trackID, `
 		INSERT INTO tracks (
 			artist_id, album_id, title, slug,
 			duration_seconds, track_number, explicit,
-			audio_url, cover_url, is_public
+			audio_url, cover_url, is_public, status, published_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, TRUE)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, TRUE, 'published', NOW())
 		RETURNING id
 	`,
 		p.ArtistID,
@@ -628,11 +672,15 @@ func (s *Service) ensureGenreTx(ctx context.Context, tx *sqlx.Tx, name string) (
 }
 
 func (s *Service) updateDraftResultTx(ctx context.Context, tx *sqlx.Tx, draftID string, artistID, albumID, trackID uuid.UUID) error {
+	var albumIDArg interface{}
+	if albumID != uuid.Nil {
+		albumIDArg = albumID
+	}
 	_, err := tx.ExecContext(ctx, `
 		UPDATE ingestion_drafts
 		SET status = $1, artist_id = $2, album_id = $3, track_id = $4, updated_at = NOW()
 		WHERE id = $5
-	`, "published", artistID, albumID, trackID, draftID)
+	`, "published", artistID, albumIDArg, trackID, draftID)
 	return err
 }
 
@@ -653,11 +701,14 @@ func (s *Service) getAssetsByDraftID(ctx context.Context, draftID string) ([]dra
 }
 
 func (s *Service) getBaseURLPrefix(ctx context.Context) string {
-	url, err := s.storage.GetURL(ctx, "")
+	rawURL, err := s.storage.GetURL(ctx, "")
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSuffix(url, "/")
+	if idx := strings.IndexByte(rawURL, '?'); idx != -1 {
+		rawURL = rawURL[:idx]
+	}
+	return strings.TrimSuffix(rawURL, "/")
 }
 
 func strPtr(s string) *string {
@@ -700,8 +751,11 @@ func assetByType(assets []draftAsset, types ...string) string {
 	return ""
 }
 
-func extractStorageKey(url, baseURL string) string {
-	key := strings.TrimPrefix(url, baseURL+"/")
+func extractStorageKey(rawURL, baseURL string) string {
+	if idx := strings.IndexByte(rawURL, '?'); idx != -1 {
+		rawURL = rawURL[:idx]
+	}
+	key := strings.TrimPrefix(rawURL, baseURL+"/")
 	key = strings.TrimPrefix(key, "/")
 	return key
 }
@@ -760,6 +814,22 @@ func (s *Service) uploadImage(ctx context.Context, key string, img image.Image) 
 		return err
 	}
 	return s.storage.Upload(ctx, key, &buf, int64(buf.Len()), "image/jpeg")
+}
+
+func detectLyricsLanguage(provided, content string) string {
+	if lang := strings.TrimSpace(provided); lang != "" {
+		return lang
+	}
+	for _, r := range content {
+		if (r >= 0x0600 && r <= 0x06FF) ||
+			(r >= 0x0750 && r <= 0x077F) ||
+			(r >= 0x08A0 && r <= 0x08FF) ||
+			(r >= 0xFB50 && r <= 0xFDFF) ||
+			(r >= 0xFE70 && r <= 0xFEFF) {
+			return "fa"
+		}
+	}
+	return "en"
 }
 
 func (s *Service) insertLyricsTx(ctx context.Context, tx *sqlx.Tx, trackID uuid.UUID, language, lyricsType, content string) error {

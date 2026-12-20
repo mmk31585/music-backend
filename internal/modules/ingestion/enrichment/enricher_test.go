@@ -2,8 +2,14 @@ package enrichment
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
+	"time"
 
 	"go.uber.org/zap"
 )
@@ -224,5 +230,176 @@ func TestMergeResult_Empty(t *testing.T) {
 	result := MergeResults(nil, nil, nil, nil)
 	if len(result.Suggestions) != 0 {
 		t.Error("expected no suggestions for empty merge")
+	}
+}
+
+func TestMergeResults_IncludesLRCLib(t *testing.T) {
+	lrc := fullLRCLibResult()
+	result := MergeResults(nil, nil, nil, lrc)
+	if result.LRCLib == nil {
+		t.Fatal("expected LRCLib to be preserved on EnrichmentResult")
+	}
+	if result.LRCLib.TrackName != lrc.TrackName {
+		t.Errorf("got track %q, want %q", result.LRCLib.TrackName, lrc.TrackName)
+	}
+}
+
+func TestParseScope_CoverExcludesLRCLib(t *testing.T) {
+	scope := ParseScope("cover")
+	if ScopeContains(scope, SourceLRCLib) {
+		t.Error("ParseScope(\"cover\") must not include SourceLRCLib")
+	}
+	if !ScopeContains(scope, SourceMusicBrainz) || !ScopeContains(scope, SourceLastFM) || !ScopeContains(scope, SourceSpotify) {
+		t.Error("ParseScope(\"cover\") should include musicbrainz, lastfm, spotify")
+	}
+}
+
+func TestCoverArtClient_SearchReleaseEscapesQuery(t *testing.T) {
+	var capturedRawQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capturedRawQuery = r.URL.RawQuery
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"releases": []map[string]string{{"id": "rel-123"}},
+		})
+	}))
+	defer srv.Close()
+
+	c := &coverArtClient{
+		httpClient: srv.Client(),
+		mbBaseURL:  srv.URL,
+		userAgent:  "test",
+	}
+	id, err := c.searchRelease(context.Background(), "My Album", "Shajarian & Co")
+	if err != nil {
+		t.Fatalf("searchRelease failed: %v", err)
+	}
+	if id != "rel-123" {
+		t.Fatalf("got %q, want rel-123", id)
+	}
+	parsed, err := url.ParseQuery(capturedRawQuery)
+	if err != nil {
+		t.Fatalf("invalid query string %q: %v", capturedRawQuery, err)
+	}
+	wantQuery := `release:"My Album" AND artist:"Shajarian & Co"`
+	if parsed.Get("query") != wantQuery {
+		t.Errorf("query = %q, want %q", parsed.Get("query"), wantQuery)
+	}
+}
+
+func TestLRCLibClient_AcceptsSyncedLyricsWithoutSyncedFlag(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/get") {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]LRCLibResult{
+			{ID: 1, PlainLyrics: "plain only"},
+			{ID: 2, Synced: false, SyncedLyrics: "[00:01.00]synced line"},
+		})
+	}))
+	defer srv.Close()
+
+	c := &lrclibClient{httpClient: srv.Client(), baseURL: srv.URL}
+	res, err := c.SearchLyrics(context.Background(), TrackQuery{Title: "Song", Artist: "Artist"})
+	if err != nil {
+		t.Fatalf("SearchLyrics failed: %v", err)
+	}
+	if res == nil || res.ID != 2 {
+		t.Fatalf("expected result ID 2 with SyncedLyrics, got %+v", res)
+	}
+}
+
+func TestBestSpotifyImage_PicksLargest(t *testing.T) {
+	desc := []spotifyImage{
+		{URL: "https://img/640", Width: 640, Height: 640},
+		{URL: "https://img/300", Width: 300, Height: 300},
+		{URL: "https://img/64", Width: 64, Height: 64},
+	}
+	if got := bestSpotifyImage(desc); got != "https://img/640" {
+		t.Errorf("descending: got %q, want https://img/640", got)
+	}
+	asc := []spotifyImage{
+		{URL: "https://img/64", Width: 64, Height: 64},
+		{URL: "https://img/640", Width: 640, Height: 640},
+	}
+	if got := bestSpotifyImage(asc); got != "https://img/640" {
+		t.Errorf("ascending: got %q, want https://img/640", got)
+	}
+}
+
+func TestMusicBrainzAndSpotify_PreserveAllArtists(t *testing.T) {
+	mbSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"recordings": []map[string]any{
+				{
+					"id":    "mb-1",
+					"title": "Duet",
+					"artist-credit": []map[string]any{
+						{"name": "Artist One", "joinphrase": " feat. ", "artist": map[string]string{"id": "a1", "name": "Artist One"}},
+						{"name": "Artist Two", "artist": map[string]string{"id": "a2", "name": "Artist Two"}},
+					},
+				},
+			},
+		})
+	}))
+	defer mbSrv.Close()
+
+	mbClient := NewMusicBrainzClient(MusicBrainzConfig{BaseURL: mbSrv.URL, UserAgent: "test"})
+	mbRes, err := mbClient.SearchRecording(context.Background(), TrackQuery{Title: "Duet", Artist: "Artist One"})
+	if err != nil {
+		t.Fatalf("SearchRecording failed: %v", err)
+	}
+	if mbRes.ArtistName != "Artist One feat. Artist Two" || len(mbRes.Artists) != 2 {
+		t.Errorf("unexpected MB artists: name=%q slice=%v", mbRes.ArtistName, mbRes.Artists)
+	}
+
+	spotSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/search") {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"tracks": map[string]any{
+					"items": []map[string]any{
+						{
+							"id": "sp-1",
+							"album": map[string]any{
+								"images": []map[string]any{
+									{"url": "https://img/640", "width": 640, "height": 640},
+									{"url": "https://img/64", "width": 64, "height": 64},
+								},
+							},
+							"artists": []map[string]string{
+								{"id": "s1", "name": "First"},
+								{"id": "s2", "name": "Second"},
+							},
+						},
+					},
+				},
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"images": []map[string]any{
+				{"url": "https://artist/300", "width": 300, "height": 300},
+				{"url": "https://artist/640", "width": 640, "height": 640},
+			},
+		})
+	}))
+	defer spotSrv.Close()
+
+	spotClient := &spotifyClient{
+		httpClient:  spotSrv.Client(),
+		cfg:         SpotifyConfig{BaseURL: spotSrv.URL},
+		token:       "tok",
+		tokenExpiry: time.Now().Add(time.Hour),
+		logger:      zap.NewNop(),
+	}
+	spotRes, err := spotClient.SearchTrack(context.Background(), TrackQuery{Title: "Duet", Artist: "First"})
+	if err != nil {
+		t.Fatalf("SearchTrack failed: %v", err)
+	}
+	if spotRes.ArtistName != "First, Second" || len(spotRes.Artists) != 2 {
+		t.Errorf("unexpected Spotify artists: name=%q slice=%v", spotRes.ArtistName, spotRes.Artists)
+	}
+	if spotRes.AlbumCoverURL != "https://img/640" || spotRes.ArtistImageURL != "https://artist/640" {
+		t.Errorf("expected largest images, got album=%q artist=%q", spotRes.AlbumCoverURL, spotRes.ArtistImageURL)
 	}
 }

@@ -185,7 +185,7 @@ func (h *Handler) Update(c *gin.Context) {
 		return
 	}
 	if errors.Is(err, common.ErrInvalidInput) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid track id"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid track id or payload"})
 		return
 	}
 	if errors.Is(err, common.ErrForeignKey) {
@@ -333,4 +333,40 @@ func (h *Handler) ReplaceArtists(c *gin.Context) {
 		"success": true,
 		"data":    items,
 	})
+}
+
+// Publish godoc
+// @Summary Publish track
+// @Description Transitions a track from draft, needs_review, or approved to published.
+// @Tags tracks
+// @Produce json
+// @Security Bearer
+// @Param trackId path string true "Track ID"
+// @Success 200 {object} TrackResponse
+// @Failure 400 {object} map[string]interface{}
+// @Failure 404 {object} map[string]interface{}
+// @Failure 409 {object} map[string]interface{}
+// @Failure 500 {object} map[string]interface{}
+// @Router /admin/catalog/tracks/{trackId}/publish [patch]
+func (h *Handler) Publish(c *gin.Context) {
+	item, err := h.service.Publish(c.Request.Context(), c.Param("trackId"))
+	if errors.Is(err, common.ErrInvalidInput) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid track id"})
+		return
+	}
+	if errors.Is(err, common.ErrNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "track not found"})
+		return
+	}
+	if errors.Is(err, ErrInvalidStatusTransition) {
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		return
+	}
+	if err != nil {
+		slog.Error("failed to publish track", "trackID", c.Param("trackId"), "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to publish track"})
+		return
+	}
+
+	c.JSON(http.StatusOK, TrackToResponse(item))
 }

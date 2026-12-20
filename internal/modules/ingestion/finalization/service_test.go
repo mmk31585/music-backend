@@ -139,6 +139,10 @@ func TestFinalize_ArtistLink(t *testing.T) {
 
 	mock.ExpectBegin()
 
+	mock.ExpectQuery(`SELECT slug FROM tracks WHERE artist_id = \$1 AND slug LIKE \$2`).
+		WithArgs("550e8400-e29b-41d4-a716-446655440000", "test-track%").
+		WillReturnRows(sqlmock.NewRows([]string{"slug"}))
+
 	mock.ExpectQuery(`INSERT INTO tracks`).
 		WithArgs("550e8400-e29b-41d4-a716-446655440000", nil, "Test Track", "test-track", 180, 1, false, "/storage/catalog-audio/550e8400-e29b-41d4-a716-446655440000/draft-1-file.mp3", "").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("660e8400-e29b-41d4-a716-446655440001"))
@@ -148,7 +152,7 @@ func TestFinalize_ArtistLink(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	mock.ExpectExec(`UPDATE ingestion_drafts`).
-		WithArgs("published", "550e8400-e29b-41d4-a716-446655440000", sqlmock.AnyArg(), "660e8400-e29b-41d4-a716-446655440001", "draft-1").
+		WithArgs("published", "550e8400-e29b-41d4-a716-446655440000", nil, "660e8400-e29b-41d4-a716-446655440001", "draft-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	mock.ExpectCommit()
@@ -159,6 +163,9 @@ func TestFinalize_ArtistLink(t *testing.T) {
 	}
 	if result.ArtistID != "550e8400-e29b-41d4-a716-446655440000" {
 		t.Errorf("expected artist ID 550e8400..., got %s", result.ArtistID)
+	}
+	if result.AlbumID != "" {
+		t.Errorf("expected empty AlbumID when album skipped, got %s", result.AlbumID)
 	}
 }
 
@@ -200,6 +207,10 @@ func TestFinalize_CreateArtistAndAlbum(t *testing.T) {
 	mock.ExpectQuery(`INSERT INTO genres`).
 		WithArgs("Rock", "rock", "Pop", "pop").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("cc0e8400-e29b-41d4-a716-446655440002").AddRow("dd0e8400-e29b-41d4-a716-446655440003"))
+
+	mock.ExpectQuery(`SELECT slug FROM tracks WHERE artist_id = \$1 AND slug LIKE \$2`).
+		WithArgs("aa0e8400-e29b-41d4-a716-446655440000", "new-track%").
+		WillReturnRows(sqlmock.NewRows([]string{"slug"}))
 
 	mock.ExpectQuery(`INSERT INTO tracks`).
 		WithArgs("aa0e8400-e29b-41d4-a716-446655440000", sqlmock.AnyArg(), "New Track", "new-track", 240, 1, true, "/storage/catalog-audio/aa0e8400-e29b-41d4-a716-446655440000/draft-2-file.mp3", "").
@@ -352,5 +363,106 @@ func TestIsExternalURL(t *testing.T) {
 				t.Fatalf("isExternalURL(%q) = %v, want %v", tt.url, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestGetBaseURLPrefix_StripsQuery(t *testing.T) {
+	store := &mockStorage{getURLFn: func(ctx context.Context, key string) (string, error) {
+		return "https://bucket.s3.amazonaws.com/?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=abc", nil
+	}}
+	s := &Service{storage: store, logger: zap.NewNop()}
+	got := s.getBaseURLPrefix(context.Background())
+	want := "https://bucket.s3.amazonaws.com"
+	if got != want {
+		t.Errorf("getBaseURLPrefix() = %q, want %q", got, want)
+	}
+}
+
+func TestDetectLyricsLanguage(t *testing.T) {
+	tests := []struct {
+		provided string
+		content  string
+		want     string
+	}{
+		{"", "سلام دنیا\nمن اینجا هستم", "fa"},
+		{"", "[00:01.00]در شب تاریک", "fa"},
+		{"", "Hello world", "en"},
+		{"tr", "سلام دنیا", "tr"},
+	}
+	for _, tt := range tests {
+		if got := detectLyricsLanguage(tt.provided, tt.content); got != tt.want {
+			t.Errorf("detectLyricsLanguage(%q, %q) = %q, want %q", tt.provided, tt.content, got, tt.want)
+		}
+	}
+}
+
+func TestFinalize_SlugCollisionAndPersianLyricsAndCoverNoSelfCopy(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	var copyCalls [][2]string
+	store := &mockStorage{
+		getURLFn: func(ctx context.Context, key string) (string, error) {
+			return "https://cdn.example.com/" + key + "?X-Amz-Signature=sig", nil
+		},
+		copyFn: func(ctx context.Context, srcKey, dstKey string) error {
+			copyCalls = append(copyCalls, [2]string{srcKey, dstKey})
+			return nil
+		},
+	}
+	s := NewService(sqlx.NewDb(db, "pgx"), store, zap.NewNop())
+
+	meta := `{
+		"artist": {"action": "link", "existingId": "550e8400-e29b-41d4-a716-446655440000", "name": "Test Artist"},
+		"album": {"action": "skip"},
+		"track": {"title": "Test Track", "durationSeconds": 180, "trackNumber": 1, "explicit": false, "lyrics": "سلام دنیا"}
+	}`
+
+	mock.ExpectQuery(`SELECT asset_type, url FROM ingestion_draft_assets WHERE`).
+		WithArgs("draft-9").
+		WillReturnRows(sqlmock.NewRows([]string{"asset_type", "url"}).
+			AddRow("cover", "https://cdn.example.com/track-covers/noextcover?X-Amz-Signature=sig"))
+
+	mock.ExpectBegin()
+
+	mock.ExpectQuery(`SELECT slug FROM tracks WHERE artist_id = \$1 AND slug LIKE \$2`).
+		WithArgs("550e8400-e29b-41d4-a716-446655440000", "test-track%").
+		WillReturnRows(sqlmock.NewRows([]string{"slug"}).AddRow("test-track"))
+
+	mock.ExpectQuery(`INSERT INTO tracks \(.*status, published_at.*\) VALUES \(.*, TRUE, 'published', NOW\(\)\)`).
+		WithArgs("550e8400-e29b-41d4-a716-446655440000", nil, "Test Track", "test-track-2", 180, 1, false, sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("660e8400-e29b-41d4-a716-446655440001"))
+
+	mock.ExpectExec(`INSERT INTO track_artists`).
+		WithArgs("660e8400-e29b-41d4-a716-446655440001", "550e8400-e29b-41d4-a716-446655440000", "primary", 1).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	mock.ExpectExec(`INSERT INTO lyrics`).
+		WithArgs("660e8400-e29b-41d4-a716-446655440001", "fa", "lrc", sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	mock.ExpectExec(`UPDATE ingestion_drafts`).
+		WithArgs("published", "550e8400-e29b-41d4-a716-446655440000", nil, "660e8400-e29b-41d4-a716-446655440001", "draft-9").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	mock.ExpectCommit()
+
+	if _, err := s.Finalize(context.Background(), "draft-9", "accepted", "ingestion-audio/draft-9-file.mp3", "mp3", meta); err != nil {
+		t.Fatalf("Finalize failed: %v", err)
+	}
+	if len(copyCalls) != 2 {
+		t.Fatalf("expected 2 copy calls (audio + cover), got %v", copyCalls)
+	}
+	if copyCalls[1][0] == copyCalls[1][1] {
+		t.Fatalf("cover self-copy detected: %v", copyCalls[1])
+	}
+	if copyCalls[1][0] != "track-covers/noextcover" {
+		t.Errorf("unexpected cover src key: %q, want %q", copyCalls[1][0], "track-covers/noextcover")
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
 	}
 }

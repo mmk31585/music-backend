@@ -138,7 +138,11 @@ func (h *Handler) FetchFromLRC(c *gin.Context) {
 		return
 	}
 
-	lyrics, err := h.service.FetchFromLRC(c.Request.Context(), trackID)
+	lang := strings.TrimSpace(c.Query("lang"))
+	if lang == "" {
+		lang = strings.TrimSpace(c.Query("language"))
+	}
+	lyrics, err := h.service.FetchFromLRC(c.Request.Context(), trackID, lang)
 	if err != nil {
 		h.handleError(c, err)
 		return
@@ -176,8 +180,25 @@ func (h *Handler) FetchOrGenerateLyrics(c *gin.Context) {
 		return
 	}
 
+	lang := strings.TrimSpace(c.Query("lang"))
+	if lang == "" {
+		lang = strings.TrimSpace(c.Query("language"))
+	}
+	if lang == "" && c.Request.Body != nil {
+		var body struct {
+			Lang     string `json:"lang"`
+			Language string `json:"language"`
+		}
+		if err := c.ShouldBindJSON(&body); err == nil {
+			lang = strings.TrimSpace(body.Lang)
+			if lang == "" {
+				lang = strings.TrimSpace(body.Language)
+			}
+		}
+	}
+
 	// Step 1: Try LRCLIB first
-	lyrics, err := h.service.FetchFromLRC(c.Request.Context(), trackID)
+	lyrics, err := h.service.FetchFromLRC(c.Request.Context(), trackID, lang)
 	if err == nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": true,
@@ -187,12 +208,11 @@ func (h *Handler) FetchOrGenerateLyrics(c *gin.Context) {
 		return
 	}
 
-	// LRCLIB failed — check if it's a recoverable case
-	if !errors.Is(err, ErrLRCLibNoLyrics) &&
-		!errors.Is(err, ErrLRCLibEmptyResponse) &&
-		!errors.Is(err, ErrTrackNoTitle) &&
-		!errors.Is(err, ErrTrackNotFound) {
-		// Genuine error (track not found, DB error, etc.)
+	// LRCLIB failed — return 404 for missing track or handle non-recoverable errors
+	if errors.Is(err, ErrTrackNotFound) ||
+		(!errors.Is(err, ErrLRCLibNoLyrics) &&
+			!errors.Is(err, ErrLRCLibEmptyResponse) &&
+			!errors.Is(err, ErrTrackNoTitle)) {
 		h.handleError(c, err)
 		return
 	}
@@ -201,18 +221,22 @@ func (h *Handler) FetchOrGenerateLyrics(c *gin.Context) {
 	if h.openRouterClient != nil {
 		info, infoErr := h.service.GetTrackInfo(c.Request.Context(), trackID)
 		if infoErr == nil {
-			lrcContent, lang, aiErr := h.openRouterClient.FetchLyrics(c.Request.Context(), info.Title, info.ArtistName)
+			lrcContent, aiLang, aiErr := h.openRouterClient.FetchLyrics(c.Request.Context(), info.Title, info.ArtistName)
 			if aiErr == nil && lrcContent != "" {
+				resolvedLang := lang
+				if resolvedLang == "" {
+					resolvedLang = aiLang
+				}
+				if resolvedLang == "" {
+					resolvedLang = "fa"
+				}
 				// Save OpenRouter-generated lyrics
 				req := CreateLyricsRequest{
 					TrackID:  trackID,
-					Language: lang,
+					Language: resolvedLang,
 					Type:     "lrc",
 					Content:  lrcContent,
 					Source:   "ai_generated",
-				}
-				if req.Language == "" {
-					req.Language = "fa"
 				}
 				lyrics, saveErr := h.service.CreateLyrics(c.Request.Context(), req)
 				if saveErr == nil {
@@ -230,7 +254,7 @@ func (h *Handler) FetchOrGenerateLyrics(c *gin.Context) {
 					"data": LyricsResponse{
 						ID:        "",
 						TrackID:   trackID,
-						Language:  lang,
+						Language:  resolvedLang,
 						Type:      "lrc",
 						Content:   lrcContent,
 						Source:    "ai_generated",

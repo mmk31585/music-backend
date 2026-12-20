@@ -65,9 +65,11 @@ func (c *musicBrainzClient) SearchRecording(ctx context.Context, query TrackQuer
 			Title        string `json:"title"`
 			Length       *int   `json:"length,omitempty"`
 			ArtistCredit []struct {
-				Name   string `json:"name"`
-				Artist struct {
-					ID string `json:"id"`
+				Name       string `json:"name"`
+				JoinPhrase string `json:"joinphrase"`
+				Artist     struct {
+					ID   string `json:"id"`
+					Name string `json:"name"`
 				} `json:"artist"`
 			} `json:"artist-credit"`
 			Releases []struct {
@@ -103,7 +105,26 @@ func (c *musicBrainzClient) SearchRecording(ctx context.Context, query TrackQuer
 	}
 
 	if len(r.ArtistCredit) > 0 {
-		result.ArtistName = r.ArtistCredit[0].Name
+		var joined strings.Builder
+		artists := make([]string, 0, len(r.ArtistCredit))
+		for i, ac := range r.ArtistCredit {
+			name := strings.TrimSpace(ac.Name)
+			if name == "" {
+				name = strings.TrimSpace(ac.Artist.Name)
+			}
+			if name != "" {
+				artists = append(artists, name)
+				if joined.Len() > 0 && i > 0 && r.ArtistCredit[i-1].JoinPhrase == "" {
+					joined.WriteString(", ")
+				}
+				joined.WriteString(name)
+			}
+			if ac.JoinPhrase != "" && i < len(r.ArtistCredit)-1 {
+				joined.WriteString(ac.JoinPhrase)
+			}
+		}
+		result.ArtistName = strings.TrimSpace(joined.String())
+		result.Artists = artists
 		result.ArtistMBID = r.ArtistCredit[0].Artist.ID
 	}
 

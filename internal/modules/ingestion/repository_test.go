@@ -186,3 +186,28 @@ func TestCountPublishedThisMonth(t *testing.T) {
 		t.Errorf("expected 7, got %d", result)
 	}
 }
+
+func TestUpdateDraftCoverURL_MarshalsJSONSafely(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	sqlxDB := sqlx.NewDb(db, "pgx")
+	repo := NewRepository(sqlxDB)
+
+	coverURL := `https://cdn.example.com/track-covers/id.jpg?X-Amz-Signature="abc"&foo=bar`
+	wantJSON := `{"coverUrl":"https://cdn.example.com/track-covers/id.jpg?X-Amz-Signature=\"abc\"\u0026foo=bar"}`
+
+	mock.ExpectExec(`UPDATE ingestion_drafts SET extracted_metadata = COALESCE\(extracted_metadata, '\{\}'::jsonb\) \|\| \$1::jsonb, updated_at = NOW\(\) WHERE id = \$2`).
+		WithArgs(wantJSON, "draft-1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	if err := repo.UpdateDraftCoverURL(context.Background(), "draft-1", coverURL); err != nil {
+		t.Fatalf("UpdateDraftCoverURL failed: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}

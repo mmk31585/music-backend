@@ -173,10 +173,19 @@ func (r *Repository) Create(ctx context.Context, req CreateRequest) (*Track, err
 		isPublic = *req.IsPublic
 	}
 
+	status := StatusPublished
+	if req.Status != nil && strings.TrimSpace(*req.Status) != "" {
+		status = strings.TrimSpace(*req.Status)
+		if !isValidStatus(status) {
+			return nil, common.ErrInvalidInput
+		}
+	}
+
 	slog.DebugContext(ctx, "prepared track data",
 		"slug", slug,
 		"explicit", explicit,
 		"is_public", isPublic,
+		"status", status,
 	)
 
 	var item Track
@@ -195,9 +204,11 @@ func (r *Repository) Create(ctx context.Context, req CreateRequest) (*Track, err
 			cover_url,
 			audio_media_id,
 			cover_media_id,
-			is_public
+			is_public,
+			status,
+			published_at
 		)
-		VALUES (gen_random_uuid(),$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+		VALUES (gen_random_uuid(),$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, CASE WHEN $13 = 'published' THEN NOW() ELSE NULL END)
 		RETURNING
 			id,
 			artist_id,
@@ -213,6 +224,8 @@ func (r *Repository) Create(ctx context.Context, req CreateRequest) (*Track, err
 			cover_media_id,
 			play_count,
 			is_public,
+			status,
+			published_at,
 			created_at,
 			updated_at
 	`,
@@ -228,6 +241,7 @@ func (r *Repository) Create(ctx context.Context, req CreateRequest) (*Track, err
 		req.AudioMediaID,
 		req.CoverMediaID,
 		isPublic,
+		status,
 	)
 
 	if err != nil {
@@ -315,6 +329,8 @@ func (r *Repository) GetByID(ctx context.Context, id uuid.UUID) (*Track, error) 
 			cover_media_id,
 			play_count,
 			is_public,
+			status,
+			published_at,
 			created_at,
 			updated_at
 		FROM tracks
@@ -352,6 +368,8 @@ func (r *Repository) Random(ctx context.Context, limit int) ([]Track, error) {
 			cover_media_id,
 			play_count,
 			is_public,
+			status,
+			published_at,
 			created_at,
 			updated_at
 		FROM tracks
@@ -393,6 +411,8 @@ func (r *Repository) List(ctx context.Context, limit, offset int, publicOnly boo
 			t.cover_media_id,
 			t.play_count,
 			t.is_public,
+			t.status,
+			t.published_at,
 			t.created_at,
 			t.updated_at
 		FROM tracks t
@@ -552,6 +572,18 @@ func (r *Repository) Update(ctx context.Context, id uuid.UUID, req UpdateRequest
 		setClauses = append(setClauses, fmt.Sprintf("is_public = $%d", argIdx))
 		argIdx++
 	}
+	if req.Status != nil {
+		status := strings.TrimSpace(*req.Status)
+		if !isValidStatus(status) {
+			return nil, common.ErrInvalidInput
+		}
+		args = append(args, status)
+		setClauses = append(setClauses, fmt.Sprintf("status = $%d", argIdx))
+		argIdx++
+		if status == StatusPublished {
+			setClauses = append(setClauses, "published_at = COALESCE(published_at, NOW())")
+		}
+	}
 
 	if len(setClauses) == 0 {
 		return nil, common.ErrInvalidInput
@@ -579,6 +611,8 @@ func (r *Repository) Update(ctx context.Context, id uuid.UUID, req UpdateRequest
 			cover_media_id,
 			play_count,
 			is_public,
+			status,
+			published_at,
 			created_at,
 			updated_at
 	`, setSQL)
@@ -945,4 +979,101 @@ func (r *Repository) ReplaceArtists(ctx context.Context, trackID uuid.UUID, arti
 	}
 
 	return r.listArtistsByTrack(ctx, trackID)
+}
+
+// Publish transitions a track from draft, needs_review, or approved to published.
+func (r *Repository) Publish(ctx context.Context, id uuid.UUID) (*Track, error) {
+	var item Track
+	err := r.db.GetContext(ctx, &item, `
+		UPDATE tracks
+		SET status = 'published',
+		    is_public = TRUE,
+		    published_at = NOW(),
+		    updated_at = NOW()
+		WHERE id = $1
+		  AND deleted_at IS NULL
+		  AND status IN ('draft', 'needs_review', 'approved')
+		RETURNING
+			id,
+			artist_id,
+			album_id,
+			title,
+			slug,
+			duration_seconds,
+			track_number,
+			explicit,
+			audio_url,
+			cover_url,
+			audio_media_id,
+			cover_media_id,
+			play_count,
+			is_public,
+			status,
+			published_at,
+			created_at,
+			updated_at
+	`, id)
+	if err == sql.ErrNoRows {
+		var exists bool
+		checkErr := r.db.GetContext(ctx, &exists, `SELECT EXISTS (SELECT 1 FROM tracks WHERE id = $1 AND deleted_at IS NULL)`, id)
+		if checkErr != nil {
+			return nil, checkErr
+		}
+		if !exists {
+			return nil, common.ErrNotFound
+		}
+		return nil, ErrInvalidStatusTransition
+	}
+	if err != nil {
+		return nil, common.MapPGError(err)
+	}
+
+	if err := r.hydrate(ctx, &item); err != nil {
+		return nil, err
+	}
+
+	return &item, nil
+}
+
+// FindOrCreateGenreIDsByNames resolves genre names to UUIDs, creating missing genre rows.
+func (r *Repository) FindOrCreateGenreIDsByNames(ctx context.Context, names []string) ([]uuid.UUID, error) {
+	seen := make(map[uuid.UUID]bool)
+	ids := make([]uuid.UUID, 0, len(names))
+
+	for _, raw := range names {
+		name := strings.TrimSpace(raw)
+		if name == "" || len([]rune(name)) > 100 {
+			continue
+		}
+		slug := common.Slugify(name)
+		if slug == "" || len(slug) > 120 {
+			continue
+		}
+
+		var gid uuid.UUID
+		err := r.db.GetContext(ctx, &gid, `
+			SELECT id FROM genres WHERE LOWER(name) = LOWER($1) OR slug = $2 LIMIT 1
+		`, name, slug)
+		if err == sql.ErrNoRows {
+			err = r.db.GetContext(ctx, &gid, `
+				INSERT INTO genres (id, name, slug)
+				VALUES (gen_random_uuid(), $1, $2)
+				ON CONFLICT (slug) DO UPDATE SET slug = EXCLUDED.slug
+				RETURNING id
+			`, name, slug)
+		}
+		if err != nil {
+			if lookupErr := r.db.GetContext(ctx, &gid, `
+				SELECT id FROM genres WHERE LOWER(name) = LOWER($1) OR slug = $2 LIMIT 1
+			`, name, slug); lookupErr != nil {
+				return nil, err
+			}
+		}
+		if gid != uuid.Nil && !seen[gid] {
+			seen[gid] = true
+			ids = append(ids, gid)
+		}
+	}
+
+	return ids, nil
 }

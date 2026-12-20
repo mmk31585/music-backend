@@ -268,3 +268,45 @@ func TestHandleLyricsCallback_FallsBackToPlainText(t *testing.T) {
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestLRCLibResult_DecodesFloatDuration(t *testing.T) {
+	raw := `{"id":1,"trackName":"Test","artistName":"Artist","duration":215.75,"syncedLyrics":"[00:01.00]Hi"}`
+	var res lrclibResult
+	err := json.Unmarshal([]byte(raw), &res)
+	require.NoError(t, err)
+	assert.Equal(t, "215.75", res.Duration.String())
+}
+
+func TestFetchOrGenerateLyrics_Returns404OnTrackNotFound(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	sqlxDB := sqlx.NewDb(db, "postgres")
+	svc := NewService(NewRepository(sqlxDB))
+	handler := NewHandler(svc)
+	handler.SetMLClient(&MLServiceClient{})
+
+	trackID := "550e8400-e29b-41d4-a716-446655440000"
+	mock.ExpectQuery(`FROM tracks t`).
+		WithArgs(trackID).
+		WillReturnRows(sqlmock.NewRows([]string{"title", "artist_name", "duration_seconds", "audio_url"}))
+
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(w)
+	ctx.Params = gin.Params{{Key: "trackId", Value: trackID}}
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/api/v1/admin/lyrics/fetch-or-generate/"+trackID+"?lang=fa", nil)
+
+	handler.FetchOrGenerateLyrics(ctx)
+
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.Contains(t, w.Body.String(), "track not found")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestDetectLanguage(t *testing.T) {
+	assert.Equal(t, "fa", detectLanguage("شجریان", ""))
+	assert.Equal(t, "fa", detectLanguage("Hello", "سلام"))
+	assert.Equal(t, "en", detectLanguage("Hello", "World"))
+}

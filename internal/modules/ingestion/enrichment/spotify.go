@@ -82,9 +82,7 @@ func (c *spotifyClient) SearchTrack(ctx context.Context, query TrackQuery) (*Spo
 				Popularity int    `json:"popularity"`
 				PreviewURL string `json:"preview_url"`
 				Album      struct {
-					Images []struct {
-						URL string `json:"url"`
-					} `json:"images"`
+					Images []spotifyImage `json:"images"`
 				} `json:"album"`
 				Artists []struct {
 					Name string `json:"name"`
@@ -109,8 +107,19 @@ func (c *spotifyClient) SearchTrack(ctx context.Context, query TrackQuery) (*Spo
 		PreviewURL: item.PreviewURL,
 	}
 
-	if len(item.Album.Images) > 0 {
-		result.AlbumCoverURL = item.Album.Images[0].URL
+	if img := bestSpotifyImage(item.Album.Images); img != "" {
+		result.AlbumCoverURL = img
+	}
+
+	if len(item.Artists) > 0 {
+		names := make([]string, 0, len(item.Artists))
+		for _, a := range item.Artists {
+			if name := strings.TrimSpace(a.Name); name != "" {
+				names = append(names, name)
+			}
+		}
+		result.Artists = names
+		result.ArtistName = strings.Join(names, ", ")
 	}
 
 	if len(item.Artists) > 0 && item.Artists[0].ID != "" {
@@ -227,11 +236,9 @@ func (c *spotifyClient) SearchArtistImage(ctx context.Context, name string) (str
 	var searchResp struct {
 		Artists struct {
 			Items []struct {
-				ID     string `json:"id"`
-				Name   string `json:"name"`
-				Images []struct {
-					URL string `json:"url"`
-				} `json:"images"`
+				ID     string         `json:"id"`
+				Name   string         `json:"name"`
+				Images []spotifyImage `json:"images"`
 			} `json:"items"`
 		} `json:"artists"`
 	}
@@ -270,16 +277,28 @@ func (c *spotifyClient) retrySearchArtistImage(ctx context.Context, name string,
 	return c.SearchArtistImage(ctx, name)
 }
 
-func bestSpotifyImage(images []struct {
-	URL string `json:"url"`
-}) string {
-	// Prefer the largest image (last in array — Spotify returns ascending order)
-	for i := len(images) - 1; i >= 0; i-- {
-		if images[i].URL != "" {
-			return images[i].URL
+type spotifyImage struct {
+	URL    string `json:"url"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+}
+
+func bestSpotifyImage(images []spotifyImage) string {
+	// Pick the largest image by pixel area; fall back to the first non-empty URL
+	// when dimensions are omitted.
+	bestURL := ""
+	bestArea := -1
+	for _, img := range images {
+		if img.URL == "" {
+			continue
+		}
+		area := img.Width * img.Height
+		if area > bestArea {
+			bestArea = area
+			bestURL = img.URL
 		}
 	}
-	return ""
+	return bestURL
 }
 
 func (c *spotifyClient) fetchArtistImage(ctx context.Context, artistID string) (string, error) {
@@ -302,17 +321,12 @@ func (c *spotifyClient) fetchArtistImage(ctx context.Context, artistID string) (
 	}
 
 	var artistResp struct {
-		Images []struct {
-			URL string `json:"url"`
-		} `json:"images"`
+		Images []spotifyImage `json:"images"`
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(&artistResp); err != nil {
 		return "", fmt.Errorf("decode artist response: %w", err)
 	}
 
-	if len(artistResp.Images) > 0 {
-		return artistResp.Images[0].URL, nil
-	}
-	return "", nil
+	return bestSpotifyImage(artistResp.Images), nil
 }

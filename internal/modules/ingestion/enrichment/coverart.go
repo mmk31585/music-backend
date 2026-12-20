@@ -48,11 +48,15 @@ func (c *coverArtClient) SearchAlbumCover(ctx context.Context, albumTitle, artis
 }
 
 func (c *coverArtClient) searchRelease(ctx context.Context, albumTitle, artistName string) (string, error) {
-	query := fmt.Sprintf("release:\"%s\" AND artist:\"%s\"",
-		url.QueryEscape(albumTitle),
-		url.QueryEscape(artistName),
-	)
-	u := fmt.Sprintf("%s/release?query=%s&fmt=json&limit=5", c.mbBaseURL, query)
+	query := fmt.Sprintf(`release:"%s"`, albumTitle)
+	if artistName != "" {
+		query += fmt.Sprintf(` AND artist:"%s"`, artistName)
+	}
+	params := url.Values{}
+	params.Set("query", query)
+	params.Set("fmt", "json")
+	params.Set("limit", "5")
+	u := fmt.Sprintf("%s/release?%s", c.mbBaseURL, params.Encode())
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {

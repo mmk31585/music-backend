@@ -3,6 +3,7 @@ package ingestion
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -222,12 +223,16 @@ func (r *Repository) UpdateDraftExtractedMetadata(ctx context.Context, id string
 }
 
 func (r *Repository) UpdateDraftCoverURL(ctx context.Context, draftID, coverURL string) error {
-	_, err := r.db.ExecContext(ctx, `
+	payload, err := json.Marshal(map[string]string{"coverUrl": coverURL})
+	if err != nil {
+		return fmt.Errorf("marshal cover url: %w", err)
+	}
+	_, err = r.db.ExecContext(ctx, `
 		UPDATE ingestion_drafts
 		SET extracted_metadata = COALESCE(extracted_metadata, '{}'::jsonb) || $1::jsonb,
 		    updated_at = NOW()
 		WHERE id = $2
-	`, `{"coverUrl":"`+coverURL+`"}`, draftID)
+	`, string(payload), draftID)
 	return err
 }
 
