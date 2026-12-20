@@ -531,9 +531,6 @@ func (h *Handler) DeleteLyrics(c *gin.Context) {
 // @Param trackId path string true "Track ID"
 // @Param lang query string false "Language code (e.g., en, es)"
 // @Success 200 {object} map[string]interface{}
-// @Failure 400 {object} map[string]interface{}
-// @Failure 404 {object} map[string]interface{}
-// @Failure 500 {object} map[string]interface{}
 // @Router /api/v1/tracks/{trackId}/lyrics [get]
 func (h *Handler) GetTrackLyrics(c *gin.Context) {
 	trackID := c.Param("trackId")
@@ -546,6 +543,14 @@ func (h *Handler) GetTrackLyrics(c *gin.Context) {
 
 	lyrics, err := h.service.GetTrackLyrics(c.Request.Context(), trackID, language)
 	if err != nil {
+		if errors.Is(err, ErrLyricsNotFound) {
+			c.JSON(http.StatusOK, gin.H{
+				"success": true,
+				"data":    nil,
+				"message": "lyrics not found for this track",
+			})
+			return
+		}
 		h.handleError(c, err)
 		return
 	}
