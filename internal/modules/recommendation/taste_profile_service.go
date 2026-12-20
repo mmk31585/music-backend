@@ -73,6 +73,16 @@ func (s *TasteProfileService) RecomputeProfile(ctx context.Context, userID strin
 	seenReplays := make(map[string]bool)
 	var positiveTrackIDs []string
 
+	// Seed gentle onboarding genre prior so cold-start users retain onboarding identity.
+	if existing != nil {
+		for _, og := range existing.OnboardingGenreIDs {
+			if og != "" {
+				genreScores[og] += 0.5
+			}
+		}
+	}
+
+	const shortTermHalfLifeDays = 7.0
 	for _, row := range rows {
 		weight := signalBaseWeight(row.SignalType, row.IsExplicitLike)
 		if weight == 0 {
@@ -80,7 +90,9 @@ func (s *TasteProfileService) RecomputeProfile(ctx context.Context, userID strin
 		}
 
 		daysAgo := now.Sub(row.PlayedAt).Hours() / 24
-		decay := math.Exp(-math.Ln2 * daysAgo / ProfileDecayHalfLifeDays)
+		longDecay := math.Exp(-math.Ln2 * daysAgo / ProfileDecayHalfLifeDays)
+		shortDecay := math.Exp(-math.Ln2 * daysAgo / shortTermHalfLifeDays)
+		decay := 0.65*longDecay + 0.35*shortDecay
 		effectiveWeight := weight * decay
 
 		if row.ArtistID != nil && *row.ArtistID != "" {

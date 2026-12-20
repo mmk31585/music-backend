@@ -196,15 +196,33 @@ func (s *service) ForYou(ctx context.Context, userID string, limit int) ([]Track
 
 	scored := sortScoredTracks(candidates)
 
+	const maxPerArtist = 2
+	artistCounts := make(map[string]int)
 	result := make([]TrackItem, 0, limit)
+	var overflow []TrackItem
+
 	for _, item := range scored {
 		if _, exists := likedSet[item.ID]; exists {
 			continue
+		}
+		if item.ArtistID != nil && *item.ArtistID != "" {
+			if artistCounts[*item.ArtistID] >= maxPerArtist {
+				overflow = append(overflow, item)
+				continue
+			}
+			artistCounts[*item.ArtistID]++
 		}
 		result = append(result, item)
 		if len(result) >= limit {
 			break
 		}
+	}
+
+	for _, item := range overflow {
+		if len(result) >= limit {
+			break
+		}
+		result = append(result, item)
 	}
 
 	if len(result) == 0 {
