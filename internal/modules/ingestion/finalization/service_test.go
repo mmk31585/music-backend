@@ -205,7 +205,7 @@ func TestFinalize_CreateArtistAndAlbum(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	mock.ExpectQuery(`INSERT INTO genres`).
-		WithArgs("Rock", "rock", "Pop", "pop").
+		WithArgs(sqlmock.AnyArg(), "Rock", "rock", sqlmock.AnyArg(), "Pop", "pop").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("cc0e8400-e29b-41d4-a716-446655440002").AddRow("dd0e8400-e29b-41d4-a716-446655440003"))
 
 	mock.ExpectQuery(`SELECT slug FROM tracks WHERE artist_id = \$1 AND slug LIKE \$2`).

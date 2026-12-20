@@ -612,17 +612,32 @@ func (s *Service) ensureGenresTx(ctx context.Context, tx *sqlx.Tx, names []strin
 	if len(names) == 0 {
 		return nil, nil
 	}
+	seenSlugs := make(map[string]bool, len(names))
 	values := make([]string, 0, len(names))
-	slugArgs := make([]any, 0, len(names))
-	for i, name := range names {
+	slugArgs := make([]any, 0, len(names)*3)
+	slugPlaceholders := make([]string, 0, len(names))
+	idx := 0
+	for _, name := range names {
 		slug := common.Slugify(name)
-		values = append(values, fmt.Sprintf("($%d, $%d)", i*2+1, i*2+2))
-		slugArgs = append(slugArgs, name, slug)
+		if slug == "" || seenSlugs[slug] {
+			continue
+		}
+		seenSlugs[slug] = true
+		pID := idx*3 + 1
+		pName := idx*3 + 2
+		pSlug := idx*3 + 3
+		values = append(values, fmt.Sprintf("($%d, $%d, $%d)", pID, pName, pSlug))
+		slugPlaceholders = append(slugPlaceholders, fmt.Sprintf("$%d", pSlug))
+		slugArgs = append(slugArgs, uuid.New(), name, slug)
+		idx++
+	}
+	if len(values) == 0 {
+		return nil, nil
 	}
 	var ids []uuid.UUID
 	err := tx.SelectContext(ctx, &ids, fmt.Sprintf(`
 		WITH new_ids AS (
-			INSERT INTO genres (name, slug)
+			INSERT INTO genres (id, name, slug)
 			VALUES %s
 			ON CONFLICT (slug) DO NOTHING
 			RETURNING id
@@ -630,22 +645,14 @@ func (s *Service) ensureGenresTx(ctx context.Context, tx *sqlx.Tx, names []strin
 		SELECT id FROM new_ids
 		UNION ALL
 		SELECT id FROM genres WHERE slug IN (%s)
-	`, strings.Join(values, ", "), commaSlugs(len(names))), slugArgs...)
+	`, strings.Join(values, ", "), strings.Join(slugPlaceholders, ", ")), slugArgs...)
 	if err != nil {
 		return nil, err
 	}
-	if len(ids) != len(names) {
-		return nil, fmt.Errorf("expected %d genre ids, got %d", len(names), len(ids))
+	if len(ids) != len(values) {
+		return nil, fmt.Errorf("expected %d genre ids, got %d", len(values), len(ids))
 	}
 	return ids, nil
-}
-
-func commaSlugs(n int) string {
-	parts := make([]string, 0, n)
-	for i := 0; i < n; i++ {
-		parts = append(parts, fmt.Sprintf("$%d", i*2+2))
-	}
-	return strings.Join(parts, ", ")
 }
 
 func (s *Service) ensureGenreTx(ctx context.Context, tx *sqlx.Tx, name string) (uuid.UUID, error) {
@@ -661,10 +668,10 @@ func (s *Service) ensureGenreTx(ctx context.Context, tx *sqlx.Tx, name string) (
 	}
 
 	err = tx.GetContext(ctx, &id, `
-		INSERT INTO genres (name, slug)
-		VALUES ($1, $2)
+		INSERT INTO genres (id, name, slug)
+		VALUES ($1, $2, $3)
 		RETURNING id
-	`, name, slug)
+	`, uuid.New(), name, slug)
 	if err != nil {
 		return uuid.Nil, common.MapPGError(err)
 	}

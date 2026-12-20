@@ -23,10 +23,10 @@ func (r *Repository) Create(ctx context.Context, req CreateRequest) (*Genre, err
 
 	var item Genre
 	err := r.db.GetContext(ctx, &item, `
-		INSERT INTO genres (name, slug)
-		VALUES ($1, $2)
+		INSERT INTO genres (id, name, slug)
+		VALUES ($1, $2, $3)
 		RETURNING id, name, slug, created_at
-	`, req.Name, slug)
+	`, uuid.New(), req.Name, slug)
 	if err != nil {
 		return nil, common.MapPGError(err)
 	}
