@@ -2,16 +2,21 @@ package middleware
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
 )
+
+const maxRateLimitBodyBytes = 64 * 1024 // 64 KiB cap for JSON body inspection
 
 // RateLimitIP applies a rate limit per client IP address.
 func RateLimitIP(rdb *redis.Client, requests int, window time.Duration) gin.HandlerFunc {
@@ -110,44 +115,72 @@ func RateLimitOptional(rdb *redis.Client, requestsPerMinute int) gin.HandlerFunc
 	}
 }
 
+// RateLimitPhone inspects a bounded prefix of the JSON body (up to 64 KiB) and
+// rate-limits by hashed refreshToken, phone, or email so routes like
+// /auth/refresh cannot be abused or OOM'd by oversized request bodies.
 func RateLimitPhone(rdb *redis.Client, requests int, window time.Duration) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if rdb == nil {
+		if rdb == nil || c.Request.Body == nil {
 			c.Next()
 			return
 		}
 
-		// Read and parse email from request body
-		var body struct {
-			Email string `json:"email"`
-		}
-
-		data, err := io.ReadAll(c.Request.Body)
+		origBody := c.Request.Body
+		data, err := io.ReadAll(io.LimitReader(origBody, maxRateLimitBodyBytes+1))
 		if err != nil {
+			c.Request.Body = struct {
+				io.Reader
+				io.Closer
+			}{
+				Reader: io.MultiReader(bytes.NewReader(data), origBody),
+				Closer: origBody,
+			}
 			c.Next()
 			return
 		}
 
-		// Restore body for downstream handlers
+		// Restore body for downstream handlers without losing unread bytes if oversized.
+		if len(data) > maxRateLimitBodyBytes {
+			c.Request.Body = struct {
+				io.Reader
+				io.Closer
+			}{
+				Reader: io.MultiReader(bytes.NewReader(data), origBody),
+				Closer: origBody,
+			}
+			c.Next()
+			return
+		}
+		_ = origBody.Close()
 		c.Request.Body = io.NopCloser(bytes.NewReader(data))
 
+		var body struct {
+			RefreshToken string `json:"refreshToken"`
+			Phone        string `json:"phone"`
+			Email        string `json:"email"`
+		}
 		if err := json.Unmarshal(data, &body); err != nil {
 			c.Next()
 			return
 		}
 
-		email := body.Email
-		if email == "" {
+		var subjectKey string
+		switch {
+		case strings.TrimSpace(body.RefreshToken) != "":
+			sum := sha256.Sum256([]byte(strings.TrimSpace(body.RefreshToken)))
+			subjectKey = fmt.Sprintf("ratelimit:token:%s:%s:%s", hex.EncodeToString(sum[:16]), c.Request.Method, c.FullPath())
+		case strings.TrimSpace(body.Phone) != "":
+			subjectKey = fmt.Sprintf("ratelimit:phone:%s:%s:%s", strings.TrimSpace(body.Phone), c.Request.Method, c.FullPath())
+		case strings.TrimSpace(body.Email) != "":
+			subjectKey = fmt.Sprintf("ratelimit:email:%s:%s:%s", strings.ToLower(strings.TrimSpace(body.Email)), c.Request.Method, c.FullPath())
+		default:
 			c.Next()
 			return
 		}
 
-		// Normalize email key
-		emailKey := fmt.Sprintf("ratelimit:email:%s:%s:%s", email, c.Request.Method, c.FullPath())
-
-		count, err := rdb.Get(c.Request.Context(), emailKey).Int()
+		count, err := rdb.Get(c.Request.Context(), subjectKey).Int()
 		if err == redis.Nil {
-			rdb.Set(c.Request.Context(), emailKey, 1, window)
+			rdb.Set(c.Request.Context(), subjectKey, 1, window)
 			c.Next()
 			return
 		}
@@ -157,7 +190,7 @@ func RateLimitPhone(rdb *redis.Client, requests int, window time.Duration) gin.H
 		}
 
 		if count >= requests {
-			ttl, ttlErr := rdb.TTL(c.Request.Context(), emailKey).Result()
+			ttl, ttlErr := rdb.TTL(c.Request.Context(), subjectKey).Result()
 			if ttlErr == nil {
 				seconds := int(ttl.Seconds())
 				if seconds < 0 {
@@ -170,12 +203,12 @@ func RateLimitPhone(rdb *redis.Client, requests int, window time.Duration) gin.H
 			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
 				"success": false,
 				"code":    "RATE_LIMITED",
-				"message": "too many requests for this email, try again later",
+				"message": "too many requests, try again later",
 			})
 			return
 		}
 
-		rdb.Incr(c.Request.Context(), emailKey)
+		rdb.Incr(c.Request.Context(), subjectKey)
 		c.Next()
 	}
 }
