@@ -21,6 +21,198 @@ definitions:
         example: true
         type: boolean
     type: object
+  github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-array_internal_modules_auth_SessionView:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/internal_modules_auth.SessionView'
+        type: array
+      message:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AdminListUsersResponse:
+    properties:
+      data:
+        $ref: '#/definitions/internal_modules_auth.AdminListUsersResponse'
+      message:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AdminUserItem:
+    properties:
+      data:
+        $ref: '#/definitions/internal_modules_auth.AdminUserItem'
+      message:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AuditLogsResponse:
+    properties:
+      data:
+        $ref: '#/definitions/internal_modules_auth.AuditLogsResponse'
+      message:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AuthResponse:
+    properties:
+      data:
+        $ref: '#/definitions/internal_modules_auth.AuthResponse'
+      message:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_MeResponse:
+    properties:
+      data:
+        $ref: '#/definitions/internal_modules_auth.MeResponse'
+      message:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_OtpRequestResult:
+    properties:
+      data:
+        $ref: '#/definitions/internal_modules_auth.OtpRequestResult'
+      message:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_OtpVerifyResponse:
+    properties:
+      data:
+        $ref: '#/definitions/internal_modules_auth.OtpVerifyResponse'
+      message:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_PublicProfileResponse:
+    properties:
+      data:
+        $ref: '#/definitions/internal_modules_auth.PublicProfileResponse'
+      message:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_RevokedSessionsResponse:
+    properties:
+      data:
+        $ref: '#/definitions/internal_modules_auth.RevokedSessionsResponse'
+      message:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_FeaturedListResponse:
+    properties:
+      data:
+        $ref: '#/definitions/internal_modules_home.FeaturedListResponse'
+      message:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_FeaturedTrackResponse:
+    properties:
+      data:
+        $ref: '#/definitions/internal_modules_home.FeaturedTrackResponse'
+      message:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_LookupResponse:
+    properties:
+      data:
+        $ref: '#/definitions/internal_modules_home.LookupResponse'
+      message:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_NewReleasesResponse:
+    properties:
+      data:
+        $ref: '#/definitions/internal_modules_home.NewReleasesResponse'
+      message:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_PlaybackEventResponse:
+    properties:
+      data:
+        $ref: '#/definitions/internal_modules_home.PlaybackEventResponse'
+      message:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_realtime_DeviceResponse:
+    properties:
+      data:
+        $ref: '#/definitions/internal_modules_realtime.DeviceResponse'
+      message:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_realtime_DevicesListResponse:
+    properties:
+      data:
+        $ref: '#/definitions/internal_modules_realtime.DevicesListResponse'
+      message:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  ? github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_realtime_RevokeAllDevicesResponse
+  : properties:
+      data:
+        $ref: '#/definitions/internal_modules_realtime.RevokeAllDevicesResponse'
+      message:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_realtime_TicketResponse:
+    properties:
+      data:
+        $ref: '#/definitions/internal_modules_realtime.TicketResponse'
+      message:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
   internal_modules_ai.EmbeddingRequest:
     properties:
       track_ids:
@@ -56,6 +248,13 @@ definitions:
     required:
     - track_id
     type: object
+  internal_modules_analytics.HomeAnalyticsBatchResponse:
+    properties:
+      accepted:
+        type: integer
+      rejected:
+        type: integer
+    type: object
   internal_modules_analytics.OverviewResponse:
     properties:
       active_users_last_24h:
@@ -71,26 +270,6 @@ definitions:
       total_users:
         type: integer
     type: object
-  internal_modules_analytics.TrackEventRequest:
-    properties:
-      album_id:
-        type: string
-      artist_id:
-        type: string
-      event_type:
-        type: string
-      metadata:
-        additionalProperties: {}
-        type: object
-      playlist_id:
-        type: string
-      query:
-        type: string
-      track_id:
-        type: string
-    required:
-    - event_type
-    type: object
   internal_modules_analytics.TrackEventResponse:
     properties:
       message:
@@ -99,9 +278,28 @@ definitions:
   internal_modules_auth.AdminChangeRoleRequest:
     properties:
       role:
+        enum:
+        - listener
+        - creator
+        - curator
+        - moderator
+        - admin
         type: string
     required:
     - role
+    type: object
+  internal_modules_auth.AdminListUsersResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/internal_modules_auth.AdminUserItem'
+        type: array
+      page:
+        type: integer
+      page_size:
+        type: integer
+      total:
+        type: integer
     type: object
   internal_modules_auth.AdminUpdateStatusRequest:
     properties:
@@ -124,6 +322,94 @@ definitions:
       is_active:
         type: boolean
       role:
+        enum:
+        - listener
+        - creator
+        - curator
+        - moderator
+        - admin
+        type: string
+    type: object
+  internal_modules_auth.AdminUserItem:
+    properties:
+      avatar_url:
+        type: string
+      created_at:
+        type: string
+      display_name:
+        type: string
+      email:
+        type: string
+      email_verified:
+        type: boolean
+      id:
+        type: string
+      is_active:
+        type: boolean
+      role:
+        type: string
+      updated_at:
+        type: string
+      username:
+        type: string
+    type: object
+  internal_modules_auth.AuditLogEntry:
+    properties:
+      actorId:
+        type: string
+      createdAt:
+        type: string
+      eventType:
+        type: string
+      id:
+        type: string
+      ip:
+        type: string
+      metadata:
+        additionalProperties: {}
+        type: object
+      userAgent:
+        type: string
+      userId:
+        type: string
+    type: object
+  internal_modules_auth.AuditLogsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/internal_modules_auth.AuditLogEntry'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  internal_modules_auth.AuthResponse:
+    properties:
+      access_token:
+        type: string
+      expires_in:
+        type: integer
+      refresh_token:
+        type: string
+      token_type:
+        type: string
+      user:
+        $ref: '#/definitions/internal_modules_auth.AuthUser'
+    type: object
+  internal_modules_auth.AuthUser:
+    properties:
+      avatarUrl:
+        type: string
+      id:
+        type: string
+      phone:
+        type: string
+      role:
+        type: string
+      username:
         type: string
     type: object
   internal_modules_auth.LinkPhoneRequest:
@@ -145,8 +431,27 @@ definitions:
       refreshToken:
         type: string
     required:
-    - accessToken
     - refreshToken
+    type: object
+  internal_modules_auth.MeResponse:
+    properties:
+      user:
+        $ref: '#/definitions/internal_modules_auth.AuthUser'
+    type: object
+  internal_modules_auth.OtpCompleteRequest:
+    properties:
+      completionToken:
+        type: string
+      displayName:
+        maxLength: 100
+        type: string
+      username:
+        maxLength: 32
+        minLength: 3
+        type: string
+    required:
+    - completionToken
+    - username
     type: object
   internal_modules_auth.OtpRequestRequest:
     properties:
@@ -158,9 +463,19 @@ definitions:
         enum:
         - login
         - reset
+        - link
         type: string
     required:
     - phone
+    type: object
+  internal_modules_auth.OtpRequestResult:
+    properties:
+      expiresIn:
+        type: integer
+      requestId:
+        type: string
+      resendAfter:
+        type: integer
     type: object
   internal_modules_auth.OtpResendRequest:
     properties:
@@ -181,6 +496,44 @@ definitions:
     - code
     - requestId
     type: object
+  internal_modules_auth.OtpVerifyResponse:
+    properties:
+      access_token:
+        type: string
+      completionExpiresIn:
+        type: integer
+      completionToken:
+        type: string
+      expires_in:
+        type: integer
+      isNewUser:
+        type: boolean
+      refresh_token:
+        type: string
+      requiresCompletion:
+        type: boolean
+      sessionId:
+        type: string
+      token_type:
+        type: string
+      user:
+        $ref: '#/definitions/internal_modules_auth.AuthUser'
+    type: object
+  internal_modules_auth.PublicProfileResponse:
+    properties:
+      avatar_url:
+        type: string
+      created_at:
+        type: string
+      full_name:
+        type: string
+      id:
+        type: string
+      updated_at:
+        type: string
+      username:
+        type: string
+    type: object
   internal_modules_auth.RefreshRequest:
     properties:
       refreshToken:
@@ -188,19 +541,44 @@ definitions:
     required:
     - refreshToken
     type: object
-  internal_modules_auth.RegisterRequest:
+  internal_modules_auth.RevokedSessionsResponse:
     properties:
-      inviteCode:
+      revoked:
+        type: integer
+    type: object
+  internal_modules_auth.SessionView:
+    properties:
+      createdAt:
         type: string
-      phone:
+      deviceId:
+        type: string
+      deviceName:
+        type: string
+      id:
+        type: string
+      ip:
+        type: string
+      isCurrent:
+        type: boolean
+      lastUsedAt:
+        type: string
+      platform:
+        type: string
+    type: object
+  internal_modules_auth.UpdateProfileRequest:
+    properties:
+      bio:
+        type: string
+      displayName:
+        type: string
+      location:
+        type: string
+      preferences:
         type: string
       username:
-        maxLength: 50
-        minLength: 3
         type: string
-    required:
-    - phone
-    - username
+      website:
+        type: string
     type: object
   internal_modules_catalog_album.AlbumArtistRequest:
     properties:
@@ -761,6 +1139,192 @@ definitions:
     required:
     - track_id
     type: object
+  internal_modules_home.CreateFeaturedRequest:
+    properties:
+      description:
+        maxLength: 400
+        type: string
+      end_at:
+        description: ISO-8601 with offset
+        type: string
+      priority:
+        maximum: 1000
+        minimum: 0
+        type: integer
+      start_at:
+        description: ISO-8601 with offset
+        type: string
+      status:
+        enum:
+        - draft
+        - published
+        - disabled
+        type: string
+      title:
+        maxLength: 120
+        type: string
+      track_id:
+        type: string
+    required:
+    - end_at
+    - start_at
+    - track_id
+    type: object
+  internal_modules_home.FeaturedListResponse:
+    properties:
+      has_more:
+        type: boolean
+      items:
+        items:
+          $ref: '#/definitions/internal_modules_home.FeaturedTrackResponse'
+        type: array
+      kind:
+        description: '"featured" | "starter_picks" (T-H6)'
+        type: string
+      next_cursor:
+        type: string
+    type: object
+  internal_modules_home.FeaturedTrackResponse:
+    properties:
+      card:
+        $ref: '#/definitions/internal_modules_home.TrackCard'
+      end_at:
+        type: string
+      featured_id:
+        type: string
+      priority:
+        type: integer
+      start_at:
+        type: string
+      title:
+        type: string
+    type: object
+  internal_modules_home.LookupRequest:
+    properties:
+      ids:
+        items:
+          type: string
+        maxItems: 50
+        minItems: 1
+        type: array
+    required:
+    - ids
+    type: object
+  internal_modules_home.LookupResponse:
+    properties:
+      results:
+        items:
+          $ref: '#/definitions/internal_modules_home.LookupResult'
+        type: array
+    type: object
+  internal_modules_home.LookupResult:
+    properties:
+      card:
+        $ref: '#/definitions/internal_modules_home.TrackCard'
+      id:
+        type: string
+      reason:
+        type: string
+      status:
+        description: ok | unavailable | not_found
+        type: string
+    type: object
+  internal_modules_home.NewReleasesResponse:
+    properties:
+      has_more:
+        type: boolean
+      items:
+        items:
+          $ref: '#/definitions/internal_modules_home.TrackCardResponse'
+        type: array
+      next_cursor:
+        type: string
+    type: object
+  internal_modules_home.PlaybackEventRequest:
+    properties:
+      anonymous_id:
+        type: string
+      event_type:
+        enum:
+        - playback_started
+        - qualified_play
+        type: string
+      listened_ms:
+        minimum: 0
+        type: integer
+      play_session_id:
+        type: string
+      track_id:
+        type: string
+    required:
+    - event_type
+    - play_session_id
+    - track_id
+    type: object
+  internal_modules_home.PlaybackEventResponse:
+    properties:
+      event_id:
+        type: string
+      reason:
+        type: string
+      status:
+        description: accepted | duplicate | rejected
+        type: string
+    type: object
+  internal_modules_home.TrackCard:
+    properties:
+      album_id:
+        type: string
+      album_title:
+        type: string
+      artist_id:
+        type: string
+      artist_name:
+        type: string
+      cover_large:
+        type: string
+      cover_medium:
+        type: string
+      cover_small:
+        type: string
+      duration_ms:
+        type: integer
+      id:
+        type: string
+      playable:
+        type: boolean
+      published_at:
+        type: string
+      title:
+        type: string
+    type: object
+  internal_modules_home.TrackCardResponse:
+    properties:
+      album_id:
+        type: string
+      album_title:
+        type: string
+      artist_id:
+        type: string
+      artist_name:
+        type: string
+      cover_large:
+        type: string
+      cover_medium:
+        type: string
+      cover_small:
+        type: string
+      duration_ms:
+        type: integer
+      id:
+        type: string
+      playable:
+        type: boolean
+      published_at:
+        type: string
+      title:
+        type: string
+    type: object
   internal_modules_library.AddPlayHistoryRequest:
     properties:
       completed:
@@ -1078,6 +1642,75 @@ definitions:
     - target_id
     - target_type
     - type
+    type: object
+  internal_modules_realtime.DeviceRegisterRequest:
+    properties:
+      deviceId:
+        maxLength: 128
+        minLength: 1
+        type: string
+      deviceName:
+        maxLength: 100
+        type: string
+      deviceType:
+        enum:
+        - phone
+        - web
+        - desktop
+        - tv
+        - speaker
+        type: string
+    required:
+    - deviceId
+    type: object
+  internal_modules_realtime.DeviceResponse:
+    properties:
+      createdAt:
+        type: string
+      deviceId:
+        type: string
+      deviceName:
+        type: string
+      deviceType:
+        type: string
+      id:
+        type: string
+      lastSeenAt:
+        type: string
+      online:
+        type: boolean
+      revokedAt:
+        type: string
+      updatedAt:
+        type: string
+    type: object
+  internal_modules_realtime.DevicesListResponse:
+    properties:
+      devices:
+        items:
+          $ref: '#/definitions/internal_modules_realtime.DeviceResponse'
+        type: array
+      total:
+        type: integer
+    type: object
+  internal_modules_realtime.RevokeAllDevicesResponse:
+    properties:
+      revoked:
+        type: integer
+    type: object
+  internal_modules_realtime.RevokeDeviceRequest:
+    properties:
+      deviceId:
+        type: string
+    required:
+    - deviceId
+    type: object
+  internal_modules_realtime.TicketResponse:
+    properties:
+      expiresIn:
+        type: integer
+      ticket:
+        type: string
     type: object
   internal_modules_social.ActivityFeedItem:
     properties:
@@ -1486,6 +2119,54 @@ paths:
         "200":
           description: OK
           schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AuditLogsResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+      security:
+      - Bearer: []
+      summary: List audit log entries (admin)
+      tags:
+      - admin
+  /admin/featured:
+    get:
+      description: List featured tracks with optional filters (status, live, expired).
+      parameters:
+      - description: page size (default 20, max 100)
+        in: query
+        name: limit
+        type: integer
+      - description: offset (default 0)
+        in: query
+        name: offset
+        type: integer
+      - description: filter by status (draft, published, disabled)
+        in: query
+        name: status
+        type: string
+      - description: filter to live items (true)
+        in: query
+        name: live
+        type: string
+      - description: filter to expired items (true)
+        in: query
+        name: expired
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
         "401":
           description: Unauthorized
@@ -1495,11 +2176,181 @@ paths:
           description: Forbidden
           schema:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
-      summary: List audit log entries (admin)
+      summary: List featured tracks (admin)
       tags:
       - admin
+      - featured
+    post:
+      consumes:
+      - application/json
+      description: Create a new featured track campaign.
+      parameters:
+      - description: featured track request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_modules_home.CreateFeaturedRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_FeaturedTrackResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+      security:
+      - Bearer: []
+      summary: Create featured track (admin)
+      tags:
+      - admin
+      - featured
+  /admin/featured/{id}:
+    delete:
+      description: Soft-delete a featured track campaign.
+      parameters:
+      - description: featured track ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+      security:
+      - Bearer: []
+      summary: Delete featured track (admin)
+      tags:
+      - admin
+      - featured
+    get:
+      description: Get a featured track by ID.
+      parameters:
+      - description: featured track ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_FeaturedTrackResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+      security:
+      - Bearer: []
+      summary: Get featured track (admin)
+      tags:
+      - admin
+      - featured
+    patch:
+      consumes:
+      - application/json
+      description: Update a featured track campaign.
+      parameters:
+      - description: featured track ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: featured track updates
+        in: body
+        name: request
+        required: true
+        schema:
+          additionalProperties: true
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_FeaturedTrackResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+      security:
+      - Bearer: []
+      summary: Update featured track (admin)
+      tags:
+      - admin
+      - featured
   /admin/media:
     get:
       description: Returns all media items ordered by creation date descending
@@ -1806,7 +2657,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AdminListUsersResponse'
         "401":
           description: Unauthorized
           schema:
@@ -1875,7 +2726,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AdminUserItem'
         "401":
           description: Unauthorized
           schema:
@@ -1897,7 +2748,7 @@ paths:
       summary: Get user by ID (admin)
       tags:
       - admin
-    put:
+    patch:
       consumes:
       - application/json
       description: Updates a user's role, active status, or email verification status.
@@ -1919,7 +2770,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AdminUserItem'
         "400":
           description: Bad Request
           schema:
@@ -1936,6 +2787,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -1947,6 +2802,8 @@ paths:
       - admin
   /admin/users/{id}/role:
     patch:
+      consumes:
+      - application/json
       description: Changes a user's role. Effective on the next request.
       parameters:
       - description: User ID
@@ -1966,7 +2823,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AdminUserItem'
         "400":
           description: Bad Request
           schema:
@@ -1983,6 +2840,14 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Change user role (admin)
@@ -1990,7 +2855,9 @@ paths:
       - admin
   /admin/users/{id}/status:
     patch:
-      description: Changes account status. Suspend/disable revokes all sessions.
+      consumes:
+      - application/json
+      description: Changes account status. Suspend/disable revokes all sessions immediately.
       parameters:
       - description: User ID
         in: path
@@ -2009,7 +2876,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AdminUserItem'
         "400":
           description: Bad Request
           schema:
@@ -2024,6 +2891,14 @@ paths:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
@@ -2577,17 +3452,21 @@ paths:
     post:
       consumes:
       - application/json
-      description: Records an analytics event for an authenticated or anonymous user.
+      description: Records a single analytics event, or a batch of home-page
       parameters:
-      - description: Analytics event payload
+      - description: 'Single event or { events: [...] } batch'
         in: body
         name: request
         required: true
         schema:
-          $ref: '#/definitions/internal_modules_analytics.TrackEventRequest'
+          type: object
       produces:
       - application/json
       responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_modules_analytics.HomeAnalyticsBatchResponse'
         "201":
           description: Created
           schema:
@@ -2597,8 +3476,13 @@ paths:
           schema:
             additionalProperties: true
             type: object
-        "404":
-          description: Not Found
+        "413":
+          description: Request Entity Too Large
+          schema:
+            additionalProperties: true
+            type: object
+        "429":
+          description: Too Many Requests
           schema:
             additionalProperties: true
             type: object
@@ -2607,7 +3491,7 @@ paths:
           schema:
             additionalProperties: true
             type: object
-      summary: Track analytics event
+      summary: Track analytics event(s)
       tags:
       - analytics
   /api/v1/admin/lyrics:
@@ -3556,10 +4440,16 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+      security:
+      - Bearer: []
       summary: Log out user
       tags:
       - auth
@@ -3572,7 +4462,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_MeResponse'
         "401":
           description: Unauthorized
           schema:
@@ -3584,6 +4474,62 @@ paths:
       security:
       - Bearer: []
       summary: Get current user
+      tags:
+      - auth
+  /auth/otp/complete:
+    post:
+      consumes:
+      - application/json
+      description: Completes registration for a new phone-OTP user by validating the
+        signed completionToken, setting their username (and optional displayName),
+        creating the account and session, and returning access + refresh tokens.
+      parameters:
+      - description: Username completion payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_modules_auth.OtpCompleteRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_OtpVerifyResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "410":
+          description: Gone
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+      summary: Complete new-user registration after OTP verification
       tags:
       - auth
   /auth/otp/request:
@@ -3604,13 +4550,21 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_OtpRequestResult'
         "400":
           description: Bad Request
           schema:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "429":
           description: Too Many Requests
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "503":
@@ -3624,7 +4578,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Resends a one-time code (invalidates the previous request).
+      description: Resends a one-time code (invalidates the previous request and preserves
+        its original purpose).
       parameters:
       - description: OTP resend payload
         in: body
@@ -3638,7 +4593,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_OtpRequestResult'
         "400":
           description: Bad Request
           schema:
@@ -3647,8 +4602,16 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "429":
           description: Too Many Requests
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       summary: Resend OTP
@@ -3658,7 +4621,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Verifies a one-time code and creates/returns a session.
+      description: Verifies a one-time code and either returns tokens for an existing
+        user or a short-lived completionToken for a new user.
       parameters:
       - description: OTP verify payload
         in: body
@@ -3672,7 +4636,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_OtpVerifyResponse'
         "400":
           description: Bad Request
           schema:
@@ -3685,8 +4649,24 @@ paths:
           description: Forbidden
           schema:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "410":
           description: Gone
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       summary: Verify OTP
@@ -3694,7 +4674,10 @@ paths:
       - auth
   /auth/phone/link:
     post:
-      description: Requires an authenticated session. Verifies OTP and links the
+      consumes:
+      - application/json
+      description: Requires an authenticated session. Verifies OTP and links the phone
+        to the current account. Never auto-merges by guessing.
       parameters:
       - description: Link phone payload
         in: body
@@ -3721,6 +4704,30 @@ paths:
           description: Forbidden
           schema:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "410":
+          description: Gone
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
       - Bearer: []
       summary: Link phone to authenticated account
@@ -3744,7 +4751,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AuthResponse'
         "400":
           description: Bad Request
           schema:
@@ -3753,41 +4760,23 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       summary: Refresh access token
-      tags:
-      - auth
-  /auth/register:
-    post:
-      consumes:
-      - application/json
-      description: Creates a new user account and returns authentication/session information.
-      parameters:
-      - description: Registration payload
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/internal_modules_auth.RegisterRequest'
-      produces:
-      - application/json
-      responses:
-        "201":
-          description: Created
-          schema:
-            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
-      summary: Register a new user
       tags:
       - auth
   /creator/albums/{albumId}:
@@ -4160,6 +5149,123 @@ paths:
       summary: Update creator track
       tags:
       - creator
+  /devices:
+    get:
+      description: Return all registered devices for the current user
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_realtime_DevicesListResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: List devices
+      tags:
+      - devices
+    post:
+      consumes:
+      - application/json
+      description: Register a client device for the current user
+      parameters:
+      - description: device registration payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_modules_realtime.DeviceRegisterRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_realtime_DeviceResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Register device
+      tags:
+      - devices
+  /devices/revoke:
+    post:
+      consumes:
+      - application/json
+      description: Revoke (deauthorize) a specific device
+      parameters:
+      - description: device revocation payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_modules_realtime.RevokeDeviceRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Revoke device
+      tags:
+      - devices
+  /devices/revoke-all:
+    post:
+      description: Revoke all devices except the current connection
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_realtime_RevokeAllDevicesResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Revoke all devices
+      tags:
+      - devices
   /explore/videos:
     get:
       description: Paginated list of approved + public videos. Public endpoint.
@@ -5546,6 +6652,44 @@ paths:
       summary: Mark all notifications as read
       tags:
       - notifications
+  /playback/events:
+    post:
+      consumes:
+      - application/json
+      description: Record a playback_started or qualified_play event. Optional auth.
+      parameters:
+      - description: playback event request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_modules_home.PlaybackEventRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_PlaybackEventResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+      summary: Record playback event
+      tags:
+      - playback
   /player/tracks/{id}:
     get:
       description: Returns public playback metadata for a track
@@ -6575,6 +7719,31 @@ paths:
       summary: Get liked tracks
       tags:
       - reactions
+  /realtime/ticket:
+    post:
+      consumes:
+      - application/json
+      description: Create a single-use ticket for authenticated WebSocket connections
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_realtime_TicketResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Issue WebSocket ticket
+      tags:
+      - realtime
   /recommendations/{trackId}/similar:
     get:
       consumes:
@@ -6868,7 +8037,8 @@ paths:
       - search
   /sessions:
     delete:
-      description: Revokes all active sessions for the current user except the
+      description: Revokes all active sessions for the current user except the current
+        one (use ?include_current=true to revoke all).
       parameters:
       - description: Also revoke the current session
         in: query
@@ -6880,9 +8050,13 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_RevokedSessionsResponse'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
@@ -6898,9 +8072,13 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-array_internal_modules_auth_SessionView'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
@@ -6911,6 +8089,7 @@ paths:
   /sessions/{id}:
     delete:
       description: Revokes the session with the given ID. Returns 404 if the session
+        does not belong to the current user.
       parameters:
       - description: Session ID
         in: path
@@ -6924,12 +8103,20 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
       security:
@@ -9229,6 +10416,100 @@ paths:
       summary: List videos for a track
       tags:
       - videos
+  /tracks/featured:
+    get:
+      description: Return live featured campaigns joined with discoverable tracks.
+      parameters:
+      - description: page size (default 5, max 10)
+        in: query
+        name: limit
+        type: integer
+      - description: opaque keyset cursor from previous page
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_FeaturedListResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+      summary: Featured tracks (public)
+      tags:
+      - tracks
+  /tracks/lookup:
+    post:
+      consumes:
+      - application/json
+      description: Look up multiple tracks by ID, returning per-ID status (ok/unavailable/not_found)
+      parameters:
+      - description: track ID lookup request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_modules_home.LookupRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_LookupResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+      summary: Batch lookup tracks
+      tags:
+      - tracks
+  /tracks/new-releases:
+    get:
+      description: Return discoverable tracks ordered by published_at DESC, id DESC.
+      parameters:
+      - description: page size (default 20, max 50)
+        in: query
+        name: limit
+        type: integer
+      - description: opaque keyset cursor from previous page
+        in: query
+        name: cursor
+        type: string
+      - description: home restricts to last HOME_NEW_RELEASES_WINDOW_DAYS days
+        in: query
+        name: scope
+        type: string
+      - description: override window days (home scope only)
+        in: query
+        name: window_days
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_NewReleasesResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+      summary: New releases with keyset pagination
+      tags:
+      - tracks
   /tracks/random:
     get:
       description: Returns a list of randomly selected public tracks. Useful for shuffle
@@ -9335,6 +10616,33 @@ paths:
       summary: Follow a user
       tags:
       - follow
+  /users/{id}/profile:
+    get:
+      description: Returns public profile fields for an active user by ID.
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_PublicProfileResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+      summary: Get public user profile
+      tags:
+      - users
   /users/{id}/videos:
     get:
       description: Returns paginated videos uploaded by a specific user.
@@ -9484,6 +10792,47 @@ paths:
       security:
       - Bearer: []
       summary: Set current music status
+      tags:
+      - users
+  /users/me/profile:
+    put:
+      consumes:
+      - application/json
+      description: Updates profile fields (displayName, username, bio, location, website,
+        preferences) for the authenticated user.
+      parameters:
+      - description: Profile update payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_modules_auth.UpdateProfileRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_MeResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse'
+      security:
+      - Bearer: []
+      summary: Update current user's profile
       tags:
       - users
   /videos:

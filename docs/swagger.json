@@ -87,6 +87,82 @@
                     "200": {
                         "description": "OK",
                         "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AuditLogsResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/featured": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "List featured tracks with optional filters (status, live, expired).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin",
+                    "featured"
+                ],
+                "summary": "List featured tracks (admin)",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "page size (default 20, max 100)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "offset (default 0)",
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "filter by status (draft, published, disabled)",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "filter to live items (true)",
+                        "name": "live",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "filter to expired items (true)",
+                        "name": "expired",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
                             "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
@@ -98,6 +174,266 @@
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Create a new featured track campaign.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin",
+                    "featured"
+                ],
+                "summary": "Create featured track (admin)",
+                "parameters": [
+                    {
+                        "description": "featured track request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_modules_home.CreateFeaturedRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_FeaturedTrackResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/featured/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Get a featured track by ID.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin",
+                    "featured"
+                ],
+                "summary": "Get featured track (admin)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "featured track ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_FeaturedTrackResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Soft-delete a featured track campaign.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin",
+                    "featured"
+                ],
+                "summary": "Delete featured track (admin)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "featured track ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Update a featured track campaign.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin",
+                    "featured"
+                ],
+                "summary": "Update featured track (admin)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "featured track ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "featured track updates",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_FeaturedTrackResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
@@ -579,7 +915,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AdminListUsersResponse"
                         }
                     },
                     "401": {
@@ -631,81 +967,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
-                        }
-                    },
-                    "403": {
-                        "description": "Forbidden",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
-                        }
-                    }
-                }
-            },
-            "put": {
-                "security": [
-                    {
-                        "Bearer": []
-                    }
-                ],
-                "description": "Updates a user's role, active status, or email verification status.",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "admin"
-                ],
-                "summary": "Update user (admin)",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "User ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "description": "Update payload",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/internal_modules_auth.AdminUpdateUserRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AdminUserItem"
                         }
                     },
                     "401": {
@@ -789,6 +1051,86 @@
                         }
                     }
                 }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Updates a user's role, active status, or email verification status.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Update user (admin)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Update payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_modules_auth.AdminUpdateUserRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AdminUserItem"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    }
+                }
             }
         },
         "/admin/users/{id}/role": {
@@ -799,6 +1141,9 @@
                     }
                 ],
                 "description": "Changes a user's role. Effective on the next request.",
+                "consumes": [
+                    "application/json"
+                ],
                 "produces": [
                     "application/json"
                 ],
@@ -828,7 +1173,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AdminUserItem"
                         }
                     },
                     "400": {
@@ -854,6 +1199,18 @@
                         "schema": {
                             "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -865,7 +1222,10 @@
                         "Bearer": []
                     }
                 ],
-                "description": "Changes account status. Suspend/disable revokes all sessions.",
+                "description": "Changes account status. Suspend/disable revokes all sessions immediately.",
+                "consumes": [
+                    "application/json"
+                ],
                 "produces": [
                     "application/json"
                 ],
@@ -895,7 +1255,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AdminUserItem"
                         }
                     },
                     "400": {
@@ -918,6 +1278,18 @@
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
@@ -1745,7 +2117,7 @@
         },
         "/analytics/events": {
             "post": {
-                "description": "Records an analytics event for an authenticated or anonymous user.",
+                "description": "Records a single analytics event, or a batch of home-page",
                 "consumes": [
                     "application/json"
                 ],
@@ -1755,19 +2127,25 @@
                 "tags": [
                     "analytics"
                 ],
-                "summary": "Track analytics event",
+                "summary": "Track analytics event(s)",
                 "parameters": [
                     {
-                        "description": "Analytics event payload",
+                        "description": "Single event or { events: [...] } batch",
                         "name": "request",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_modules_analytics.TrackEventRequest"
+                            "type": "object"
                         }
                     }
                 ],
                 "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_modules_analytics.HomeAnalyticsBatchResponse"
+                        }
+                    },
                     "201": {
                         "description": "Created",
                         "schema": {
@@ -1781,8 +2159,15 @@
                             "additionalProperties": true
                         }
                     },
-                    "404": {
-                        "description": "Not Found",
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
@@ -3166,6 +3551,11 @@
         },
         "/auth/logout": {
             "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
                 "description": "Invalidates the provided session or refresh token and logs the user out.",
                 "consumes": [
                     "application/json"
@@ -3207,6 +3597,12 @@
                             "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -3235,7 +3631,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_MeResponse"
                         }
                     },
                     "401": {
@@ -3246,6 +3642,88 @@
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/otp/complete": {
+            "post": {
+                "description": "Completes registration for a new phone-OTP user by validating the signed completionToken, setting their username (and optional displayName), creating the account and session, and returning access + refresh tokens.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Complete new-user registration after OTP verification",
+                "parameters": [
+                    {
+                        "description": "Username completion payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_modules_auth.OtpCompleteRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_OtpVerifyResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "410": {
+                        "description": "Gone",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
@@ -3281,7 +3759,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_OtpRequestResult"
                         }
                     },
                     "400": {
@@ -3290,8 +3768,20 @@
                             "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
                     "429": {
                         "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
@@ -3307,7 +3797,7 @@
         },
         "/auth/otp/resend": {
             "post": {
-                "description": "Resends a one-time code (invalidates the previous request).",
+                "description": "Resends a one-time code (invalidates the previous request and preserves its original purpose).",
                 "consumes": [
                     "application/json"
                 ],
@@ -3333,7 +3823,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_OtpRequestResult"
                         }
                     },
                     "400": {
@@ -3348,8 +3838,20 @@
                             "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
                     "429": {
                         "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
@@ -3359,7 +3861,7 @@
         },
         "/auth/otp/verify": {
             "post": {
-                "description": "Verifies a one-time code and creates/returns a session.",
+                "description": "Verifies a one-time code and either returns tokens for an existing user or a short-lived completionToken for a new user.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3385,7 +3887,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_OtpVerifyResponse"
                         }
                     },
                     "400": {
@@ -3406,8 +3908,32 @@
                             "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
                     "410": {
                         "description": "Gone",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
@@ -3422,7 +3948,10 @@
                         "Bearer": []
                     }
                 ],
-                "description": "Requires an authenticated session. Verifies OTP and links the",
+                "description": "Requires an authenticated session. Verifies OTP and links the phone to the current account. Never auto-merges by guessing.",
+                "consumes": [
+                    "application/json"
+                ],
                 "produces": [
                     "application/json"
                 ],
@@ -3465,6 +3994,42 @@
                         "schema": {
                             "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "410": {
+                        "description": "Gone",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -3497,7 +4062,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AuthResponse"
                         }
                     },
                     "400": {
@@ -3512,48 +4077,20 @@
                             "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
-                    "500": {
-                        "description": "Internal Server Error",
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
-                    }
-                }
-            }
-        },
-        "/auth/register": {
-            "post": {
-                "description": "Creates a new user account and returns authentication/session information.",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "auth"
-                ],
-                "summary": "Register a new user",
-                "parameters": [
-                    {
-                        "description": "Registration payload",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
                         "schema": {
-                            "$ref": "#/definitions/internal_modules_auth.RegisterRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "201": {
-                        "description": "Created",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     },
-                    "400": {
-                        "description": "Bad Request",
+                    "429": {
+                        "description": "Too Many Requests",
                         "schema": {
                             "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
@@ -4133,6 +4670,192 @@
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/devices": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Return all registered devices for the current user",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "devices"
+                ],
+                "summary": "List devices",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_realtime_DevicesListResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Register a client device for the current user",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "devices"
+                ],
+                "summary": "Register device",
+                "parameters": [
+                    {
+                        "description": "device registration payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_modules_realtime.DeviceRegisterRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_realtime_DeviceResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/devices/revoke": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Revoke (deauthorize) a specific device",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "devices"
+                ],
+                "summary": "Revoke device",
+                "parameters": [
+                    {
+                        "description": "device revocation payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_modules_realtime.RevokeDeviceRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/devices/revoke-all": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Revoke all devices except the current connection",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "devices"
+                ],
+                "summary": "Revoke all devices",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_realtime_RevokeAllDevicesResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -6223,6 +6946,64 @@
                 }
             }
         },
+        "/playback/events": {
+            "post": {
+                "description": "Record a playback_started or qualified_play event. Optional auth.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "playback"
+                ],
+                "summary": "Record playback event",
+                "parameters": [
+                    {
+                        "description": "playback event request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_modules_home.PlaybackEventRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_PlaybackEventResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/player/tracks/{id}": {
             "get": {
                 "description": "Returns public playback metadata for a track",
@@ -7759,6 +8540,46 @@
                 }
             }
         },
+        "/realtime/ticket": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Create a single-use ticket for authenticated WebSocket connections",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "realtime"
+                ],
+                "summary": "Issue WebSocket ticket",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_realtime_TicketResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/recommendations/artist/{artistId}": {
             "get": {
                 "description": "Returns recommended tracks for the given artist.",
@@ -8206,11 +9027,17 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-array_internal_modules_auth_SessionView"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
@@ -8223,7 +9050,7 @@
                         "Bearer": []
                     }
                 ],
-                "description": "Revokes all active sessions for the current user except the",
+                "description": "Revokes all active sessions for the current user except the current one (use ?include_current=true to revoke all).",
                 "produces": [
                     "application/json"
                 ],
@@ -8243,11 +9070,17 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_RevokedSessionsResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
@@ -8262,7 +9095,7 @@
                         "Bearer": []
                     }
                 ],
-                "description": "Revokes the session with the given ID. Returns 404 if the session",
+                "description": "Revokes the session with the given ID. Returns 404 if the session does not belong to the current user.",
                 "produces": [
                     "application/json"
                 ],
@@ -8286,6 +9119,12 @@
                             "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponse"
                         }
                     },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
@@ -8294,6 +9133,12 @@
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
@@ -11501,6 +12346,150 @@
                 }
             }
         },
+        "/tracks/featured": {
+            "get": {
+                "description": "Return live featured campaigns joined with discoverable tracks.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tracks"
+                ],
+                "summary": "Featured tracks (public)",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "page size (default 5, max 10)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "opaque keyset cursor from previous page",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_FeaturedListResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/tracks/lookup": {
+            "post": {
+                "description": "Look up multiple tracks by ID, returning per-ID status (ok/unavailable/not_found)",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tracks"
+                ],
+                "summary": "Batch lookup tracks",
+                "parameters": [
+                    {
+                        "description": "track ID lookup request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_modules_home.LookupRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_LookupResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/tracks/new-releases": {
+            "get": {
+                "description": "Return discoverable tracks ordered by published_at DESC, id DESC.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tracks"
+                ],
+                "summary": "New releases with keyset pagination",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "page size (default 20, max 50)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "opaque keyset cursor from previous page",
+                        "name": "cursor",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "home restricts to last HOME_NEW_RELEASES_WINDOW_DAYS days",
+                        "name": "scope",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "override window days (home scope only)",
+                        "name": "window_days",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_NewReleasesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/tracks/random": {
             "get": {
                 "description": "Returns a list of randomly selected public tracks. Useful for shuffle mode.",
@@ -11891,6 +12880,69 @@
                 }
             }
         },
+        "/users/me/profile": {
+            "put": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Updates profile fields (displayName, username, bio, location, website, preferences) for the authenticated user.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Update current user's profile",
+                "parameters": [
+                    {
+                        "description": "Profile update payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_modules_auth.UpdateProfileRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_MeResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/users/{id}/follow": {
             "post": {
                 "security": [
@@ -12007,6 +13059,47 @@
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/users/{id}/profile": {
+            "get": {
+                "description": "Returns public profile fields for an active user by ID.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Get public user profile",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_PublicProfileResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_mmk31585_music-backend_internal_common_response.ErrorResponse"
                         }
                     }
                 }
@@ -12588,6 +13681,294 @@
                 }
             }
         },
+        "github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-array_internal_modules_auth_SessionView": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_modules_auth.SessionView"
+                    }
+                },
+                "message": {
+                    "type": "string"
+                },
+                "meta": {},
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AdminListUsersResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/internal_modules_auth.AdminListUsersResponse"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "meta": {},
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AdminUserItem": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/internal_modules_auth.AdminUserItem"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "meta": {},
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AuditLogsResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/internal_modules_auth.AuditLogsResponse"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "meta": {},
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_AuthResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/internal_modules_auth.AuthResponse"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "meta": {},
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_MeResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/internal_modules_auth.MeResponse"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "meta": {},
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_OtpRequestResult": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/internal_modules_auth.OtpRequestResult"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "meta": {},
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_OtpVerifyResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/internal_modules_auth.OtpVerifyResponse"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "meta": {},
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_PublicProfileResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/internal_modules_auth.PublicProfileResponse"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "meta": {},
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_auth_RevokedSessionsResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/internal_modules_auth.RevokedSessionsResponse"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "meta": {},
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_FeaturedListResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/internal_modules_home.FeaturedListResponse"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "meta": {},
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_FeaturedTrackResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/internal_modules_home.FeaturedTrackResponse"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "meta": {},
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_LookupResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/internal_modules_home.LookupResponse"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "meta": {},
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_NewReleasesResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/internal_modules_home.NewReleasesResponse"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "meta": {},
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_home_PlaybackEventResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/internal_modules_home.PlaybackEventResponse"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "meta": {},
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_realtime_DeviceResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/internal_modules_realtime.DeviceResponse"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "meta": {},
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_realtime_DevicesListResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/internal_modules_realtime.DevicesListResponse"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "meta": {},
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_realtime_RevokeAllDevicesResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/internal_modules_realtime.RevokeAllDevicesResponse"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "meta": {},
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_mmk31585_music-backend_internal_common_response.SuccessResponseData-internal_modules_realtime_TicketResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/internal_modules_realtime.TicketResponse"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "meta": {},
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
         "internal_modules_ai.EmbeddingRequest": {
             "type": "object",
             "required": [
@@ -12642,6 +14023,17 @@
                 }
             }
         },
+        "internal_modules_analytics.HomeAnalyticsBatchResponse": {
+            "type": "object",
+            "properties": {
+                "accepted": {
+                    "type": "integer"
+                },
+                "rejected": {
+                    "type": "integer"
+                }
+            }
+        },
         "internal_modules_analytics.OverviewResponse": {
             "type": "object",
             "properties": {
@@ -12665,36 +14057,6 @@
                 }
             }
         },
-        "internal_modules_analytics.TrackEventRequest": {
-            "type": "object",
-            "required": [
-                "event_type"
-            ],
-            "properties": {
-                "album_id": {
-                    "type": "string"
-                },
-                "artist_id": {
-                    "type": "string"
-                },
-                "event_type": {
-                    "type": "string"
-                },
-                "metadata": {
-                    "type": "object",
-                    "additionalProperties": {}
-                },
-                "playlist_id": {
-                    "type": "string"
-                },
-                "query": {
-                    "type": "string"
-                },
-                "track_id": {
-                    "type": "string"
-                }
-            }
-        },
         "internal_modules_analytics.TrackEventResponse": {
             "type": "object",
             "properties": {
@@ -12710,7 +14072,34 @@
             ],
             "properties": {
                 "role": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "listener",
+                        "creator",
+                        "curator",
+                        "moderator",
+                        "admin"
+                    ]
+                }
+            }
+        },
+        "internal_modules_auth.AdminListUsersResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_modules_auth.AdminUserItem"
+                    }
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "page_size": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
                 }
             }
         },
@@ -12744,6 +14133,138 @@
                     "type": "boolean"
                 },
                 "role": {
+                    "type": "string",
+                    "enum": [
+                        "listener",
+                        "creator",
+                        "curator",
+                        "moderator",
+                        "admin"
+                    ]
+                }
+            }
+        },
+        "internal_modules_auth.AdminUserItem": {
+            "type": "object",
+            "properties": {
+                "avatar_url": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "email_verified": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "is_active": {
+                    "type": "boolean"
+                },
+                "role": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_modules_auth.AuditLogEntry": {
+            "type": "object",
+            "properties": {
+                "actorId": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "eventType": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "ip": {
+                    "type": "string"
+                },
+                "metadata": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "userAgent": {
+                    "type": "string"
+                },
+                "userId": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_modules_auth.AuditLogsResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_modules_auth.AuditLogEntry"
+                    }
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "pageSize": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_modules_auth.AuthResponse": {
+            "type": "object",
+            "properties": {
+                "access_token": {
+                    "type": "string"
+                },
+                "expires_in": {
+                    "type": "integer"
+                },
+                "refresh_token": {
+                    "type": "string"
+                },
+                "token_type": {
+                    "type": "string"
+                },
+                "user": {
+                    "$ref": "#/definitions/internal_modules_auth.AuthUser"
+                }
+            }
+        },
+        "internal_modules_auth.AuthUser": {
+            "type": "object",
+            "properties": {
+                "avatarUrl": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                },
+                "username": {
                     "type": "string"
                 }
             }
@@ -12769,7 +14290,6 @@
         "internal_modules_auth.LogoutRequest": {
             "type": "object",
             "required": [
-                "accessToken",
                 "refreshToken"
             ],
             "properties": {
@@ -12778,6 +14298,35 @@
                 },
                 "refreshToken": {
                     "type": "string"
+                }
+            }
+        },
+        "internal_modules_auth.MeResponse": {
+            "type": "object",
+            "properties": {
+                "user": {
+                    "$ref": "#/definitions/internal_modules_auth.AuthUser"
+                }
+            }
+        },
+        "internal_modules_auth.OtpCompleteRequest": {
+            "type": "object",
+            "required": [
+                "completionToken",
+                "username"
+            ],
+            "properties": {
+                "completionToken": {
+                    "type": "string"
+                },
+                "displayName": {
+                    "type": "string",
+                    "maxLength": 100
+                },
+                "username": {
+                    "type": "string",
+                    "maxLength": 32,
+                    "minLength": 3
                 }
             }
         },
@@ -12797,8 +14346,23 @@
                     "type": "string",
                     "enum": [
                         "login",
-                        "reset"
+                        "reset",
+                        "link"
                     ]
+                }
+            }
+        },
+        "internal_modules_auth.OtpRequestResult": {
+            "type": "object",
+            "properties": {
+                "expiresIn": {
+                    "type": "integer"
+                },
+                "requestId": {
+                    "type": "string"
+                },
+                "resendAfter": {
+                    "type": "integer"
                 }
             }
         },
@@ -12831,6 +14395,64 @@
                 }
             }
         },
+        "internal_modules_auth.OtpVerifyResponse": {
+            "type": "object",
+            "properties": {
+                "access_token": {
+                    "type": "string"
+                },
+                "completionExpiresIn": {
+                    "type": "integer"
+                },
+                "completionToken": {
+                    "type": "string"
+                },
+                "expires_in": {
+                    "type": "integer"
+                },
+                "isNewUser": {
+                    "type": "boolean"
+                },
+                "refresh_token": {
+                    "type": "string"
+                },
+                "requiresCompletion": {
+                    "type": "boolean"
+                },
+                "sessionId": {
+                    "type": "string"
+                },
+                "token_type": {
+                    "type": "string"
+                },
+                "user": {
+                    "$ref": "#/definitions/internal_modules_auth.AuthUser"
+                }
+            }
+        },
+        "internal_modules_auth.PublicProfileResponse": {
+            "type": "object",
+            "properties": {
+                "avatar_url": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "full_name": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
         "internal_modules_auth.RefreshRequest": {
             "type": "object",
             "required": [
@@ -12842,23 +14464,63 @@
                 }
             }
         },
-        "internal_modules_auth.RegisterRequest": {
+        "internal_modules_auth.RevokedSessionsResponse": {
             "type": "object",
-            "required": [
-                "phone",
-                "username"
-            ],
             "properties": {
-                "inviteCode": {
+                "revoked": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_modules_auth.SessionView": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
                     "type": "string"
                 },
-                "phone": {
+                "deviceId": {
+                    "type": "string"
+                },
+                "deviceName": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "ip": {
+                    "type": "string"
+                },
+                "isCurrent": {
+                    "type": "boolean"
+                },
+                "lastUsedAt": {
+                    "type": "string"
+                },
+                "platform": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_modules_auth.UpdateProfileRequest": {
+            "type": "object",
+            "properties": {
+                "bio": {
+                    "type": "string"
+                },
+                "displayName": {
+                    "type": "string"
+                },
+                "location": {
+                    "type": "string"
+                },
+                "preferences": {
                     "type": "string"
                 },
                 "username": {
-                    "type": "string",
-                    "maxLength": 50,
-                    "minLength": 3
+                    "type": "string"
+                },
+                "website": {
+                    "type": "string"
                 }
             }
         },
@@ -13707,6 +15369,281 @@
                 }
             }
         },
+        "internal_modules_home.CreateFeaturedRequest": {
+            "type": "object",
+            "required": [
+                "end_at",
+                "start_at",
+                "track_id"
+            ],
+            "properties": {
+                "description": {
+                    "type": "string",
+                    "maxLength": 400
+                },
+                "end_at": {
+                    "description": "ISO-8601 with offset",
+                    "type": "string"
+                },
+                "priority": {
+                    "type": "integer",
+                    "maximum": 1000,
+                    "minimum": 0
+                },
+                "start_at": {
+                    "description": "ISO-8601 with offset",
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "draft",
+                        "published",
+                        "disabled"
+                    ]
+                },
+                "title": {
+                    "type": "string",
+                    "maxLength": 120
+                },
+                "track_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_modules_home.FeaturedListResponse": {
+            "type": "object",
+            "properties": {
+                "has_more": {
+                    "type": "boolean"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_modules_home.FeaturedTrackResponse"
+                    }
+                },
+                "kind": {
+                    "description": "\"featured\" | \"starter_picks\" (T-H6)",
+                    "type": "string"
+                },
+                "next_cursor": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_modules_home.FeaturedTrackResponse": {
+            "type": "object",
+            "properties": {
+                "card": {
+                    "$ref": "#/definitions/internal_modules_home.TrackCard"
+                },
+                "end_at": {
+                    "type": "string"
+                },
+                "featured_id": {
+                    "type": "string"
+                },
+                "priority": {
+                    "type": "integer"
+                },
+                "start_at": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_modules_home.LookupRequest": {
+            "type": "object",
+            "required": [
+                "ids"
+            ],
+            "properties": {
+                "ids": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "minItems": 1,
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "internal_modules_home.LookupResponse": {
+            "type": "object",
+            "properties": {
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_modules_home.LookupResult"
+                    }
+                }
+            }
+        },
+        "internal_modules_home.LookupResult": {
+            "type": "object",
+            "properties": {
+                "card": {
+                    "$ref": "#/definitions/internal_modules_home.TrackCard"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "ok | unavailable | not_found",
+                    "type": "string"
+                }
+            }
+        },
+        "internal_modules_home.NewReleasesResponse": {
+            "type": "object",
+            "properties": {
+                "has_more": {
+                    "type": "boolean"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_modules_home.TrackCardResponse"
+                    }
+                },
+                "next_cursor": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_modules_home.PlaybackEventRequest": {
+            "type": "object",
+            "required": [
+                "event_type",
+                "play_session_id",
+                "track_id"
+            ],
+            "properties": {
+                "anonymous_id": {
+                    "type": "string"
+                },
+                "event_type": {
+                    "type": "string",
+                    "enum": [
+                        "playback_started",
+                        "qualified_play"
+                    ]
+                },
+                "listened_ms": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "play_session_id": {
+                    "type": "string"
+                },
+                "track_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_modules_home.PlaybackEventResponse": {
+            "type": "object",
+            "properties": {
+                "event_id": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "accepted | duplicate | rejected",
+                    "type": "string"
+                }
+            }
+        },
+        "internal_modules_home.TrackCard": {
+            "type": "object",
+            "properties": {
+                "album_id": {
+                    "type": "string"
+                },
+                "album_title": {
+                    "type": "string"
+                },
+                "artist_id": {
+                    "type": "string"
+                },
+                "artist_name": {
+                    "type": "string"
+                },
+                "cover_large": {
+                    "type": "string"
+                },
+                "cover_medium": {
+                    "type": "string"
+                },
+                "cover_small": {
+                    "type": "string"
+                },
+                "duration_ms": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "playable": {
+                    "type": "boolean"
+                },
+                "published_at": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_modules_home.TrackCardResponse": {
+            "type": "object",
+            "properties": {
+                "album_id": {
+                    "type": "string"
+                },
+                "album_title": {
+                    "type": "string"
+                },
+                "artist_id": {
+                    "type": "string"
+                },
+                "artist_name": {
+                    "type": "string"
+                },
+                "cover_large": {
+                    "type": "string"
+                },
+                "cover_medium": {
+                    "type": "string"
+                },
+                "cover_small": {
+                    "type": "string"
+                },
+                "duration_ms": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "playable": {
+                    "type": "boolean"
+                },
+                "published_at": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
         "internal_modules_library.AddPlayHistoryRequest": {
             "type": "object",
             "required": [
@@ -14172,6 +16109,109 @@
                         "love",
                         "dislike"
                     ]
+                }
+            }
+        },
+        "internal_modules_realtime.DeviceRegisterRequest": {
+            "type": "object",
+            "required": [
+                "deviceId"
+            ],
+            "properties": {
+                "deviceId": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "minLength": 1
+                },
+                "deviceName": {
+                    "type": "string",
+                    "maxLength": 100
+                },
+                "deviceType": {
+                    "type": "string",
+                    "enum": [
+                        "phone",
+                        "web",
+                        "desktop",
+                        "tv",
+                        "speaker"
+                    ]
+                }
+            }
+        },
+        "internal_modules_realtime.DeviceResponse": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "deviceId": {
+                    "type": "string"
+                },
+                "deviceName": {
+                    "type": "string"
+                },
+                "deviceType": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "lastSeenAt": {
+                    "type": "string"
+                },
+                "online": {
+                    "type": "boolean"
+                },
+                "revokedAt": {
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_modules_realtime.DevicesListResponse": {
+            "type": "object",
+            "properties": {
+                "devices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_modules_realtime.DeviceResponse"
+                    }
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_modules_realtime.RevokeAllDevicesResponse": {
+            "type": "object",
+            "properties": {
+                "revoked": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_modules_realtime.RevokeDeviceRequest": {
+            "type": "object",
+            "required": [
+                "deviceId"
+            ],
+            "properties": {
+                "deviceId": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_modules_realtime.TicketResponse": {
+            "type": "object",
+            "properties": {
+                "expiresIn": {
+                    "type": "integer"
+                },
+                "ticket": {
+                    "type": "string"
                 }
             }
         },
