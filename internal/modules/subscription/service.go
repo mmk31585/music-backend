@@ -224,10 +224,13 @@ func (s *Service) publishSubscriptionPurchased(
 }
 
 func mapPlan(plan Plan) PlanResponse {
-	var features []string
+	features := make([]string, 0)
 
 	if len(plan.Features) > 0 {
 		_ = json.Unmarshal(plan.Features, &features)
+	}
+	if features == nil {
+		features = make([]string, 0)
 	}
 
 	return PlanResponse{

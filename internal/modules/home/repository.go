@@ -512,7 +512,7 @@ func (r *Repository) UpdateFeatured(ctx context.Context, id string, updates map[
 	if len(updates) == 0 {
 		return r.GetFeaturedByID(ctx, id)
 	}
-	updates["updated_at"] = "NOW()"
+	updates["updated_at"] = time.Now().UTC()
 
 	setParts := []string{}
 	args := []any{}

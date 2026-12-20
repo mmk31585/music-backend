@@ -29,6 +29,11 @@ func (h *Handler) GetStatus(c *gin.Context) {
 
 	status := CacheStatus{Connected: false}
 
+	if h.rdb == nil {
+		c.JSON(http.StatusOK, status)
+		return
+	}
+
 	// Ping to check connectivity
 	if err := h.rdb.Ping(ctx).Err(); err != nil {
 		c.JSON(http.StatusOK, status)
@@ -56,6 +61,14 @@ func (h *Handler) GetStatus(c *gin.Context) {
 // FlushCache flushes all keys from the Redis cache.
 func (h *Handler) FlushCache(c *gin.Context) {
 	ctx := c.Request.Context()
+
+	if h.rdb == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{
+			"success": false,
+			"message": "cache server unavailable",
+		})
+		return
+	}
 
 	if err := h.rdb.FlushDB(ctx).Err(); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{

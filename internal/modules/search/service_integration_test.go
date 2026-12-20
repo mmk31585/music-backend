@@ -23,7 +23,7 @@ func TestSearch_WithMockOS_HappyPath(t *testing.T) {
 	client := newOSClientForTest(t, ts.URL)
 	svc := NewService(client.Client(), nil)
 
-	resp, err := svc.Search(context.Background(), "test query", 10)
+	resp, err := svc.Search(context.Background(), "test query", 10, "")
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 
@@ -61,7 +61,7 @@ func TestSearch_WithMockOS_EmptyResults(t *testing.T) {
 	client := newOSClientForTest(t, ts.URL)
 	svc := NewService(client.Client(), nil)
 
-	resp, err := svc.Search(context.Background(), "nonexistent", 10)
+	resp, err := svc.Search(context.Background(), "nonexistent", 10, "")
 	require.NoError(t, err)
 	assert.Empty(t, resp.Tracks)
 	assert.Empty(t, resp.Albums)
@@ -86,7 +86,7 @@ func TestSearch_WithMockOS_RankedQueryBuilt(t *testing.T) {
 	client := newOSClientForTest(t, ts.URL)
 	svc := NewService(client.Client(), nil)
 
-	_, err := svc.Search(context.Background(), "hello world", 10)
+	_, err := svc.Search(context.Background(), "hello world", 10, "")
 	require.NoError(t, err)
 
 	// Find the track search body (contains "title^3" field)
@@ -118,7 +118,7 @@ func TestSearch_WithMockOS_ServerError(t *testing.T) {
 	client := newOSClientForTest(t, ts.URL)
 	svc := NewService(client.Client(), nil)
 
-	resp, err := svc.Search(context.Background(), "test", 10)
+	resp, err := svc.Search(context.Background(), "test", 10, "")
 	require.NoError(t, err)
 	require.Empty(t, resp.Tracks)
 	require.Empty(t, resp.Albums)

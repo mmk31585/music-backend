@@ -107,6 +107,10 @@ func (h *Handler) Create(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid input"})
 		return
 	}
+	if errors.Is(err, common.ErrForeignKey) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid media reference"})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("failed to create artist: %v", err)})
 		return

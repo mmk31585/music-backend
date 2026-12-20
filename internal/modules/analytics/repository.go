@@ -342,7 +342,6 @@ func (r *Repository) GetOverview(ctx context.Context) (Overview, error) {
 			(SELECT COUNT(*) FROM tracks) AS total_tracks,
 			(SELECT COUNT(*) FROM users) AS total_users,
 			(SELECT COUNT(*) FROM albums) AS total_albums,
-			(SELECT COUNT(*) FROM listening_history WHERE played_at >= NOW() - INTERVAL '24 hours') AS active_users_last_24h,
 			COALESCE((
 				SELECT COUNT(DISTINCT user_id)
 				FROM listening_history
