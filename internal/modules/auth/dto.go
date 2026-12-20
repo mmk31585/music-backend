@@ -39,9 +39,11 @@ type MeResponse struct {
 type AdminUserItem struct {
 	ID            string     `json:"id"`
 	Email         string     `json:"email"`
+	Phone         *string    `json:"phone,omitempty"`
 	Username      string     `json:"username"`
 	DisplayName   string     `json:"display_name"`
 	Role          string     `json:"role"`
+	Status        string     `json:"status,omitempty"`
 	IsActive      bool       `json:"is_active"`
 	EmailVerified bool       `json:"email_verified"`
 	AvatarURL     *string    `json:"avatar_url,omitempty"`

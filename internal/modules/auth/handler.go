@@ -241,6 +241,14 @@ func (h *Handler) AdminListUsers(c *gin.Context) {
 	if search := c.Query("search"); search != "" {
 		params.Search = search
 	}
+	if role := strings.TrimSpace(c.Query("role")); role != "" {
+		params.Role = role
+	}
+	if isActiveStr := strings.TrimSpace(c.Query("is_active")); isActiveStr != "" {
+		if active, err := strconv.ParseBool(isActiveStr); err == nil {
+			params.IsActive = &active
+		}
+	}
 
 	result, err := h.service.AdminListUsers(c.Request.Context(), params)
 	if err != nil {
@@ -344,6 +352,11 @@ func (h *Handler) AdminDeleteUser(c *gin.Context) {
 	id := c.Param("id")
 	if id == "" {
 		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "user id is required", nil))
+		return
+	}
+
+	if actorID := UserIDFromContext(c); actorID != "" && actorID == id {
+		response.Error(c, apperrors.New(http.StatusForbidden, apperrors.CodeForbidden, "cannot delete your own account", nil))
 		return
 	}
 

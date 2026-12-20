@@ -93,8 +93,10 @@ func (h *Handler) ListMyContributions(c *gin.Context) {
 }
 
 func (h *Handler) ListPending(c *gin.Context) {
+	contributionType := c.Query("type")
+	search := c.Query("q")
 	page, pageSize := parsePagination(c)
-	items, total, err := h.service.ListPending(c.Request.Context(), page, pageSize)
+	items, total, err := h.service.ListPendingFiltered(c.Request.Context(), contributionType, search, page, pageSize)
 	if err != nil {
 		h.handleError(c, err)
 		return

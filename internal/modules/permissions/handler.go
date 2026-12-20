@@ -41,6 +41,21 @@ func (h *Handler) ListPermissions(c *gin.Context) error {
 	return nil
 }
 
+func (h *Handler) resolveRoleID(c *gin.Context) (int64, error) {
+	param := c.Param("slug")
+	if param == "" {
+		return 0, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "role identifier is required", nil)
+	}
+	if id, err := strconv.ParseInt(param, 10, 64); err == nil {
+		return id, nil
+	}
+	role, err := h.svc.GetRole(c.Request.Context(), param)
+	if err != nil {
+		return 0, err
+	}
+	return role.ID, nil
+}
+
 // --- Role Endpoints ---
 
 func (h *Handler) ListRoles(c *gin.Context) error {
@@ -48,7 +63,21 @@ func (h *Handler) ListRoles(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	response.Success(c, http.StatusOK, "roles retrieved", roles)
+	result := make([]RoleWithPermissions, len(roles))
+	for i, role := range roles {
+		perms, err := h.svc.GetRolePermissions(c.Request.Context(), role.Slug)
+		if err != nil {
+			perms = make([]string, 0)
+		}
+		if perms == nil {
+			perms = make([]string, 0)
+		}
+		result[i] = RoleWithPermissions{
+			Role:        role,
+			Permissions: perms,
+		}
+	}
+	response.Success(c, http.StatusOK, "roles retrieved", result)
 	return nil
 }
 
@@ -62,6 +91,9 @@ func (h *Handler) GetRole(c *gin.Context) error {
 	perms, err := h.svc.GetRolePermissions(c.Request.Context(), slug)
 	if err != nil {
 		return err
+	}
+	if perms == nil {
+		perms = make([]string, 0)
 	}
 
 	response.Success(c, http.StatusOK, "role retrieved", RoleWithPermissions{
@@ -94,10 +126,9 @@ func (h *Handler) CreateRole(c *gin.Context) error {
 }
 
 func (h *Handler) UpdateRole(c *gin.Context) error {
-	idStr := c.Param("id")
-	id, err := strconv.ParseInt(idStr, 10, 64)
+	id, err := h.resolveRoleID(c)
 	if err != nil {
-		return apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid role ID", nil)
+		return err
 	}
 
 	var req UpdateRoleRequest
@@ -122,21 +153,22 @@ func (h *Handler) UpdateRole(c *gin.Context) error {
 	if err := h.svc.UpdateRole(c.Request.Context(), id, updates); err != nil {
 		return err
 	}
+	h.svc.InvalidateAll()
 
 	response.Success(c, http.StatusOK, "role updated", struct{}{})
 	return nil
 }
 
 func (h *Handler) DeleteRole(c *gin.Context) error {
-	idStr := c.Param("id")
-	id, err := strconv.ParseInt(idStr, 10, 64)
+	id, err := h.resolveRoleID(c)
 	if err != nil {
-		return apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid role ID", nil)
+		return err
 	}
 
 	if err := h.svc.DeleteRole(c.Request.Context(), id); err != nil {
 		return err
 	}
+	h.svc.InvalidateAll()
 
 	response.Success(c, http.StatusOK, "role deleted", struct{}{})
 	return nil
@@ -152,6 +184,7 @@ func (h *Handler) SetRolePermissions(c *gin.Context) error {
 	if err := h.svc.SetRolePermissions(c.Request.Context(), slug, req.Permissions); err != nil {
 		return err
 	}
+	h.svc.InvalidateAll()
 
 	response.Success(c, http.StatusOK, "role permissions updated", struct{}{})
 	return nil
@@ -203,6 +236,9 @@ func (h *Handler) GetUserOverrides(c *gin.Context) error {
 	overrides, err := h.svc.GetUserOverrides(c.Request.Context(), userID)
 	if err != nil {
 		return err
+	}
+	if overrides == nil {
+		overrides = make([]UserPermissionOverride, 0)
 	}
 	response.Success(c, http.StatusOK, "user overrides retrieved", overrides)
 	return nil

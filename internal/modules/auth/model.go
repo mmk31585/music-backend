@@ -87,6 +87,8 @@ type ListUsersParams struct {
 	SortBy    string
 	SortOrder string
 	Search    string
+	Role      string
+	IsActive  *bool
 }
 
 type AuthUser struct {

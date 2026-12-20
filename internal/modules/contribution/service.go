@@ -72,11 +72,15 @@ func (s *Service) ListByUser(ctx context.Context, userID string, page, pageSize 
 }
 
 func (s *Service) ListPending(ctx context.Context, page, pageSize int) ([]Contribution, int, error) {
+	return s.ListPendingFiltered(ctx, "", "", page, pageSize)
+}
+
+func (s *Service) ListPendingFiltered(ctx context.Context, contributionType, search string, page, pageSize int) ([]Contribution, int, error) {
 	if pageSize < 1 || pageSize > 100 {
 		pageSize = 20
 	}
 	offset := (page - 1) * pageSize
-	return s.repo.ListPending(ctx, pageSize, offset)
+	return s.repo.ListPendingFiltered(ctx, contributionType, search, pageSize, offset)
 }
 
 func (s *Service) ListByStatus(ctx context.Context, status string, page, pageSize int) ([]Contribution, int, error) {

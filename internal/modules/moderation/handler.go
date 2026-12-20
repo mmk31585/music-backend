@@ -1,6 +1,7 @@
 package moderation
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -141,7 +142,14 @@ func (h *Handler) Resolve(c *gin.Context) {
 	status := c.DefaultQuery("status", "resolved")
 	note := c.DefaultQuery("note", "")
 	if err := h.service.ResolveReport(c.Request.Context(), reportID, moderatorID, status, note); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to resolve report"})
+		switch {
+		case errors.Is(err, ErrInvalidStatus), errors.Is(err, ErrInvalidID):
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		case errors.Is(err, ErrNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to resolve report"})
+		}
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true})
@@ -171,6 +179,10 @@ func (h *Handler) BulkAction(c *gin.Context) {
 		return
 	}
 	if err := h.service.BulkResolve(c.Request.Context(), req.IDs, moderatorID, req.Action, req.Note); err != nil {
+		if errors.Is(err, ErrInvalidStatus) || errors.Is(err, ErrInvalidID) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed bulk action"})
 		return
 	}

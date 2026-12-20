@@ -66,7 +66,7 @@ func (r *Repository) ListPermissions(ctx context.Context) ([]Permission, error) 
 	}
 	defer rows.Close()
 
-	var perms []Permission
+	perms := make([]Permission, 0)
 	for rows.Next() {
 		var p Permission
 		if err := rows.Scan(&p.ID, &p.Slug, &p.Category, &p.Label, &p.Description, &p.IsActive, &p.CreatedAt, &p.UpdatedAt); err != nil {
@@ -111,7 +111,7 @@ func (r *Repository) ListRoles(ctx context.Context) ([]Role, error) {
 	}
 	defer rows.Close()
 
-	var roles []Role
+	roles := make([]Role, 0)
 	for rows.Next() {
 		var role Role
 		if err := rows.Scan(&role.ID, &role.Slug, &role.Label, &role.Description, &role.HierarchyLevel, &role.IsSystemRole, &role.IsActive, &role.CreatedAt, &role.UpdatedAt); err != nil {
@@ -267,7 +267,7 @@ func (r *Repository) GetRolePermissions(ctx context.Context, roleID int64) ([]st
 	}
 	defer rows.Close()
 
-	var slugs []string
+	slugs := make([]string, 0)
 	for rows.Next() {
 		var slug string
 		if err := rows.Scan(&slug); err != nil {
@@ -292,13 +292,12 @@ func (r *Repository) SetRolePermissions(ctx context.Context, roleID int64, permi
 
 	// Insert new
 	if len(permissionSlugs) > 0 {
-		for i, slug := range permissionSlugs {
-			query := fmt.Sprintf(`
-				INSERT INTO role_permissions (role_id, permission_id)
-				SELECT $1, id FROM permissions WHERE slug = $%d
-			`, i+2)
-			args := append([]any{roleID}, any(slug))
-			if _, err := tx.Exec(ctx, query, args...); err != nil {
+		const insertQuery = `
+			INSERT INTO role_permissions (role_id, permission_id)
+			SELECT $1, id FROM permissions WHERE slug = $2
+		`
+		for _, slug := range permissionSlugs {
+			if _, err := tx.Exec(ctx, insertQuery, roleID, slug); err != nil {
 				return err
 			}
 		}

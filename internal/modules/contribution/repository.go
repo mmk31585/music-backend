@@ -128,26 +128,45 @@ func (r *Repository) ListByUser(ctx context.Context, userID string, limit, offse
 }
 
 func (r *Repository) ListPending(ctx context.Context, limit, offset int) ([]Contribution, int, error) {
-	countQuery := `SELECT COUNT(*) FROM contributions WHERE status = 'pending' OR status = 'needs_review'`
+	return r.ListPendingFiltered(ctx, "", "", limit, offset)
+}
+
+func (r *Repository) ListPendingFiltered(ctx context.Context, contributionType, search string, limit, offset int) ([]Contribution, int, error) {
+	args := []any{}
+	where := "(c.status = 'pending' OR c.status = 'needs_review')"
+
+	if contributionType != "" {
+		where += " AND c.contribution_type = $" + strconv.Itoa(len(args)+1)
+		args = append(args, contributionType)
+	}
+	if search != "" {
+		where += " AND (c.summary ILIKE $" + strconv.Itoa(len(args)+1) + " OR u.username ILIKE $" + strconv.Itoa(len(args)+1) + ")"
+		args = append(args, "%"+search+"%")
+	}
+
+	countQuery := `SELECT COUNT(*) FROM contributions c LEFT JOIN users u ON u.id = c.contributor_id WHERE ` + where
 	var total int
-	if err := r.db.QueryRowContext(ctx, countQuery).Scan(&total); err != nil {
+	if err := r.db.QueryRowContext(ctx, countQuery, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
-	query := `SELECT id, contributor_id, contribution_type, target_type, target_id, locale, data, summary, status, ai_verdict, ai_confidence, ai_reason, moderator_id, moderator_note, version, is_minor, xp_awarded, created_at, decided_at, applied_at, updated_at FROM contributions WHERE status = 'pending' OR status = 'needs_review' ORDER BY created_at ASC LIMIT $1 OFFSET $2`
-	rows, err := r.db.QueryContext(ctx, query, limit, offset)
+	query := `SELECT c.id, c.contributor_id, c.contribution_type, c.target_type, c.target_id, c.locale, c.data, c.summary, c.status, c.ai_verdict, c.ai_confidence, c.ai_reason, c.moderator_id, c.moderator_note, c.version, c.is_minor, c.xp_awarded, c.created_at, c.decided_at, c.applied_at, c.updated_at, u.username, u.avatar_url FROM contributions c LEFT JOIN users u ON u.id = c.contributor_id WHERE ` + where + ` ORDER BY c.created_at ASC LIMIT $` + strconv.Itoa(len(args)+1) + ` OFFSET $` + strconv.Itoa(len(args)+2)
+	args = append(args, limit, offset)
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer rows.Close()
 
-	var items []Contribution
+	items := make([]Contribution, 0)
 	for rows.Next() {
 		var c Contribution
 		if err := rows.Scan(&c.ID, &c.ContributorID, &c.ContributionType, &c.TargetType, &c.TargetID,
 			&c.Locale, &c.Data, &c.Summary, &c.Status, &c.AIVerdict, &c.AIConfidence, &c.AIReason,
 			&c.ModeratorID, &c.ModeratorNote, &c.Version, &c.IsMinor, &c.XPAwarded,
 			&c.CreatedAt, &c.DecidedAt, &c.AppliedAt, &c.UpdatedAt,
+			&c.ContributorUsername, &c.ContributorAvatarURL,
 		); err != nil {
 			return nil, 0, err
 		}
@@ -237,8 +256,8 @@ func (r *Repository) Review(ctx context.Context, id, moderatorID string, action,
 	}
 	defer tx.Rollback()
 
-	var currentStatus string
-	err = tx.QueryRowContext(ctx, `SELECT status FROM contributions WHERE id = $1 FOR UPDATE`, id).Scan(&currentStatus)
+	var currentStatus, contributionType string
+	err = tx.QueryRowContext(ctx, `SELECT status, contribution_type FROM contributions WHERE id = $1 FOR UPDATE`, id).Scan(&currentStatus, &contributionType)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Contribution{}, ErrContributionNotFound
@@ -265,23 +284,27 @@ func (r *Repository) Review(ctx context.Context, id, moderatorID string, action,
 
 	xpReward := 0
 	if action == "approve" {
-		switch currentStatus {
+		switch contributionType {
 		case "lyrics":
 			xpReward = 50
 		case "translation":
 			xpReward = 30
-		case "credits":
+		case "album_art":
+			xpReward = 25
+		case "credits", "bio":
 			xpReward = 20
+		case "metadata":
+			xpReward = 15
 		default:
 			xpReward = 10
 		}
 	}
 
 	err = tx.QueryRowContext(ctx, `
-		UPDATE contributions SET status = $1, moderator_id = $2, moderator_note = $3, decided_at = $4, applied_at = $5, version = $6, xp_awarded = $7, updated_at = $4
-		WHERE id = $8
+		UPDATE contributions SET status = $1, moderator_id = $2, moderator_note = $3, decided_at = $4, version = $5, xp_awarded = $6, updated_at = $4
+		WHERE id = $7
 		RETURNING id, contributor_id, contribution_type, target_type, target_id, locale, data, summary, status, ai_verdict, ai_confidence, ai_reason, moderator_id, moderator_note, version, is_minor, xp_awarded, created_at, decided_at, applied_at, updated_at
-	`, newStatus, moderatorID, notePtr, now, now, version, xpReward, id,
+	`, newStatus, moderatorID, notePtr, now, version, xpReward, id,
 	).Scan(&c.ID, &c.ContributorID, &c.ContributionType, &c.TargetType, &c.TargetID,
 		&c.Locale, &c.Data, &c.Summary, &c.Status, &c.AIVerdict, &c.AIConfidence, &c.AIReason,
 		&c.ModeratorID, &c.ModeratorNote, &c.Version, &c.IsMinor, &c.XPAwarded,
@@ -430,11 +453,11 @@ func (r *Repository) ApplyToTarget(ctx context.Context, contribution Contributio
 		var column string
 		switch TargetType(contribution.TargetType) {
 		case TargetTypeTrack:
-			table, column = "tracks", "cover_media_id"
+			table, column = "tracks", "cover_url"
 		case TargetTypeAlbum:
-			table, column = "albums", "cover_media_id"
+			table, column = "albums", "cover_url"
 		case TargetTypeArtist:
-			table, column = "artists", "avatar_media_id"
+			table, column = "artists", "avatar_url"
 		default:
 			return ErrCannotApply
 		}

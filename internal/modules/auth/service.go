@@ -816,9 +816,11 @@ func toAdminUserItem(user User) AdminUserItem {
 	return AdminUserItem{
 		ID:            user.ID,
 		Email:         user.Email,
+		Phone:         user.Phone,
 		Username:      user.Username,
 		DisplayName:   user.DisplayName,
 		Role:          user.Role,
+		Status:        user.Status,
 		IsActive:      user.IsActive,
 		EmailVerified: verified,
 		AvatarURL:     user.AvatarURL,

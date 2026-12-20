@@ -2,10 +2,21 @@ package moderation
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+var (
+	ErrInvalidStatus = errors.New("invalid moderation status")
+	ErrInvalidID     = errors.New("invalid report id")
+	ErrNotFound      = errors.New("report not found")
+)
+
+func isValidResolutionStatus(status string) bool {
+	return status == "resolved" || status == "dismissed"
+}
 
 type Service struct {
 	repo *Repository
@@ -55,49 +66,62 @@ func (s *Service) GetReportByID(ctx context.Context, id string) (*ContentReport,
 }
 
 func (s *Service) ResolveReport(ctx context.Context, reportID, moderatorID, status, note string) error {
-	rid, _ := uuid.Parse(reportID)
-	mid, _ := uuid.Parse(moderatorID)
+	if !isValidResolutionStatus(status) {
+		return ErrInvalidStatus
+	}
+	rid, err := uuid.Parse(reportID)
+	if err != nil {
+		return ErrInvalidID
+	}
+	mid, err := uuid.Parse(moderatorID)
+	if err != nil {
+		return ErrInvalidID
+	}
 
 	prev, err := s.repo.GetReportByID(ctx, rid)
-	if err != nil {
-		prev = nil
+	if err != nil || prev == nil {
+		return ErrNotFound
 	}
 
-	var prevStatus string
-	if prev != nil {
-		prevStatus = prev.Status
-	}
+	prevStatus := prev.Status
 
 	if err := s.repo.ResolveReport(ctx, rid, mid, status, note); err != nil {
 		return err
 	}
 
 	action := ModerationAction{
-		ID:          uuid.New(),
-		ReportID:    &rid,
-		ModeratorID: mid,
-		Action:      status,
-		TargetID:    prev.TargetID,
-		TargetType:  prev.TargetType,
-		NewStatus:   &status,
-		Note:        &note,
-		CreatedAt:   time.Now().UTC(),
-	}
-	if prev != nil && prevStatus != "" {
-		action.PreviousStatus = &prevStatus
+		ID:             uuid.New(),
+		ReportID:       &rid,
+		ModeratorID:    mid,
+		Action:         status,
+		TargetID:       prev.TargetID,
+		TargetType:     prev.TargetType,
+		PreviousStatus: &prevStatus,
+		NewStatus:      &status,
+		Note:           &note,
+		CreatedAt:      time.Now().UTC(),
 	}
 
 	return s.repo.CreateAction(ctx, action)
 }
 
 func (s *Service) BulkResolve(ctx context.Context, ids []string, moderatorID, status, note string) error {
-	mid, _ := uuid.Parse(moderatorID)
+	if !isValidResolutionStatus(status) {
+		return ErrInvalidStatus
+	}
+	mid, err := uuid.Parse(moderatorID)
+	if err != nil {
+		return ErrInvalidID
+	}
 	uids := make([]uuid.UUID, 0, len(ids))
 	for _, id := range ids {
 		uid, err := uuid.Parse(id)
 		if err == nil {
 			uids = append(uids, uid)
 		}
+	}
+	if len(uids) == 0 {
+		return ErrInvalidID
 	}
 	if err := s.repo.BulkResolve(ctx, uids, mid, status, note); err != nil {
 		return err

@@ -620,8 +620,18 @@ func (r *Repository) ListUsers(ctx context.Context, params ListUsersParams) ([]U
 	argIdx := 1
 
 	if params.Search != "" {
-		where += fmt.Sprintf(" AND (email ILIKE $%d OR username ILIKE $%d OR display_name ILIKE $%d)", argIdx, argIdx, argIdx)
+		where += fmt.Sprintf(" AND (COALESCE(email, '') ILIKE $%d OR COALESCE(phone, '') ILIKE $%d OR username ILIKE $%d OR display_name ILIKE $%d)", argIdx, argIdx, argIdx, argIdx)
 		args = append(args, "%"+params.Search+"%")
+		argIdx++
+	}
+	if params.Role != "" {
+		where += fmt.Sprintf(" AND role = $%d", argIdx)
+		args = append(args, params.Role)
+		argIdx++
+	}
+	if params.IsActive != nil {
+		where += fmt.Sprintf(" AND is_active = $%d", argIdx)
+		args = append(args, *params.IsActive)
 		argIdx++
 	}
 
