@@ -30,15 +30,15 @@ type RepositoryInterface interface {
 	CreateUserWithPhone(ctx context.Context, user User) (User, error)
 	CreateSession(ctx context.Context, userID string, refreshToken string, userAgent *string, ipAddress *string, expiresAt time.Time) (string, error)
 	FindValidSessionByRefreshToken(ctx context.Context, refreshToken string) (AuthSession, error)
-	RevokeSessionByRefreshToken(ctx context.Context, refreshToken string) error
+	RevokeSessionByRefreshToken(ctx context.Context, refreshToken string) (string, error)
 	RevokeSessionByID(ctx context.Context, sessionID string) (bool, error)
 	RotateSession(ctx context.Context, sessionID string, newRefreshToken string, userAgent *string, ipAddress *string, expiresAt time.Time) (string, bool, error)
 	CreateSessionWithFamily(ctx context.Context, userID, refreshToken, deviceID, deviceName, platform, userAgent, ip, maskedIP string, expiresAt time.Time, tokenFamilyID *string) (string, error)
 	FindSessionByID(ctx context.Context, sessionID string) (AuthSession, error)
 	FindSessionByRefreshTokenAny(ctx context.Context, refreshToken string) (AuthSession, error)
 	RevokeSession(ctx context.Context, sessionID string, reason string) (bool, error)
-	RevokeAllSessionsForUser(ctx context.Context, userID string, reason string) (int64, error)
-	RevokeTokenFamily(ctx context.Context, tokenFamilyID string, reason string) (int64, error)
+	RevokeAllSessionsForUser(ctx context.Context, userID string, reason string) ([]string, error)
+	RevokeTokenFamily(ctx context.Context, tokenFamilyID string, reason string) ([]string, error)
 	UpdateLastUsed(ctx context.Context, sessionID string) error
 	ListSessionsForUser(ctx context.Context, userID string) ([]AuthSession, error)
 	CountActiveSessions(ctx context.Context, userID string) (int, error)
@@ -142,16 +142,16 @@ func (r *Repository) FindUserByPhone(ctx context.Context, phone string) (User, e
 	return r.scanUser(r.db.QueryRow(ctx, query, phone))
 }
 
-// CreateUserWithPhone atomically creates a user with only a phone number, or
-// returns the existing user if the phone is already registered. Because the
-// unique index on phone is partial (WHERE phone IS NOT NULL), ON CONFLICT
-// cannot target it directly; we fall back to SELECT on unique violation.
+// CreateUserWithPhone creates a new phone-only user with NULL email and
+// password_hash (avoiding unique-constraint collisions on empty email strings).
+// Returns ErrUsernameTaken on username conflicts and ErrPhoneAlreadyRegistered
+// on phone conflicts.
 func (r *Repository) CreateUserWithPhone(ctx context.Context, user User) (User, error) {
 	phone := ""
 	if user.Phone != nil {
 		phone = *user.Phone
 	}
-	username := strings.TrimSpace(user.Username)
+	username := strings.ToLower(strings.TrimSpace(user.Username))
 	if username == "" {
 		username = "user_" + phone
 	}
@@ -159,37 +159,32 @@ func (r *Repository) CreateUserWithPhone(ctx context.Context, user User) (User, 
 	if displayName == "" {
 		displayName = username
 	}
+	role := strings.TrimSpace(user.Role)
+	if role == "" || role == "user" {
+		role = UserRoleListener
+	}
 	query := `
 		INSERT INTO users (phone, email, username, display_name, password_hash, phone_verified_at, status, role)
-		VALUES ($1, '', $2, $3, '', NOW(), 'active', 'user')
+		VALUES ($1, NULL, $2, $3, NULL, NOW(), 'active', $4)
 		RETURNING id, email, username, display_name, password_hash, avatar_url, role, is_active, email_verified_at, phone, phone_verified_at, status, created_at, updated_at
 	`
 
-	var created User
-	err := r.db.QueryRow(ctx, query, phone, username, displayName).Scan(
-		&created.ID,
-		&created.Email,
-		&created.Username,
-		&created.DisplayName,
-		&created.PasswordHash,
-		&created.AvatarURL,
-		&created.Role,
-		&created.IsActive,
-		&created.EmailVerifiedAt,
-		&created.Phone,
-		&created.PhoneVerifiedAt,
-		&created.Status,
-		&created.CreatedAt,
-		&created.UpdatedAt,
-	)
+	created, err := r.scanUser(r.db.QueryRow(ctx, query, phone, username, displayName, role))
 	if err == nil {
 		return created, nil
 	}
-	if !isUniqueViolation(err) {
-		return User{}, err
+	if isUniqueViolation(err) {
+		constraint := uniqueViolationConstraint(err)
+		switch {
+		case strings.Contains(constraint, "username"):
+			return User{}, ErrUsernameTaken()
+		case strings.Contains(constraint, "phone"):
+			return User{}, ErrPhoneAlreadyRegistered()
+		default:
+			return User{}, apperrors.New(http.StatusConflict, apperrors.CodeConflict, "account already exists", nil)
+		}
 	}
-	// Another transaction already inserted this phone; return that user.
-	return r.FindUserByPhone(ctx, phone)
+	return User{}, err
 }
 
 // BeginTx starts a new database transaction.
@@ -207,8 +202,8 @@ func (r *Repository) CreateSession(
 ) (string, error) {
 	sessionID := uuid.NewString()
 	query := `
-		INSERT INTO auth_sessions (id, user_id, refresh_token_hash, user_agent, ip_address, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO auth_sessions (id, user_id, refresh_token_hash, user_agent, ip_address, expires_at, token_family_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $1)
 	`
 
 	_, err := r.db.Exec(ctx, query,
@@ -259,16 +254,24 @@ func (r *Repository) FindValidSessionByRefreshToken(ctx context.Context, refresh
 	return session, nil
 }
 
-func (r *Repository) RevokeSessionByRefreshToken(ctx context.Context, refreshToken string) error {
+func (r *Repository) RevokeSessionByRefreshToken(ctx context.Context, refreshToken string) (string, error) {
 	query := `
 		UPDATE auth_sessions
-		SET revoked_at = NOW()
+		SET revoked_at = NOW(), revoked_reason = COALESCE(revoked_reason, 'logout')
 		WHERE refresh_token_hash = $1
 		  AND revoked_at IS NULL
+		RETURNING id
 	`
 
-	_, err := r.db.Exec(ctx, query, HashToken(refreshToken))
-	return err
+	var sessionID string
+	err := r.db.QueryRow(ctx, query, HashToken(refreshToken)).Scan(&sessionID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return sessionID, nil
 }
 
 func (r *Repository) RevokeSessionByID(ctx context.Context, sessionID string) (bool, error) {
@@ -286,9 +289,9 @@ func (r *Repository) RevokeSessionByID(ctx context.Context, sessionID string) (b
 	return tag.RowsAffected() > 0, nil
 }
 
-// RotateSession atomically revokes the old session and creates a new one
-// within a single transaction. Returns the new session ID and false if the
-// session was already revoked.
+// RotateSession atomically locks and revokes the old session, creates its
+// successor within the same token family, and records replaced_by in a single
+// transaction. Returns rotated=false if the session was already revoked or expired.
 func (r *Repository) RotateSession(
 	ctx context.Context,
 	sessionID string,
@@ -303,28 +306,42 @@ func (r *Repository) RotateSession(
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// Revoke the old session.
-	tag, err := tx.Exec(ctx, `
-		UPDATE auth_sessions
-		SET revoked_at = NOW()
+	// Lock the old session row so concurrent refreshes serialize cleanly.
+	var userID, familyID string
+	err = tx.QueryRow(ctx, `
+		SELECT user_id, COALESCE(token_family_id, id)
+		FROM auth_sessions
 		WHERE id = $1
 		  AND revoked_at IS NULL
-	`, sessionID)
+		  AND expires_at > NOW()
+		FOR UPDATE
+	`, sessionID).Scan(&userID, &familyID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
 	if err != nil {
 		return "", false, err
 	}
-	if tag.RowsAffected() == 0 {
-		return "", false, nil
-	}
 
-	// Create the new session, copying user_id from the revoked session.
+	// Insert the successor session first so the replaced_by FK is satisfied.
 	newSessionID = uuid.NewString()
 	_, err = tx.Exec(ctx, `
-		INSERT INTO auth_sessions (id, user_id, refresh_token_hash, user_agent, ip_address, expires_at)
-		SELECT $1, user_id, $2, $3, $4, $5
-		FROM auth_sessions
-		WHERE id = $6
-	`, newSessionID, HashToken(newRefreshToken), userAgent, ipAddress, expiresAt, sessionID)
+		INSERT INTO auth_sessions (id, user_id, refresh_token_hash, user_agent, ip_address, expires_at, token_family_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+	`, newSessionID, userID, HashToken(newRefreshToken), userAgent, ipAddress, expiresAt, familyID)
+	if err != nil {
+		return "", false, err
+	}
+
+	// Mark the old session revoked and linked to its successor.
+	_, err = tx.Exec(ctx, `
+		UPDATE auth_sessions
+		SET revoked_at = NOW(),
+		    revoked_reason = 'rotated',
+		    replaced_by = $2,
+		    token_family_id = COALESCE(token_family_id, $3)
+		WHERE id = $1
+	`, sessionID, newSessionID, familyID)
 	if err != nil {
 		return "", false, err
 	}
@@ -418,33 +435,56 @@ func (r *Repository) RevokeSession(ctx context.Context, sessionID string, reason
 	return tag.RowsAffected() > 0, nil
 }
 
-// RevokeAllSessionsForUser revokes all active sessions for a user.
-func (r *Repository) RevokeAllSessionsForUser(ctx context.Context, userID string, reason string) (int64, error) {
-	tag, err := r.db.Exec(ctx, `
+// RevokeAllSessionsForUser revokes all active sessions for a user and returns
+// the revoked session IDs so callers can propagate them to Redis.
+func (r *Repository) RevokeAllSessionsForUser(ctx context.Context, userID string, reason string) ([]string, error) {
+	rows, err := r.db.Query(ctx, `
 		UPDATE auth_sessions
 		SET revoked_at = NOW(), revoked_reason = $2
 		WHERE user_id = $1
 		  AND revoked_at IS NULL
+		RETURNING id
 	`, userID, reason)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return tag.RowsAffected(), nil
+	defer rows.Close()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // RevokeTokenFamily revokes all sessions in a token family (used on refresh
-// token reuse detection).
-func (r *Repository) RevokeTokenFamily(ctx context.Context, tokenFamilyID string, reason string) (int64, error) {
-	tag, err := r.db.Exec(ctx, `
+// token reuse detection) and returns the revoked session IDs.
+func (r *Repository) RevokeTokenFamily(ctx context.Context, tokenFamilyID string, reason string) ([]string, error) {
+	rows, err := r.db.Query(ctx, `
 		UPDATE auth_sessions
 		SET revoked_at = NOW(), revoked_reason = $2
 		WHERE token_family_id = $1
 		  AND revoked_at IS NULL
+		RETURNING id
 	`, tokenFamilyID, reason)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return tag.RowsAffected(), nil
+	defer rows.Close()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // UpdateLastUsed updates the last_used_at timestamp for a session.
@@ -628,16 +668,14 @@ func (r *Repository) ListUsers(ctx context.Context, params ListUsersParams) ([]U
 
 	users := make([]User, 0)
 	for rows.Next() {
-		var user User
-		err := rows.Scan(
-			&user.ID, &user.Email, &user.Username, &user.DisplayName,
-			&user.PasswordHash, &user.AvatarURL, &user.Role, &user.IsActive,
-			&user.EmailVerifiedAt, &user.CreatedAt, &user.UpdatedAt,
-		)
+		user, err := r.scanUser(rows)
 		if err != nil {
 			return nil, 0, err
 		}
 		users = append(users, user)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
 	}
 
 	return users, total, nil
@@ -647,18 +685,20 @@ func (r *Repository) ListUsers(ctx context.Context, params ListUsersParams) ([]U
 // dynamically referenced in UPDATE SET clauses. Any key not in this map is
 // rejected to prevent SQL injection via uncontrolled column names.
 var allowedUserUpdateColumns = map[string]string{
-	"role":           "role",
-	"is_active":      "is_active",
-	"status":         "status",
-	"email_verified": "email_verified_at",
-	"display_name":   "display_name",
-	"username":       "username",
-	"email":          "email",
-	"avatar_url":     "avatar_url",
-	"bio":            "bio",
-	"location":       "location",
-	"website":        "website",
-	"preferences":    "preferences",
+	"role":              "role",
+	"is_active":         "is_active",
+	"status":            "status",
+	"email_verified":    "email_verified_at",
+	"display_name":      "display_name",
+	"username":          "username",
+	"email":             "email",
+	"phone":             "phone",
+	"phone_verified_at": "phone_verified_at",
+	"avatar_url":        "avatar_url",
+	"bio":               "bio",
+	"location":          "location",
+	"website":           "website",
+	"preferences":       "preferences",
 }
 
 func (r *Repository) UpdateUser(ctx context.Context, id string, updates map[string]any) error {
@@ -706,7 +746,21 @@ func (r *Repository) UpdateUser(ctx context.Context, id string, updates map[stri
 	args = append(args, id)
 
 	_, err := r.db.Exec(ctx, query, args...)
-	return err
+	if err != nil {
+		if isUniqueViolation(err) {
+			constraint := uniqueViolationConstraint(err)
+			switch {
+			case strings.Contains(constraint, "phone"):
+				return ErrPhoneAlreadyRegistered()
+			case strings.Contains(constraint, "username"):
+				return ErrUsernameTaken()
+			default:
+				return apperrors.New(http.StatusConflict, apperrors.CodeConflict, "user field conflict", nil)
+			}
+		}
+		return err
+	}
+	return nil
 }
 
 // UpdateUserStatus sets the user's account status and keeps is_active in sync.
@@ -747,6 +801,14 @@ func isUniqueViolation(err error) bool {
 	}
 
 	return false
+}
+
+func uniqueViolationConstraint(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return strings.ToLower(pgErr.ConstraintName)
+	}
+	return ""
 }
 
 // ListAuditLogs returns paginated audit log entries with optional filters.

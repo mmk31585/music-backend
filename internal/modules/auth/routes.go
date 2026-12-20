@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"os"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -12,13 +11,14 @@ import (
 func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFunc, adminMW gin.HandlerFunc, rdb *redis.Client) {
 	rg.GET("/users/:id/profile", handler.GetPublicProfile)
 
-	auth := rg.Group("/auth")
+	authGroup := rg.Group("/auth")
 	{
-		auth.POST("/refresh", middleware.RateLimitIP(rdb, 5, time.Minute), middleware.RateLimitPhone(rdb, 5, time.Minute), handler.Refresh)
-		auth.POST("/logout", authMW, handler.Logout)
+		authGroup.POST("/refresh", middleware.RateLimitIP(rdb, 5, time.Minute), middleware.RateLimitPhone(rdb, 5, time.Minute), handler.Refresh)
+		authGroup.POST("/logout", authMW, handler.Logout)
+		authGroup.POST("/phone/link", authMW, middleware.RateLimitIP(rdb, 10, time.Minute), handler.LinkPhoneHandler)
 
 		// Protected routes
-		protected := auth.Group("/")
+		protected := authGroup.Group("/")
 		protected.Use(authMW)
 		protected.GET("/me", handler.Me)
 	}
@@ -46,22 +46,27 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFun
 		admin.GET("", handler.AdminListUsers)
 		admin.GET("/:id", handler.AdminGetUser)
 		admin.PATCH("/:id", handler.AdminUpdateUser)
+		admin.PATCH("/:id/status", handler.AdminUpdateStatusHandler)
+		admin.PATCH("/:id/role", handler.AdminChangeRoleHandler)
 		admin.DELETE("/:id", handler.AdminDeleteUser)
 	}
-}
 
-// RegisterOTPRoutes registers phone+OTP auth endpoints. They are only enabled
-// when AUTH_PHONE_OTP_ENABLED=true (gated by the caller).
-func RegisterOTPRoutes(rg *gin.RouterGroup, handler *Handler) {
-	otp := rg.Group("/auth/otp")
+	// Admin audit logs
+	adminAudit := rg.Group("/admin/audit-logs")
+	adminAudit.Use(authMW, adminMW)
 	{
-		otp.POST("/request", handler.RequestOTPHandler)
-		otp.POST("/verify", handler.VerifyOTPHandler)
-		otp.POST("/resend", handler.ResendOTPHandler)
+		adminAudit.GET("", handler.AdminAuditLogsHandler)
 	}
 }
 
-// PhoneOTPEnabled reports whether phone+OTP auth is enabled via env.
-func PhoneOTPEnabled() bool {
-	return os.Getenv("AUTH_PHONE_OTP_ENABLED") == "true"
+// RegisterOTPRoutes registers phone+OTP auth endpoints with per-IP HTTP rate
+// limiting.
+func RegisterOTPRoutes(rg *gin.RouterGroup, handler *Handler, rdb *redis.Client) {
+	otp := rg.Group("/auth/otp")
+	{
+		otp.POST("/request", middleware.RateLimitIP(rdb, 10, time.Minute), handler.RequestOTPHandler)
+		otp.POST("/verify", middleware.RateLimitIP(rdb, 15, time.Minute), handler.VerifyOTPHandler)
+		otp.POST("/resend", middleware.RateLimitIP(rdb, 10, time.Minute), handler.ResendOTPHandler)
+		otp.POST("/complete", middleware.RateLimitIP(rdb, 10, time.Minute), handler.CompleteAuthHandler)
+	}
 }

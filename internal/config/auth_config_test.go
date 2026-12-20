@@ -23,7 +23,6 @@ func setStrongJWTSecrets(t *testing.T) {
 func unsetAuthFlags(t *testing.T) {
 	t.Helper()
 	for _, k := range []string{
-		"AUTH_PHONE_OTP_ENABLED",
 		"AUTH_PASSWORD_LOGIN_ENABLED",
 		"AUTH_OTP_DEV_MODE",
 		"AUTH_OTP_PEPPER",
@@ -112,7 +111,6 @@ func TestLoadAuthConfig_OverrideFlags(t *testing.T) {
 	unsetAuthFlags(t)
 	setStrongJWTSecrets(t)
 
-	os.Setenv("AUTH_PHONE_OTP_ENABLED", "true")
 	os.Setenv("AUTH_PASSWORD_LOGIN_ENABLED", "false")
 	os.Setenv("AUTH_OTP_DEV_MODE", "true")
 	os.Setenv("APP_ENV", "development")
@@ -221,11 +219,10 @@ func TestLoadAuthConfig_InvalidSMSProviderPanics(t *testing.T) {
 	}, "SMS_PROVIDER other than fake/kavenegar must panic at startup")
 }
 
-func TestLoadAuthConfig_KavenegarMissingKeyPanicsWhenPhoneOTPEnabled(t *testing.T) {
+func TestLoadAuthConfig_KavenegarMissingKeyPanics(t *testing.T) {
 	unsetAuthFlags(t)
 	setStrongJWTSecrets(t)
 
-	os.Setenv("AUTH_PHONE_OTP_ENABLED", "true")
 	os.Setenv("SMS_PROVIDER", "kavenegar")
 	os.Setenv("KAVENEGAR_TEMPLATE", "template")
 	os.Setenv("KAVENEGAR_SENDER", "sender")
@@ -233,48 +230,33 @@ func TestLoadAuthConfig_KavenegarMissingKeyPanicsWhenPhoneOTPEnabled(t *testing.
 
 	assert.Panics(t, func() {
 		loadAuthConfig()
-	}, "missing KAVENEGAR_API_KEY must panic when phone OTP + kavenegar enabled")
+	}, "missing KAVENEGAR_API_KEY must panic when kavenegar enabled")
 }
 
-func TestLoadAuthConfig_KavenegarMissingTemplatePanicsWhenPhoneOTPEnabled(t *testing.T) {
+func TestLoadAuthConfig_KavenegarMissingTemplatePanics(t *testing.T) {
 	unsetAuthFlags(t)
 	setStrongJWTSecrets(t)
 
-	os.Setenv("AUTH_PHONE_OTP_ENABLED", "true")
 	os.Setenv("SMS_PROVIDER", "kavenegar")
 	os.Setenv("KAVENEGAR_API_KEY", "key")
 	os.Setenv("KAVENEGAR_SENDER", "sender")
 
 	assert.Panics(t, func() {
 		loadAuthConfig()
-	}, "missing KAVENEGAR_TEMPLATE must panic when phone OTP + kavenegar enabled")
+	}, "missing KAVENEGAR_TEMPLATE must panic when kavenegar enabled")
 }
 
-func TestLoadAuthConfig_KavenegarMissingSenderPanicsWhenPhoneOTPEnabled(t *testing.T) {
+func TestLoadAuthConfig_KavenegarMissingSenderPanics(t *testing.T) {
 	unsetAuthFlags(t)
 	setStrongJWTSecrets(t)
 
-	os.Setenv("AUTH_PHONE_OTP_ENABLED", "true")
 	os.Setenv("SMS_PROVIDER", "kavenegar")
 	os.Setenv("KAVENEGAR_API_KEY", "key")
 	os.Setenv("KAVENEGAR_TEMPLATE", "template")
 
 	assert.Panics(t, func() {
 		loadAuthConfig()
-	}, "missing KAVENEGAR_SENDER must panic when phone OTP + kavenegar enabled")
-}
-
-func TestLoadAuthConfig_KavenegarAllowedWithoutPhoneOTP(t *testing.T) {
-	unsetAuthFlags(t)
-	setStrongJWTSecrets(t)
-
-	// Phone OTP off: kavenegar with missing keys must not panic.
-	os.Setenv("SMS_PROVIDER", "kavenegar")
-
-	cfg := loadAuthConfig()
-
-	assert.Equal(t, "kavenegar", cfg.SMSProvider)
-	assert.Empty(t, cfg.KavenegarAPIKey)
+	}, "missing KAVENEGAR_SENDER must panic when kavenegar enabled")
 }
 
 // --- T-05 slice 1: limiter config tests ---

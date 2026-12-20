@@ -17,7 +17,7 @@ type RefreshRequest struct {
 
 type LogoutRequest struct {
 	RefreshToken string `json:"refreshToken" validate:"required"`
-	AccessToken  string `json:"accessToken" validate:"required"`
+	AccessToken  string `json:"accessToken,omitempty"`
 }
 
 type ForgotPasswordRequest struct {
@@ -57,7 +57,7 @@ type AdminListUsersResponse struct {
 }
 
 type AdminUpdateUserRequest struct {
-	Role          *string `json:"role"`
+	Role          *string `json:"role" validate:"omitempty,oneof=listener creator curator moderator admin"`
 	IsActive      *bool   `json:"is_active"`
 	EmailVerified *bool   `json:"email_verified"`
 }
@@ -68,7 +68,31 @@ type AdminUpdateStatusRequest struct {
 }
 
 type AdminChangeRoleRequest struct {
-	Role string `json:"role" validate:"required"`
+	Role string `json:"role" validate:"required,oneof=listener creator curator moderator admin"`
+}
+
+type SessionView struct {
+	ID         string     `json:"id"`
+	DeviceID   *string    `json:"deviceId,omitempty"`
+	DeviceName *string    `json:"deviceName,omitempty"`
+	Platform   *string    `json:"platform,omitempty"`
+	IPAddress  *string    `json:"ip,omitempty"`
+	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	IsCurrent  bool       `json:"isCurrent"`
+}
+
+type RevokedSessionsResponse struct {
+	Revoked int64 `json:"revoked"`
+}
+
+type PublicProfileResponse struct {
+	ID        string    `json:"id"`
+	Username  string    `json:"username"`
+	FullName  string    `json:"full_name"`
+	AvatarURL *string   `json:"avatar_url"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type LinkPhoneRequest struct {
@@ -116,7 +140,7 @@ type ChangePasswordRequest struct {
 type OtpRequestRequest struct {
 	Phone    string `json:"phone" validate:"required"`
 	DeviceID string `json:"deviceId,omitempty"`
-	Purpose  string `json:"purpose,omitempty" validate:"omitempty,len=5,oneof=login reset"`
+	Purpose  string `json:"purpose,omitempty" validate:"omitempty,oneof=login reset link"`
 }
 
 type OtpRequestResult struct {
@@ -133,21 +157,23 @@ type OtpResendRequest struct {
 type OtpVerifyRequest struct {
 	RequestID string `json:"requestId" validate:"required"`
 	Code      string `json:"code" validate:"required,len=6"`
-	Username  string `json:"username,omitempty"`
-}
-
-type OtpResponse struct {
-	RequestID   string `json:"requestId"`
-	ExpiresIn   int64  `json:"expiresIn"`
-	ResendAfter int64  `json:"resendAfter"`
 }
 
 type OtpVerifyResponse struct {
-	User         AuthUser `json:"user"`
-	IsNewUser    bool     `json:"isNewUser"`
-	SessionID    string   `json:"sessionId"`
-	AccessToken  string   `json:"access_token"`
-	RefreshToken string   `json:"refresh_token"`
-	TokenType    string   `json:"token_type"`
-	ExpiresIn    int64    `json:"expires_in"`
+	User                *AuthUser `json:"user,omitempty"`
+	IsNewUser           bool      `json:"isNewUser"`
+	RequiresCompletion  bool      `json:"requiresCompletion"`
+	CompletionToken     string    `json:"completionToken,omitempty"`
+	CompletionExpiresIn int64     `json:"completionExpiresIn,omitempty"`
+	SessionID           string    `json:"sessionId,omitempty"`
+	AccessToken         string    `json:"access_token,omitempty"`
+	RefreshToken        string    `json:"refresh_token,omitempty"`
+	TokenType           string    `json:"token_type,omitempty"`
+	ExpiresIn           int64     `json:"expires_in,omitempty"`
+}
+
+type OtpCompleteRequest struct {
+	CompletionToken string `json:"completionToken" validate:"required"`
+	Username        string `json:"username" validate:"required,min=3,max=32"`
+	DisplayName     string `json:"displayName,omitempty" validate:"omitempty,max=100"`
 }

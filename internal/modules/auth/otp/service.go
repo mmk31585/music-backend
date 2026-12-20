@@ -58,6 +58,11 @@ func (s *Service) FindRequest(ctx context.Context, requestID string) (*OTPReques
 	return s.repo.FindByID(ctx, nil, requestID)
 }
 
+// FindRequestsByPhone returns recent OTP requests for a phone number.
+func (s *Service) FindRequestsByPhone(ctx context.Context, phone string) ([]*OTPRequest, error) {
+	return s.repo.FindByPhone(ctx, nil, phone)
+}
+
 // Issue creates a new OTP request for (phone, purpose), returns the request ID
 // and the plaintext code exactly once (the caller is responsible for SMS
 // delivery). All previous active requests for (phone, purpose) are invalidated

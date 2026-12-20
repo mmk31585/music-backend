@@ -36,7 +36,6 @@ func init() {
 	os.Setenv("JWT_ACCESS_SECRET", "test-access-secret-32-bytes-long!!!")
 	os.Setenv("JWT_REFRESH_SECRET", "test-refresh-secret-32-bytes-long!!!")
 	os.Setenv("AUTH_OTP_PEPPER", "test-otp-pepper-32-bytes-long!!!")
-	os.Setenv("AUTH_PHONE_OTP_ENABLED", "true")
 	os.Setenv("AUTH_OTP_DEV_MODE", "true")
 	os.Setenv("AUTH_LIMITER_ENABLED", "false")
 	os.Setenv("AUTH_PASSWORD_LOGIN_ENABLED", "false")
@@ -58,7 +57,7 @@ func init() {
 	otpRouter := gin.New()
 	otpRouter.Use(gin.Recovery())
 	api := otpRouter.Group("/api/v1")
-	auth.RegisterOTPRoutes(api, cn.AuthHandler.WithOTPFlow(cn.OTPFlow, nil))
+	auth.RegisterOTPRoutes(api, cn.AuthHandler.WithOTPFlow(cn.OTPFlow, nil), nil)
 	integrationOTP = otpRouter
 
 	// Auth router with middleware for session tests.
@@ -84,15 +83,19 @@ type otpResp struct {
 	Success bool   `json:"success"`
 	Code    string `json:"code,omitempty"`
 	Data    struct {
-		RequestID    string        `json:"requestId"`
-		ExpiresIn    int64         `json:"expiresIn"`
-		ResendAfter  int64         `json:"resendAfter"`
-		User         auth.AuthUser `json:"user"`
-		IsNewUser    bool          `json:"isNewUser"`
-		AccessToken  string        `json:"access_token"`
-		RefreshToken string        `json:"refresh_token"`
-		TokenType    string        `json:"token_type"`
-		ExpiresInSec int64         `json:"expires_in"`
+		RequestID           string        `json:"requestId"`
+		ExpiresIn           int64         `json:"expiresIn"`
+		ResendAfter         int64         `json:"resendAfter"`
+		User                auth.AuthUser `json:"user"`
+		IsNewUser           bool          `json:"isNewUser"`
+		RequiresCompletion  bool          `json:"requiresCompletion"`
+		CompletionToken     string        `json:"completionToken"`
+		CompletionExpiresIn int64         `json:"completionExpiresIn"`
+		SessionID           string        `json:"sessionId"`
+		AccessToken         string        `json:"access_token"`
+		RefreshToken        string        `json:"refresh_token"`
+		TokenType           string        `json:"token_type"`
+		ExpiresInSec        int64         `json:"expires_in"`
 	} `json:"data"`
 }
 
@@ -170,18 +173,38 @@ func requestOTP(t *testing.T, phone, deviceID, purpose string) *httptest.Respons
 	return w
 }
 
+func completeOTP(t *testing.T, completionToken, username string) *httptest.ResponseRecorder {
+	t.Helper()
+	w := postJSON(t, integrationOTP, "/api/v1/auth/otp/complete", map[string]interface{}{
+		"completionToken": completionToken,
+		"username":        username,
+	})
+	if w.Code != http.StatusCreated {
+		t.Logf("completeOTP DEBUG: status=%d body=%s", w.Code, w.Body.String())
+	}
+	return w
+}
+
 func verifyOTP(t *testing.T, requestID, code string, username ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	body := map[string]interface{}{
 		"requestId": requestID,
 		"code":      code,
 	}
-	if len(username) > 0 {
-		body["username"] = username[0]
-	}
 	w := postJSON(t, integrationOTP, "/api/v1/auth/otp/verify", body)
 	if w.Code != http.StatusOK {
 		t.Logf("verifyOTP DEBUG: status=%d body=%s requestID=%s code=%s", w.Code, w.Body.String(), requestID, code)
+		return w
+	}
+	if len(username) > 0 && username[0] != "" {
+		var resp otpResp
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err == nil && resp.Data.RequiresCompletion {
+			cw := completeOTP(t, resp.Data.CompletionToken, username[0])
+			if cw.Code == http.StatusCreated {
+				cw.Code = http.StatusOK
+			}
+			return cw
+		}
 	}
 	return w
 }
@@ -196,13 +219,27 @@ func TestIntegration_NewUser_FirstLogin(t *testing.T) {
 	_ = requestOTP(t, "+989123456701", "dev1", "login")
 	code, requestID := waitForSMS(t, "+989123456701")
 
-	w2 := verifyOTP(t, requestID, code, "newuser1")
-	assert.Equal(t, http.StatusOK, w2.Code)
+	// Step 1: verify returns requiresCompletion=true + completionToken.
+	wStep1 := verifyOTP(t, requestID, code)
+	require.Equal(t, http.StatusOK, wStep1.Code)
+	var step1Resp otpResp
+	require.NoError(t, json.Unmarshal(wStep1.Body.Bytes(), &step1Resp))
+	assert.True(t, step1Resp.Success)
+	assert.True(t, step1Resp.Data.IsNewUser)
+	assert.True(t, step1Resp.Data.RequiresCompletion)
+	assert.NotEmpty(t, step1Resp.Data.CompletionToken)
+	assert.Empty(t, step1Resp.Data.AccessToken)
+
+	// Step 2: complete with username creates user and issues tokens.
+	w2 := completeOTP(t, step1Resp.Data.CompletionToken, "newuser1")
+	assert.Equal(t, http.StatusCreated, w2.Code)
 	var resp otpResp
 	require.NoError(t, json.Unmarshal(w2.Body.Bytes(), &resp))
 	assert.True(t, resp.Success)
 	assert.True(t, resp.Data.IsNewUser)
+	assert.False(t, resp.Data.RequiresCompletion)
 	assert.Equal(t, "+989123456701", resp.Data.User.Phone)
+	assert.NotEmpty(t, resp.Data.SessionID)
 	assert.NotEmpty(t, resp.Data.AccessToken)
 	assert.NotEmpty(t, resp.Data.RefreshToken)
 }
@@ -455,7 +492,7 @@ func TestIntegration_OTP_Expired(t *testing.T) {
 	otpRouter := gin.New()
 	otpRouter.Use(gin.Recovery())
 	api := otpRouter.Group("/api/v1")
-	auth.RegisterOTPRoutes(api, cn.AuthHandler.WithOTPFlow(cn.OTPFlow, nil))
+	auth.RegisterOTPRoutes(api, cn.AuthHandler.WithOTPFlow(cn.OTPFlow, nil), nil)
 	integrationOTP = otpRouter
 
 	requestOTP(t, phone, "dev1", "login")
@@ -595,7 +632,7 @@ func TestIntegration_OTP_RequestSpam(t *testing.T) {
 	otpRouter := gin.New()
 	otpRouter.Use(gin.Recovery())
 	api := otpRouter.Group("/api/v1")
-	auth.RegisterOTPRoutes(api, cn.AuthHandler.WithOTPFlow(cn.OTPFlow, nil))
+	auth.RegisterOTPRoutes(api, cn.AuthHandler.WithOTPFlow(cn.OTPFlow, nil), nil)
 	integrationOTP = otpRouter
 
 	// Send 3 requests (within cap).
@@ -881,8 +918,9 @@ func TestIntegration_OTPDevModeNewUserAndExistingUser(t *testing.T) {
 	require.NotEmpty(t, requestID)
 	t.Logf("OTP code for %s (from dev-mode log equivalent): %s", newPhone, code)
 
-	// Verify with username → new user is created.
-	w2 := verifyOTP(t, requestID, code, "alice_dev_"+newPhone)
+	// Verify + complete with username → new user is created.
+	newUsername := "alice_dev_9123456791"
+	w2 := verifyOTP(t, requestID, code, newUsername)
 	assert.Equal(t, http.StatusOK, w2.Code)
 	var resp otpResp
 	require.NoError(t, json.Unmarshal(w2.Body.Bytes(), &resp))
@@ -899,7 +937,7 @@ func TestIntegration_OTPDevModeNewUserAndExistingUser(t *testing.T) {
 	var dbUsername string
 	err := db.GetContext(context.Background(), &dbUsername, "SELECT username FROM users WHERE id=$1", newUserID)
 	require.NoError(t, err)
-	assert.Equal(t, "alice_dev_"+newPhone, dbUsername)
+	assert.Equal(t, newUsername, dbUsername)
 
 	var dbPhone string
 	err = db.GetContext(context.Background(), &dbPhone, "SELECT phone FROM users WHERE id=$1", newUserID)
@@ -928,8 +966,8 @@ func TestIntegration_OTPDevModeNewUserAndExistingUser(t *testing.T) {
 	assert.NotEmpty(t, resp2.Data.AccessToken)
 	assert.NotEmpty(t, resp2.Data.RefreshToken)
 
-	// --- New user without username should fail ---
-	t.Log("=== NEW USER WITHOUT USERNAME (should fail) ===")
+	// --- New user verify without complete returns completionToken, no tokens yet ---
+	t.Log("=== NEW USER REQUIRES COMPLETION ===")
 
 	otherPhone := "+989123456792"
 	t.Cleanup(func() { cleanupUsers(t, otherPhone) })
@@ -940,13 +978,13 @@ func TestIntegration_OTPDevModeNewUserAndExistingUser(t *testing.T) {
 	require.NotEmpty(t, code3)
 	require.NotEmpty(t, requestID3)
 
-	w5 := verifyOTP(t, requestID3, code3) // no username → OTP consumed, 422
-	assert.Equal(t, http.StatusUnprocessableEntity, w5.Code)
-	var errResp struct {
-		Success bool   `json:"success"`
-		Code    string `json:"code"`
-	}
-	require.NoError(t, json.Unmarshal(w5.Body.Bytes(), &errResp))
-	assert.False(t, errResp.Success)
-	assert.Equal(t, "VALIDATION_ERROR", errResp.Code)
+	w5 := verifyOTP(t, requestID3, code3)
+	assert.Equal(t, http.StatusOK, w5.Code)
+	var pendingResp otpResp
+	require.NoError(t, json.Unmarshal(w5.Body.Bytes(), &pendingResp))
+	assert.True(t, pendingResp.Success)
+	assert.True(t, pendingResp.Data.IsNewUser)
+	assert.True(t, pendingResp.Data.RequiresCompletion)
+	assert.NotEmpty(t, pendingResp.Data.CompletionToken)
+	assert.Empty(t, pendingResp.Data.AccessToken)
 }

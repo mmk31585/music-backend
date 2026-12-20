@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/mmk31585/music-backend/internal/platform/events"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"go.uber.org/zap"
 )
 
@@ -136,6 +138,12 @@ func (s *Service) Login(ctx context.Context, req LoginRequest, userAgent, ipAddr
 	if !user.IsActive {
 		return AuthResponse{}, apperrors.New(http.StatusForbidden, apperrors.CodeForbidden, "user account is disabled", nil)
 	}
+	switch user.Status {
+	case UserStatusSuspended:
+		return AuthResponse{}, ErrAccountSuspended()
+	case UserStatusDisabled, UserStatusDeleted:
+		return AuthResponse{}, ErrAccountDisabled()
+	}
 
 	// Phone ownership already established by OTP verification; no password
 	// check needed.
@@ -167,6 +175,18 @@ func (s *Service) Refresh(ctx context.Context, req RefreshRequest, userAgent, ip
 	if !user.IsActive {
 		return AuthResponse{}, apperrors.New(http.StatusForbidden, apperrors.CodeForbidden, "user account is disabled", nil)
 	}
+	switch user.Status {
+	case UserStatusSuspended:
+		return AuthResponse{}, ErrAccountSuspended()
+	case UserStatusDisabled, UserStatusDeleted:
+		return AuthResponse{}, ErrAccountDisabled()
+	}
+
+	// Reject already-expired unrevoked sessions cleanly without triggering
+	// reuse-family revocation.
+	if session.RevokedAt == nil && !session.ExpiresAt.IsZero() && session.ExpiresAt.Before(time.Now()) {
+		return AuthResponse{}, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "refresh token has expired", nil)
+	}
 
 	// Max active sessions per user: evict LRU before creating a new one.
 	activeCount, err := s.repo.CountActiveSessions(ctx, user.ID)
@@ -180,8 +200,11 @@ func (s *Service) Refresh(ctx context.Context, req RefreshRequest, userAgent, ip
 		}
 		if len(sessions) > 0 {
 			lru := sessions[len(sessions)-1] // ordered by last_used_at DESC
-			if _, err := s.repo.RevokeSession(ctx, lru.ID, "max sessions"); err != nil {
-				zap.L().Warn("failed to evict LRU session", zap.String("session_id", lru.ID), zap.Error(err))
+			revoked, rerr := s.repo.RevokeSession(ctx, lru.ID, "max sessions")
+			if rerr != nil {
+				zap.L().Warn("failed to evict LRU session", zap.String("session_id", lru.ID), zap.Error(rerr))
+			} else if revoked {
+				s.markSessionsRevoked(ctx, lru.ID)
 			}
 		}
 	}
@@ -214,49 +237,72 @@ func (s *Service) Refresh(ctx context.Context, req RefreshRequest, userAgent, ip
 	}
 
 	if !rotated {
+		// Re-fetch session state because a concurrent refresh may have just
+		// revoked this row and recorded replaced_by between our initial lookup
+		// and RotateSession.
+		latest := session
+		if fresh, ferr := s.repo.FindSessionByID(ctx, session.ID); ferr == nil {
+			latest = fresh
+		}
+
 		// Reuse detected: the old session was already revoked (concurrent
 		// refresh or token reuse). Within the grace window, return the
-		// successor's tokens instead of killing the session (benign race for
-		// concurrent tabs / flaky retries). Beyond the grace window, revoke
-		// the whole token family as a security event.
-		if session.RevokedAt != nil && session.ReplacedBy != nil {
-			successor, serr := s.repo.FindSessionByID(ctx, *session.ReplacedBy)
+		// persisted successor's tokens if cached (benign race for concurrent
+		// tabs / flaky retries). Never mint an unpersisted refresh token.
+		// Beyond the grace window, revoke the whole token family as a security
+		// event.
+		if latest.RevokedAt != nil && latest.ReplacedBy != nil &&
+			time.Since(*latest.RevokedAt) <= time.Duration(s.refreshReuseSeconds)*time.Second {
+			successor, serr := s.repo.FindSessionByID(ctx, *latest.ReplacedBy)
 			if serr == nil && successor.RevokedAt == nil &&
-				time.Since(*session.RevokedAt) <= time.Duration(s.refreshReuseSeconds)*time.Second {
-				// Benign race: return the successor's tokens.
-				accessToken, accessExpiresAt, aerr := s.tokens.GenerateAccessToken(user, successor.ID)
-				if aerr != nil {
-					return AuthResponse{}, aerr
+				(successor.ExpiresAt.IsZero() || successor.ExpiresAt.After(time.Now())) {
+				if cachedRT, ok, gerr := s.tokens.GetGraceRefreshToken(ctx, session.ID); gerr == nil && ok {
+					accessToken, accessExpiresAt, aerr := s.tokens.GenerateAccessToken(user, successor.ID)
+					if aerr != nil {
+						return AuthResponse{}, aerr
+					}
+					return AuthResponse{
+						User:         ToAuthUser(user),
+						AccessToken:  accessToken,
+						RefreshToken: cachedRT,
+						TokenType:    "Bearer",
+						ExpiresIn:    int64(accessExpiresAt.Sub(accessExpiresAt.Add(-s.tokens.accessTTL)).Seconds()),
+					}, nil
 				}
-				refreshToken2, _, rerr := s.tokens.GenerateRefreshToken(user)
-				if rerr != nil {
-					return AuthResponse{}, rerr
-				}
-				return AuthResponse{
-					User:         ToAuthUser(user),
-					AccessToken:  accessToken,
-					RefreshToken: refreshToken2,
-					TokenType:    "Bearer",
-					ExpiresIn:    int64(accessExpiresAt.Sub(accessExpiresAt.Add(-s.tokens.accessTTL)).Seconds()),
-				}, nil
+				// Benign race within grace window, but successor plaintext isn't
+				// cached (e.g. Redis unavailable): reject cleanly without
+				// revoking the active family.
+				return AuthResponse{}, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "refresh token has already been rotated", nil)
 			}
 		}
 
-		// Beyond grace or no successor: security event — revoke the whole
-		// token family.
-		if session.TokenFamilyID != nil {
-			if _, ferr := s.repo.RevokeTokenFamily(ctx, *session.TokenFamilyID, "refresh token reuse"); ferr != nil {
-				zap.L().Warn("failed to revoke token family", zap.String("family", *session.TokenFamilyID), zap.Error(ferr))
+		// Beyond grace or no active successor: security event — revoke the
+		// whole token family.
+		if latest.TokenFamilyID != nil {
+			ids, ferr := s.repo.RevokeTokenFamily(ctx, *latest.TokenFamilyID, "refresh token reuse")
+			if ferr != nil {
+				zap.L().Warn("failed to revoke token family", zap.String("family", *latest.TokenFamilyID), zap.Error(ferr))
+			} else {
+				s.markSessionsRevoked(ctx, ids...)
+				s.markSessionsRevoked(ctx, latest.ID)
 			}
 		} else {
-			if _, ferr := s.repo.RevokeSession(ctx, session.ID, "refresh token reuse"); ferr != nil {
-				zap.L().Warn("failed to revoke reused session", zap.String("session_id", session.ID), zap.Error(ferr))
+			if _, ferr := s.repo.RevokeSession(ctx, latest.ID, "refresh token reuse"); ferr != nil {
+				zap.L().Warn("failed to revoke reused session", zap.String("session_id", latest.ID), zap.Error(ferr))
+			} else {
+				s.markSessionsRevoked(ctx, latest.ID)
 			}
 		}
 		zap.L().Warn("refresh token reuse beyond grace — family revoked",
-			zap.String("user_id", session.UserID),
-			zap.String("session_id", session.ID))
+			zap.String("user_id", latest.UserID),
+			zap.String("session_id", latest.ID))
 		return AuthResponse{}, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "refresh token has already been used", nil)
+	}
+
+	// Briefly cache the rotated refresh token so a concurrent tab hitting the
+	// grace window gets the real persisted successor token.
+	if s.refreshReuseSeconds > 0 {
+		_ = s.tokens.CacheGraceRefreshToken(ctx, session.ID, refreshToken, time.Duration(s.refreshReuseSeconds)*time.Second)
 	}
 
 	accessToken, accessExpiresAt, err := s.tokens.GenerateAccessToken(user, newSessionID)
@@ -273,13 +319,37 @@ func (s *Service) Refresh(ctx context.Context, req RefreshRequest, userAgent, ip
 	}, nil
 }
 
+func (s *Service) markSessionsRevoked(ctx context.Context, sessionIDs ...string) {
+	if s.tokens == nil {
+		return
+	}
+	ttl := s.tokens.AccessTTL()
+	for _, sid := range sessionIDs {
+		if sid == "" {
+			continue
+		}
+		if err := s.tokens.MarkSessionRevoked(ctx, sid, ttl); err != nil {
+			zap.L().Warn("failed to mark session revoked in redis", zap.String("session_id", sid), zap.Error(err))
+		}
+	}
+}
+
 func (s *Service) Logout(ctx context.Context, req LogoutRequest) error {
-	// Blocklist the access token JTI so it can no longer be used after logout.
+	sessionID, err := s.repo.RevokeSessionByRefreshToken(ctx, req.RefreshToken)
+	if err != nil {
+		return err
+	}
+
+	if sessionID != "" {
+		s.markSessionsRevoked(ctx, sessionID)
+	}
+
+	// Blocklist the access token JTI only after session revocation succeeds.
 	if req.AccessToken != "" {
 		_ = s.BlockAccessToken(ctx, req.AccessToken)
 	}
 
-	return s.repo.RevokeSessionByRefreshToken(ctx, req.RefreshToken)
+	return nil
 }
 
 // BlockAccessToken parses an access token and blocklists its JTI for the
@@ -325,7 +395,12 @@ func (s *Service) Me(ctx context.Context, userID string) (MeResponse, error) {
 // AdminRevokeAllSessionsForUser revokes all active sessions for a user
 // (used when an admin suspends/disables an account).
 func (s *Service) AdminRevokeAllSessionsForUser(ctx context.Context, userID string, reason string) (int64, error) {
-	return s.repo.RevokeAllSessionsForUser(ctx, userID, reason)
+	ids, err := s.repo.RevokeAllSessionsForUser(ctx, userID, reason)
+	if err != nil {
+		return 0, err
+	}
+	s.markSessionsRevoked(ctx, ids...)
+	return int64(len(ids)), nil
 }
 
 // AdminUpdateUserStatus suspends/disables/reactivates a user account.
@@ -371,24 +446,49 @@ func (s *Service) AdminUpdateUserStatus(ctx context.Context, actorID, targetID, 
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// Revoke all sessions on suspend/disable.
-	if status == UserStatusSuspended || status == UserStatusDisabled {
-		if _, err := tx.Exec(ctx, `
+	// Revoke all sessions on suspend/disable/delete and capture their IDs for
+	// immediate Redis revocation propagation after commit.
+	var revokedSessionIDs []string
+	if status == UserStatusSuspended || status == UserStatusDisabled || status == UserStatusDeleted {
+		rows, qerr := tx.Query(ctx, `
 			UPDATE auth_sessions SET revoked_at = NOW(), revoked_reason = $2
 			WHERE user_id = $1 AND revoked_at IS NULL
-		`, targetID, reason); err != nil {
-			return AdminUserItem{}, err
+			RETURNING id
+		`, targetID, reason)
+		if qerr != nil {
+			return AdminUserItem{}, qerr
+		}
+		for rows.Next() {
+			var sid string
+			if serr := rows.Scan(&sid); serr != nil {
+				rows.Close()
+				return AdminUserItem{}, serr
+			}
+			revokedSessionIDs = append(revokedSessionIDs, sid)
+		}
+		rows.Close()
+		if rerr := rows.Err(); rerr != nil {
+			return AdminUserItem{}, rerr
 		}
 	}
 
-	// Update status and is_active.
-	if err := s.repo.UpdateUserStatus(ctx, targetID, status, reason); err != nil {
+	// Update status and is_active inside the same transaction.
+	isActive := status == UserStatusActive
+	if _, err := tx.Exec(ctx, `
+		UPDATE users
+		SET status = $1, is_active = $2, updated_at = NOW()
+		WHERE id = $3
+	`, status, isActive, targetID); err != nil {
 		return AdminUserItem{}, err
 	}
 
 	// Audit-log in the same transaction.
 	if s.auditRecorder != nil {
-		if err := s.auditRecorder.RecordWithTx(ctx, tx, EventAccountSuspended, &targetID, &actorID, map[string]any{
+		eventType := EventAccountSuspended
+		if status == UserStatusActive {
+			eventType = EventAccountReactivated
+		}
+		if err := s.auditRecorder.RecordWithTx(ctx, tx, eventType, &targetID, &actorID, map[string]any{
 			"new_status": status,
 			"old_status": target.Status,
 			"reason":     reason,
@@ -401,6 +501,8 @@ func (s *Service) AdminUpdateUserStatus(ctx context.Context, actorID, targetID, 
 		return AdminUserItem{}, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not commit status change", nil)
 	}
 
+	s.markSessionsRevoked(ctx, revokedSessionIDs...)
+
 	return s.AdminGetUser(ctx, targetID)
 }
 
@@ -411,9 +513,23 @@ func (s *Service) AdminChangeUserRole(ctx context.Context, actorID, targetID, ro
 		return AdminUserItem{}, apperrors.New(http.StatusForbidden, apperrors.CodeForbidden, "cannot modify your own role", nil)
 	}
 
+	if !IsValidRole(role) {
+		return AdminUserItem{}, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid role", nil)
+	}
+
 	target, err := s.repo.FindUserByID(ctx, targetID)
 	if err != nil {
 		return AdminUserItem{}, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "target user not found", nil)
+	}
+
+	if target.Role == UserRoleAdmin && role != UserRoleAdmin {
+		adminCount, cerr := s.repo.CountUsersByRole(ctx, UserRoleAdmin)
+		if cerr != nil {
+			return AdminUserItem{}, cerr
+		}
+		if adminCount <= 1 {
+			return AdminUserItem{}, apperrors.New(http.StatusForbidden, apperrors.CodeForbidden, "cannot demote the last admin", nil)
+		}
 	}
 
 	oldRole := target.Role
@@ -457,8 +573,14 @@ func (s *Service) ListSessions(ctx context.Context, userID string) ([]AuthSessio
 // DeleteSession revokes a single session. The caller must have already
 // verified ownership (or be an admin).
 func (s *Service) DeleteSession(ctx context.Context, sessionID string) error {
-	_, err := s.repo.RevokeSession(ctx, sessionID, "user revoked")
-	return err
+	revoked, err := s.repo.RevokeSession(ctx, sessionID, "user revoked")
+	if err != nil {
+		return err
+	}
+	if revoked {
+		s.markSessionsRevoked(ctx, sessionID)
+	}
+	return nil
 }
 
 // DeleteAllSessions revokes all active sessions for a user except the
@@ -473,11 +595,15 @@ func (s *Service) DeleteAllSessions(ctx context.Context, userID string, currentS
 		if !includeCurrent && sess.ID == currentSessionID {
 			continue
 		}
-		if _, err := s.repo.RevokeSession(ctx, sess.ID, "user revoked all sessions"); err != nil {
+		ok, err := s.repo.RevokeSession(ctx, sess.ID, "user revoked all sessions")
+		if err != nil {
 			zap.L().Warn("failed to revoke session", zap.String("session_id", sess.ID), zap.Error(err))
 			continue
 		}
-		revoked++
+		if ok {
+			s.markSessionsRevoked(ctx, sess.ID)
+			revoked++
+		}
 	}
 	return revoked, nil
 }
@@ -557,13 +683,52 @@ func (s *Service) AdminGetUser(ctx context.Context, id string) (AdminUserItem, e
 	return toAdminUserItem(user), nil
 }
 
-func (s *Service) AdminUpdateUser(ctx context.Context, id string, req AdminUpdateUserRequest) (AdminUserItem, error) {
+func (s *Service) AdminUpdateUser(ctx context.Context, actorID, id string, req AdminUpdateUserRequest) (AdminUserItem, error) {
+	if actorID != "" && actorID == id && (req.Role != nil || req.IsActive != nil) {
+		return AdminUserItem{}, apperrors.New(http.StatusForbidden, apperrors.CodeForbidden, "cannot modify your own role or active status", nil)
+	}
+
+	target, err := s.repo.FindUserByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return AdminUserItem{}, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "target user not found", nil)
+		}
+		return AdminUserItem{}, err
+	}
+
 	updates := make(map[string]any)
 	if req.Role != nil {
-		updates["role"] = *req.Role
+		role := strings.TrimSpace(*req.Role)
+		if !IsValidRole(role) {
+			return AdminUserItem{}, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid role", nil)
+		}
+		if target.Role == UserRoleAdmin && role != UserRoleAdmin {
+			adminCount, cerr := s.repo.CountUsersByRole(ctx, UserRoleAdmin)
+			if cerr != nil {
+				return AdminUserItem{}, cerr
+			}
+			if adminCount <= 1 {
+				return AdminUserItem{}, apperrors.New(http.StatusForbidden, apperrors.CodeForbidden, "cannot demote the last admin", nil)
+			}
+		}
+		updates["role"] = role
 	}
 	if req.IsActive != nil {
+		if target.Role == UserRoleAdmin && !*req.IsActive {
+			adminCount, cerr := s.repo.CountUsersByRole(ctx, UserRoleAdmin)
+			if cerr != nil {
+				return AdminUserItem{}, cerr
+			}
+			if adminCount <= 1 {
+				return AdminUserItem{}, apperrors.New(http.StatusForbidden, apperrors.CodeForbidden, "cannot disable the last admin", nil)
+			}
+		}
 		updates["is_active"] = *req.IsActive
+		if *req.IsActive {
+			updates["status"] = UserStatusActive
+		} else {
+			updates["status"] = UserStatusDisabled
+		}
 	}
 	if req.EmailVerified != nil {
 		updates["email_verified"] = *req.EmailVerified
@@ -572,6 +737,12 @@ func (s *Service) AdminUpdateUser(ctx context.Context, id string, req AdminUpdat
 	if len(updates) > 0 {
 		if err := s.repo.UpdateUser(ctx, id, updates); err != nil {
 			return AdminUserItem{}, err
+		}
+	}
+
+	if req.IsActive != nil && !*req.IsActive {
+		if _, rerr := s.AdminRevokeAllSessionsForUser(ctx, id, "admin disabled user"); rerr != nil {
+			zap.L().Warn("failed to revoke sessions on admin disable", zap.String("user_id", id), zap.Error(rerr))
 		}
 	}
 

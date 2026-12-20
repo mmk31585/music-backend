@@ -30,6 +30,16 @@ const (
 	CodeInviteRequired OtpErrorCode = "INVITE_REQUIRED"
 	// CodeOTPNotFound — the OTP request is not found or expired (generic).
 	CodeOTPNotFound OtpErrorCode = "OTP_NOT_FOUND"
+	// CodeCompletionTokenInvalid — the signup completion token is missing, malformed, or already used.
+	CodeCompletionTokenInvalid OtpErrorCode = "COMPLETION_TOKEN_INVALID"
+	// CodeCompletionTokenExpired — the signup completion token has expired.
+	CodeCompletionTokenExpired OtpErrorCode = "COMPLETION_TOKEN_EXPIRED"
+	// CodeUsernameTaken — the chosen username is already registered.
+	CodeUsernameTaken OtpErrorCode = "USERNAME_TAKEN"
+	// CodeInvalidUsername — the chosen username does not meet format requirements.
+	CodeInvalidUsername OtpErrorCode = "INVALID_USERNAME"
+	// CodePhoneAlreadyRegistered — the phone number is already associated with an account.
+	CodePhoneAlreadyRegistered OtpErrorCode = "PHONE_ALREADY_REGISTERED"
 )
 
 // ErrInvalidPhone returns an INVALID_PHONE error (400).
@@ -81,4 +91,29 @@ func ErrInviteRequired() error {
 // whether the request ID exists.
 func ErrOTPNotFound() error {
 	return apperrors.New(http.StatusNotFound, "OTP_NOT_FOUND", "verification request not found or expired", nil)
+}
+
+// ErrCompletionTokenInvalid returns a COMPLETION_TOKEN_INVALID error (401).
+func ErrCompletionTokenInvalid() error {
+	return apperrors.New(http.StatusUnauthorized, string(CodeCompletionTokenInvalid), "invalid or already used completion token", nil)
+}
+
+// ErrCompletionTokenExpired returns a COMPLETION_TOKEN_EXPIRED error (410).
+func ErrCompletionTokenExpired() error {
+	return apperrors.New(http.StatusGone, string(CodeCompletionTokenExpired), "completion token expired; please verify your phone again", nil)
+}
+
+// ErrUsernameTaken returns a USERNAME_TAKEN error (409).
+func ErrUsernameTaken() error {
+	return apperrors.New(http.StatusConflict, string(CodeUsernameTaken), "username is already taken", nil)
+}
+
+// ErrInvalidUsername returns an INVALID_USERNAME error (422).
+func ErrInvalidUsername() error {
+	return apperrors.New(http.StatusUnprocessableEntity, string(CodeInvalidUsername), "username must be 3-32 characters using letters, numbers, dots, hyphens, or underscores, starting and ending with a letter or number", nil)
+}
+
+// ErrPhoneAlreadyRegistered returns a PHONE_ALREADY_REGISTERED error (409).
+func ErrPhoneAlreadyRegistered() error {
+	return apperrors.New(http.StatusConflict, string(CodePhoneAlreadyRegistered), "phone number is already registered", nil)
 }

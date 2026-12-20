@@ -2,12 +2,14 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
 	"github.com/mmk31585/music-backend/internal/common/middleware"
@@ -367,41 +369,59 @@ func (c *Container) buildAuth(a *App) {
 		a.Config.Auth.RefreshTTL,
 	).WithRedis(a.Redis)
 
+	auditRecorder := auth.DefaultAuditRecorder()
+	if a.Config.Auth.AuditLogEnabled && a.DB != nil {
+		auditRecorder = auth.NewAuditLogsRecorder(a.DB)
+	}
+
 	authRepo := auth.NewRepository(a.DB)
-	c.AuthService = auth.NewServiceWithAudit(authRepo, tokenManager, c.Bus, a.Config.Auth.MaxActiveSessions, a.Config.Auth.RefreshReuseGraceSeconds, auth.DefaultAuditRecorder())
+	c.AuthService = auth.NewServiceWithAudit(authRepo, tokenManager, c.Bus, a.Config.Auth.MaxActiveSessions, a.Config.Auth.RefreshReuseGraceSeconds, auditRecorder)
 	c.AuthHandler = auth.NewHandler(c.AuthService, a.Validator)
 
 	permRepo := permissions.NewRepository(a.DB)
 
-	// Redis-backed blocklist for revoked access token JTIs
-	blocklist := func(jti string) (bool, error) {
+	// Redis-backed blocklist for revoked access token JTIs (uses request ctx).
+	blocklist := func(ctx context.Context, jti string) (bool, error) {
 		if a.Redis == nil {
 			return false, nil
 		}
-		n, err := a.Redis.Exists(a.ctx, "jwt:blocklist:"+jti).Result()
-		return n > 0, err
+		return tokenManager.IsBlocked(ctx, jti)
 	}
 
 	// Session revocation checker: Redis revoked-set first, DB fallback.
-	// Never trust only the access token TTL for suspended/revoked sessions.
-	sessionRevoked := func(sessionID string) (bool, error) {
+	// Never trust only the access token TTL for suspended/revoked sessions,
+	// and never fail open on missing rows or database errors.
+	sessionRevoked := func(ctx context.Context, sessionID string) (bool, error) {
 		if a.Redis != nil {
-			n, err := a.Redis.Exists(a.ctx, "session:revoked:"+sessionID).Result()
-			if err == nil && n > 0 {
+			revoked, err := tokenManager.IsSessionRevoked(ctx, sessionID)
+			if err == nil && revoked {
 				return true, nil
 			}
-			// Redis error → fall through to DB (never fail open)
+			// Redis error or miss → check DB (never fail open)
 		}
-		sess, serr := authRepo.FindSessionByID(a.ctx, sessionID)
+		sess, serr := authRepo.FindSessionByID(ctx, sessionID)
 		if serr != nil {
-			return false, nil // session not found → not revoked by us
+			if errors.Is(serr, pgx.ErrNoRows) {
+				return true, nil // session no longer exists → treat as revoked
+			}
+			return false, serr // real DB error → fail closed in middleware
 		}
 		return sess.RevokedAt != nil, nil
 	}
-	c.AuthMW = auth.AuthMiddleware(tokenManager, authRepo, blocklist, sessionRevoked, permRepo.GetRoleHierarchyLevel)
-	c.OptionalAuthMW = auth.OptionalAuthMiddleware(tokenManager, permRepo.GetRoleHierarchyLevel)
-	c.AdminMW = auth.RequireRoleHierarchical(permRepo.GetRoleHierarchyLevel, "admin")
-	c.ModeratorMW = auth.RequireRoleHierarchical(permRepo.GetRoleHierarchyLevel, "moderator", "admin")
+
+	// Map legacy "user" role slug to seeded RBAC "listener" role so existing
+	// rows resolve cleanly against the roles table.
+	fetchRoleHierarchy := func(ctx context.Context, roleSlug string) (int, error) {
+		if roleSlug == "user" {
+			roleSlug = auth.UserRoleListener
+		}
+		return permRepo.GetRoleHierarchyLevel(ctx, roleSlug)
+	}
+
+	c.AuthMW = auth.AuthMiddleware(tokenManager, authRepo, blocklist, sessionRevoked, fetchRoleHierarchy)
+	c.OptionalAuthMW = auth.OptionalAuthMiddleware(tokenManager, authRepo, blocklist, sessionRevoked, fetchRoleHierarchy)
+	c.AdminMW = auth.RequireRoleHierarchical(fetchRoleHierarchy, auth.UserRoleAdmin)
+	c.ModeratorMW = auth.RequireRoleHierarchical(fetchRoleHierarchy, auth.UserRoleModerator, auth.UserRoleAdmin)
 	c.TokenManager = tokenManager
 
 	// --- Phone+OTP flow service (T-06, gated by AUTH_PHONE_OTP_ENABLED) ---
@@ -439,10 +459,10 @@ func (c *Container) buildAuth(a *App) {
 		tokenManager,
 		otpLimiter,
 		smsProvider,
-		auth.DefaultAuditRecorder(),
+		auditRecorder,
 		a.Config.Auth.OTPDevMode,
 		a.DB,
-	)
+	).WithPublisher(c.Bus).WithMaxActiveSessions(a.Config.Auth.MaxActiveSessions)
 }
 
 func (c *Container) buildPermissions(a *App) {
@@ -832,18 +852,25 @@ func (c *Container) buildRealtime(a *App) {
 	realtimeSvc := realtime.NewService(deviceRepo, presence, a.Logger)
 	realtimeHandler := realtime.NewHandler(realtimeSvc, a.Validator)
 
-	// Session revocation checker: reuse the same check as auth middleware.
+	// Session revocation checker: reuse the same Redis-first + fail-closed DB
+	// check as auth middleware with a bounded context timeout.
 	authRepo := auth.NewRepository(a.DB)
 	sessionRevoked := func(sessionID string) (bool, error) {
+		ctx, cancel := context.WithTimeout(a.ctx, 3*time.Second)
+		defer cancel()
+
 		if c.RDB != nil {
-			n, err := c.RDB.Exists(a.ctx, "session:revoked:"+sessionID).Result()
+			n, err := c.RDB.Exists(ctx, "session:revoked:"+sessionID).Result()
 			if err == nil && n > 0 {
 				return true, nil
 			}
 		}
-		sess, serr := authRepo.FindSessionByID(a.ctx, sessionID)
+		sess, serr := authRepo.FindSessionByID(ctx, sessionID)
 		if serr != nil {
-			return false, nil
+			if errors.Is(serr, pgx.ErrNoRows) {
+				return true, nil
+			}
+			return false, serr
 		}
 		return sess.RevokedAt != nil, nil
 	}

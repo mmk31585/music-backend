@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
@@ -25,7 +24,7 @@ type ServiceInterface interface {
 	Me(ctx context.Context, userID string) (MeResponse, error)
 	AdminListUsers(ctx context.Context, params ListUsersParams) (AdminListUsersResponse, error)
 	AdminGetUser(ctx context.Context, id string) (AdminUserItem, error)
-	AdminUpdateUser(ctx context.Context, id string, req AdminUpdateUserRequest) (AdminUserItem, error)
+	AdminUpdateUser(ctx context.Context, actorID, id string, req AdminUpdateUserRequest) (AdminUserItem, error)
 	AdminDeleteUser(ctx context.Context, id string) error
 	UpdateProfile(ctx context.Context, userID string, req UpdateProfileRequest) error
 	GetPublicProfile(ctx context.Context, id string) (*User, error)
@@ -53,6 +52,7 @@ type OTPFlowServiceInterface interface {
 	RequestOTP(ctx context.Context, phone, deviceID, ip, purpose string) (*OtpRequestResult, error)
 	ResendOTP(ctx context.Context, requestID, deviceID, ip, purpose string) (*OtpRequestResult, error)
 	VerifyOTP(ctx context.Context, requestID, rawCode, username, userAgent, ip string) (*OtpVerifyResponse, error)
+	CompleteOTP(ctx context.Context, completionToken, username, displayName, userAgent, ip string) (*OtpVerifyResponse, error)
 	LinkPhone(ctx context.Context, userID, phone, code, deviceID, ip string) error
 }
 
@@ -70,17 +70,7 @@ func (h *Handler) WithOTPFlow(otpFlow OTPFlowServiceInterface, trustedProxies []
 	return h
 }
 
-// Register godoc
-// @Summary Register a new user
-// @Description Creates a new user account and returns authentication/session information.
-// @Tags auth
-// @Accept json
-// @Produce json
-// @Param request body RegisterRequest true "Registration payload"
-// @Success 201 {object} response.SuccessResponse
-// @Failure 400 {object} response.ErrorResponse
-// @Failure 500 {object} response.ErrorResponse
-// @Router /auth/register [post]
+// Register handles legacy registration (not mounted; new accounts register via /auth/otp/*).
 func (h *Handler) Register(c *gin.Context) {
 	var req RegisterRequest
 
@@ -94,7 +84,7 @@ func (h *Handler) Register(c *gin.Context) {
 		return
 	}
 
-	result, err := h.service.Register(c.Request.Context(), req, c.Request.UserAgent(), clientIP(c))
+	result, err := h.service.Register(c.Request.Context(), req, c.Request.UserAgent(), h.extractIP(c))
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -110,9 +100,12 @@ func (h *Handler) Register(c *gin.Context) {
 // @Accept json
 // @Produce json
 // @Param request body RefreshRequest true "Refresh token payload"
-// @Success 200 {object} response.SuccessResponse
+// @Success 200 {object} response.SuccessResponseData[AuthResponse]
 // @Failure 400 {object} response.ErrorResponse
 // @Failure 401 {object} response.ErrorResponse
+// @Failure 403 {object} response.ErrorResponse
+// @Failure 422 {object} response.ErrorResponse
+// @Failure 429 {object} response.ErrorResponse
 // @Failure 500 {object} response.ErrorResponse
 // @Router /auth/refresh [post]
 func (h *Handler) Refresh(c *gin.Context) {
@@ -128,7 +121,7 @@ func (h *Handler) Refresh(c *gin.Context) {
 		return
 	}
 
-	result, err := h.service.Refresh(c.Request.Context(), req, c.Request.UserAgent(), clientIP(c))
+	result, err := h.service.Refresh(c.Request.Context(), req, c.Request.UserAgent(), h.extractIP(c))
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -143,10 +136,12 @@ func (h *Handler) Refresh(c *gin.Context) {
 // @Tags auth
 // @Accept json
 // @Produce json
+// @Security Bearer
 // @Param request body LogoutRequest true "Logout payload"
 // @Success 200 {object} response.SuccessResponse
 // @Failure 400 {object} response.ErrorResponse
 // @Failure 401 {object} response.ErrorResponse
+// @Failure 422 {object} response.ErrorResponse
 // @Failure 500 {object} response.ErrorResponse
 // @Router /auth/logout [post]
 func (h *Handler) Logout(c *gin.Context) {
@@ -158,23 +153,20 @@ func (h *Handler) Logout(c *gin.Context) {
 	}
 
 	if err := h.validator.Struct(req); err != nil {
-		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "validation failed: "+err.Error(), nil))
+		response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
 		return
-	}
-
-	// Blocklist the current access token JTI so it can no longer be used.
-	if authHeader := c.GetHeader("Authorization"); authHeader != "" {
-		parts := strings.SplitN(authHeader, " ", 2)
-		if len(parts) == 2 && strings.EqualFold(parts[0], "Bearer") {
-			if err := h.service.BlockAccessToken(c.Request.Context(), parts[1]); err != nil {
-				zap.L().Warn("failed to blocklist access token JTI", zap.Error(err))
-			}
-		}
 	}
 
 	if err := h.service.Logout(c.Request.Context(), req); err != nil {
 		response.Error(c, err)
 		return
+	}
+
+	// Blocklist the caller's access token JTI only after service.Logout succeeds.
+	if rawToken, present, validFormat := extractBearerToken(c); present && validFormat && rawToken != req.AccessToken {
+		if err := h.service.BlockAccessToken(c.Request.Context(), rawToken); err != nil {
+			zap.L().Warn("failed to blocklist access token JTI", zap.Error(err))
+		}
 	}
 
 	response.Success[any](c, http.StatusOK, "logged out successfully", nil)
@@ -186,7 +178,7 @@ func (h *Handler) Logout(c *gin.Context) {
 // @Tags auth
 // @Produce json
 // @Security Bearer
-// @Success 200 {object} response.SuccessResponse
+// @Success 200 {object} response.SuccessResponseData[MeResponse]
 // @Failure 401 {object} response.ErrorResponse
 // @Failure 500 {object} response.ErrorResponse
 // @Router /auth/me [get]
@@ -217,7 +209,7 @@ func (h *Handler) Me(c *gin.Context) {
 // @Param sort_by query string false "Sort field" Enums(created_at,email,username,display_name,role,is_active)
 // @Param sort_order query string false "Sort order" Enums(asc,desc)
 // @Param search query string false "Search query"
-// @Success 200 {object} response.SuccessResponse
+// @Success 200 {object} response.SuccessResponseData[AdminListUsersResponse]
 // @Failure 401 {object} response.ErrorResponse
 // @Failure 403 {object} response.ErrorResponse
 // @Failure 500 {object} response.ErrorResponse
@@ -266,7 +258,7 @@ func (h *Handler) AdminListUsers(c *gin.Context) {
 // @Produce json
 // @Security Bearer
 // @Param id path string true "User ID"
-// @Success 200 {object} response.SuccessResponse
+// @Success 200 {object} response.SuccessResponseData[AdminUserItem]
 // @Failure 401 {object} response.ErrorResponse
 // @Failure 403 {object} response.ErrorResponse
 // @Failure 404 {object} response.ErrorResponse
@@ -297,13 +289,14 @@ func (h *Handler) AdminGetUser(c *gin.Context) {
 // @Security Bearer
 // @Param id path string true "User ID"
 // @Param request body AdminUpdateUserRequest true "Update payload"
-// @Success 200 {object} response.SuccessResponse
+// @Success 200 {object} response.SuccessResponseData[AdminUserItem]
 // @Failure 400 {object} response.ErrorResponse
 // @Failure 401 {object} response.ErrorResponse
 // @Failure 403 {object} response.ErrorResponse
 // @Failure 404 {object} response.ErrorResponse
+// @Failure 422 {object} response.ErrorResponse
 // @Failure 500 {object} response.ErrorResponse
-// @Router /admin/users/{id} [put]
+// @Router /admin/users/{id} [patch]
 func (h *Handler) AdminUpdateUser(c *gin.Context) {
 	id := c.Param("id")
 	if id == "" {
@@ -313,11 +306,19 @@ func (h *Handler) AdminUpdateUser(c *gin.Context) {
 
 	var req AdminUpdateUserRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		response.Error(c, err)
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
 		return
 	}
 
-	result, err := h.service.AdminUpdateUser(c.Request.Context(), id, req)
+	if h.validator != nil {
+		if err := h.validator.Struct(req); err != nil {
+			response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
+			return
+		}
+	}
+
+	actorID := UserIDFromContext(c)
+	result, err := h.service.AdminUpdateUser(c.Request.Context(), actorID, id, req)
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -356,17 +357,20 @@ func (h *Handler) AdminDeleteUser(c *gin.Context) {
 
 // AdminUpdateStatusHandler godoc
 // @Summary Suspend/disable/reactivate a user (admin)
-// @Description Changes account status. Suspend/disable revokes all sessions.
+// @Description Changes account status. Suspend/disable revokes all sessions immediately.
 // @Tags admin
+// @Accept json
 // @Produce json
 // @Security Bearer
 // @Param id path string true "User ID"
 // @Param request body AdminUpdateStatusRequest true "Status update payload"
-// @Success 200 {object} response.SuccessResponse
+// @Success 200 {object} response.SuccessResponseData[AdminUserItem]
 // @Failure 400 {object} response.ErrorResponse
 // @Failure 401 {object} response.ErrorResponse
 // @Failure 403 {object} response.ErrorResponse
 // @Failure 404 {object} response.ErrorResponse
+// @Failure 422 {object} response.ErrorResponse
+// @Failure 500 {object} response.ErrorResponse
 // @Router /admin/users/{id}/status [patch]
 func (h *Handler) AdminUpdateStatusHandler(c *gin.Context) {
 	actorID := UserIDFromContext(c)
@@ -402,15 +406,18 @@ func (h *Handler) AdminUpdateStatusHandler(c *gin.Context) {
 // @Summary Change user role (admin)
 // @Description Changes a user's role. Effective on the next request.
 // @Tags admin
+// @Accept json
 // @Produce json
 // @Security Bearer
 // @Param id path string true "User ID"
 // @Param request body AdminChangeRoleRequest true "Role change payload"
-// @Success 200 {object} response.SuccessResponse
+// @Success 200 {object} response.SuccessResponseData[AdminUserItem]
 // @Failure 400 {object} response.ErrorResponse
 // @Failure 401 {object} response.ErrorResponse
 // @Failure 403 {object} response.ErrorResponse
 // @Failure 404 {object} response.ErrorResponse
+// @Failure 422 {object} response.ErrorResponse
+// @Failure 500 {object} response.ErrorResponse
 // @Router /admin/users/{id}/role [patch]
 func (h *Handler) AdminChangeRoleHandler(c *gin.Context) {
 	actorID := UserIDFromContext(c)
@@ -453,9 +460,10 @@ func (h *Handler) AdminChangeRoleHandler(c *gin.Context) {
 // @Param event_type query string false "Filter by event type"
 // @Param page query int false "Page number (default 1)"
 // @Param page_size query int false "Page size (default 20, max 100)"
-// @Success 200 {object} response.SuccessResponse
+// @Success 200 {object} response.SuccessResponseData[AuditLogsResponse]
 // @Failure 401 {object} response.ErrorResponse
 // @Failure 403 {object} response.ErrorResponse
+// @Failure 500 {object} response.ErrorResponse
 // @Router /admin/audit-logs [get]
 func (h *Handler) AdminAuditLogsHandler(c *gin.Context) {
 	actorID := UserIDFromContext(c)
@@ -494,9 +502,9 @@ func (h *Handler) AdminAuditLogsHandler(c *gin.Context) {
 
 // LinkPhoneHandler godoc
 // @Summary Link phone to authenticated account
-// @Description Requires an authenticated session. Verifies OTP and links the
-// phone to the current account. Never auto-merges by guessing.
+// @Description Requires an authenticated session. Verifies OTP and links the phone to the current account. Never auto-merges by guessing.
 // @Tags auth
+// @Accept json
 // @Produce json
 // @Security Bearer
 // @Param request body LinkPhoneRequest true "Link phone payload"
@@ -504,8 +512,19 @@ func (h *Handler) AdminAuditLogsHandler(c *gin.Context) {
 // @Failure 400 {object} response.ErrorResponse
 // @Failure 401 {object} response.ErrorResponse
 // @Failure 403 {object} response.ErrorResponse
+// @Failure 404 {object} response.ErrorResponse
+// @Failure 409 {object} response.ErrorResponse
+// @Failure 410 {object} response.ErrorResponse
+// @Failure 422 {object} response.ErrorResponse
+// @Failure 429 {object} response.ErrorResponse
+// @Failure 503 {object} response.ErrorResponse
 // @Router /auth/phone/link [post]
 func (h *Handler) LinkPhoneHandler(c *gin.Context) {
+	if h.otpFlow == nil {
+		response.Error(c, apperrors.New(http.StatusServiceUnavailable, apperrors.CodeInternal, "OTP flow is not configured", nil))
+		return
+	}
+
 	userID := UserIDFromContext(c)
 	if userID == "" {
 		response.Error(c, ErrUnauthorized())
@@ -535,8 +554,9 @@ func (h *Handler) LinkPhoneHandler(c *gin.Context) {
 // @Tags sessions
 // @Produce json
 // @Security Bearer
-// @Success 200 {object} response.SuccessResponse
+// @Success 200 {object} response.SuccessResponseData[[]SessionView]
 // @Failure 401 {object} response.ErrorResponse
+// @Failure 500 {object} response.ErrorResponse
 // @Router /sessions [get]
 func (h *Handler) ListSessionsHandler(c *gin.Context) {
 	userID := UserIDFromContext(c)
@@ -549,20 +569,10 @@ func (h *Handler) ListSessionsHandler(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	type sessionView struct {
-		ID         string     `json:"id"`
-		DeviceID   *string    `json:"deviceId,omitempty"`
-		DeviceName *string    `json:"deviceName,omitempty"`
-		Platform   *string    `json:"platform,omitempty"`
-		IPAddress  *string    `json:"ip,omitempty"`
-		LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
-		CreatedAt  time.Time  `json:"createdAt"`
-		IsCurrent  bool       `json:"isCurrent"`
-	}
 	currentSessionID := c.GetString("current_session_id")
-	views := make([]sessionView, 0, len(sessions))
+	views := make([]SessionView, 0, len(sessions))
 	for _, s := range sessions {
-		views = append(views, sessionView{
+		views = append(views, SessionView{
 			ID:         s.ID,
 			DeviceID:   s.DeviceID,
 			DeviceName: s.DeviceName,
@@ -578,15 +588,16 @@ func (h *Handler) ListSessionsHandler(c *gin.Context) {
 
 // DeleteSessionHandler godoc
 // @Summary Revoke a session
-// @Description Revokes the session with the given ID. Returns 404 if the session
-// does not belong to the current user.
+// @Description Revokes the session with the given ID. Returns 404 if the session does not belong to the current user.
 // @Tags sessions
 // @Produce json
 // @Security Bearer
 // @Param id path string true "Session ID"
 // @Success 200 {object} response.SuccessResponse
+// @Failure 400 {object} response.ErrorResponse
 // @Failure 401 {object} response.ErrorResponse
 // @Failure 404 {object} response.ErrorResponse
+// @Failure 500 {object} response.ErrorResponse
 // @Router /sessions/{id} [delete]
 func (h *Handler) DeleteSessionHandler(c *gin.Context) {
 	userID := UserIDFromContext(c)
@@ -627,14 +638,14 @@ func (h *Handler) DeleteSessionHandler(c *gin.Context) {
 
 // DeleteAllSessionsHandler godoc
 // @Summary Revoke all sessions
-// @Description Revokes all active sessions for the current user except the
-// current one (use ?include_current=true to revoke all).
+// @Description Revokes all active sessions for the current user except the current one (use ?include_current=true to revoke all).
 // @Tags sessions
 // @Produce json
 // @Security Bearer
 // @Param include_current query bool false "Also revoke the current session"
-// @Success 200 {object} response.SuccessResponse
+// @Success 200 {object} response.SuccessResponseData[RevokedSessionsResponse]
 // @Failure 401 {object} response.ErrorResponse
+// @Failure 500 {object} response.ErrorResponse
 // @Router /sessions [delete]
 func (h *Handler) DeleteAllSessionsHandler(c *gin.Context) {
 	userID := UserIDFromContext(c)
@@ -650,9 +661,23 @@ func (h *Handler) DeleteAllSessionsHandler(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	response.Success(c, http.StatusOK, fmt.Sprintf("%d session(s) revoked", count), map[string]int64{"revoked": count})
+	response.Success(c, http.StatusOK, fmt.Sprintf("%d session(s) revoked", count), RevokedSessionsResponse{Revoked: count})
 }
 
+// UpdateProfile godoc
+// @Summary Update current user's profile
+// @Description Updates profile fields (displayName, username, bio, location, website, preferences) for the authenticated user.
+// @Tags users
+// @Accept json
+// @Produce json
+// @Security Bearer
+// @Param request body UpdateProfileRequest true "Profile update payload"
+// @Success 200 {object} response.SuccessResponseData[MeResponse]
+// @Failure 400 {object} response.ErrorResponse
+// @Failure 401 {object} response.ErrorResponse
+// @Failure 409 {object} response.ErrorResponse
+// @Failure 500 {object} response.ErrorResponse
+// @Router /users/me/profile [put]
 func (h *Handler) UpdateProfile(c *gin.Context) {
 	userID := UserIDFromContext(c)
 	if userID == "" {
@@ -681,40 +706,31 @@ func (h *Handler) UpdateProfile(c *gin.Context) {
 	response.Success(c, http.StatusOK, "profile updated", result)
 }
 
+// GetPublicProfile godoc
+// @Summary Get public user profile
+// @Description Returns public profile fields for an active user by ID.
+// @Tags users
+// @Produce json
+// @Param id path string true "User ID"
+// @Success 200 {object} response.SuccessResponseData[PublicProfileResponse]
+// @Failure 404 {object} response.ErrorResponse
+// @Failure 500 {object} response.ErrorResponse
+// @Router /users/{id}/profile [get]
 func (h *Handler) GetPublicProfile(c *gin.Context) {
 	user, err := h.service.GetPublicProfile(c.Request.Context(), c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "user not found"})
+		response.Error(c, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "user not found", nil))
 		return
 	}
 
-	response.Success(c, http.StatusOK, "ok", gin.H{
-		"id":         user.ID,
-		"username":   user.Username,
-		"full_name":  user.DisplayName,
-		"avatar_url": user.AvatarURL,
-		"created_at": user.CreatedAt,
-		"updated_at": user.UpdatedAt,
+	response.Success(c, http.StatusOK, "ok", PublicProfileResponse{
+		ID:        user.ID,
+		Username:  user.Username,
+		FullName:  user.DisplayName,
+		AvatarURL: user.AvatarURL,
+		CreatedAt: user.CreatedAt,
+		UpdatedAt: user.UpdatedAt,
 	})
-}
-
-// clientIP extracts the client IP from a Gin context
-func clientIP(c *gin.Context) string {
-	// Try X-Forwarded-For
-	if forwarded := c.GetHeader("X-Forwarded-For"); forwarded != "" {
-		parts := strings.Split(forwarded, ",")
-		return strings.TrimSpace(parts[0])
-	}
-	// Try X-Real-IP
-	if realIP := c.GetHeader("X-Real-IP"); realIP != "" {
-		return realIP
-	}
-	// Fallback to RemoteAddr
-	host, _, err := net.SplitHostPort(c.Request.RemoteAddr)
-	if err != nil {
-		return c.Request.RemoteAddr
-	}
-	return host
 }
 
 // extractIP returns the client IP, honoring X-Forwarded-For only when the
@@ -754,12 +770,19 @@ func (h *Handler) isTrustedProxy(ip net.IP) bool {
 // @Accept json
 // @Produce json
 // @Param request body OtpRequestRequest true "OTP request payload"
-// @Success 200 {object} response.SuccessResponse
+// @Success 200 {object} response.SuccessResponseData[OtpRequestResult]
 // @Failure 400 {object} response.ErrorResponse
+// @Failure 422 {object} response.ErrorResponse
 // @Failure 429 {object} response.ErrorResponse
+// @Failure 500 {object} response.ErrorResponse
 // @Failure 503 {object} response.ErrorResponse
 // @Router /auth/otp/request [post]
 func (h *Handler) RequestOTPHandler(c *gin.Context) {
+	if h.otpFlow == nil {
+		response.Error(c, apperrors.New(http.StatusServiceUnavailable, apperrors.CodeInternal, "OTP flow is not configured", nil))
+		return
+	}
+
 	var req OtpRequestRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
@@ -786,18 +809,27 @@ func (h *Handler) RequestOTPHandler(c *gin.Context) {
 
 // VerifyOTPHandler godoc
 // @Summary Verify OTP
-// @Description Verifies a one-time code and creates/returns a session.
+// @Description Verifies a one-time code and either returns tokens for an existing user or a short-lived completionToken for a new user.
 // @Tags auth
 // @Accept json
 // @Produce json
 // @Param request body OtpVerifyRequest true "OTP verify payload"
-// @Success 200 {object} response.SuccessResponse
+// @Success 200 {object} response.SuccessResponseData[OtpVerifyResponse]
 // @Failure 400 {object} response.ErrorResponse
 // @Failure 401 {object} response.ErrorResponse
 // @Failure 403 {object} response.ErrorResponse
+// @Failure 404 {object} response.ErrorResponse
 // @Failure 410 {object} response.ErrorResponse
+// @Failure 422 {object} response.ErrorResponse
+// @Failure 429 {object} response.ErrorResponse
+// @Failure 503 {object} response.ErrorResponse
 // @Router /auth/otp/verify [post]
 func (h *Handler) VerifyOTPHandler(c *gin.Context) {
+	if h.otpFlow == nil {
+		response.Error(c, apperrors.New(http.StatusServiceUnavailable, apperrors.CodeInternal, "OTP flow is not configured", nil))
+		return
+	}
+
 	var req OtpVerifyRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
@@ -808,7 +840,7 @@ func (h *Handler) VerifyOTPHandler(c *gin.Context) {
 		return
 	}
 
-	resp, err := h.otpFlow.VerifyOTP(c.Request.Context(), req.RequestID, req.Code, req.Username, c.Request.UserAgent(), h.extractIP(c))
+	resp, err := h.otpFlow.VerifyOTP(c.Request.Context(), req.RequestID, req.Code, "", c.Request.UserAgent(), h.extractIP(c))
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -817,19 +849,68 @@ func (h *Handler) VerifyOTPHandler(c *gin.Context) {
 	response.Success(c, http.StatusOK, "verified successfully", resp)
 }
 
+// CompleteAuthHandler godoc
+// @Summary Complete new-user registration after OTP verification
+// @Description Completes registration for a new phone-OTP user by validating the signed completionToken, setting their username (and optional displayName), creating the account and session, and returning access + refresh tokens.
+// @Tags auth
+// @Accept json
+// @Produce json
+// @Param request body OtpCompleteRequest true "Username completion payload"
+// @Success 201 {object} response.SuccessResponseData[OtpVerifyResponse]
+// @Failure 400 {object} response.ErrorResponse
+// @Failure 401 {object} response.ErrorResponse
+// @Failure 409 {object} response.ErrorResponse
+// @Failure 410 {object} response.ErrorResponse
+// @Failure 422 {object} response.ErrorResponse
+// @Failure 429 {object} response.ErrorResponse
+// @Failure 500 {object} response.ErrorResponse
+// @Failure 503 {object} response.ErrorResponse
+// @Router /auth/otp/complete [post]
+func (h *Handler) CompleteAuthHandler(c *gin.Context) {
+	if h.otpFlow == nil {
+		response.Error(c, apperrors.New(http.StatusServiceUnavailable, apperrors.CodeInternal, "OTP flow is not configured", nil))
+		return
+	}
+
+	var req OtpCompleteRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
+		return
+	}
+	if err := h.validator.Struct(req); err != nil {
+		response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
+		return
+	}
+
+	resp, err := h.otpFlow.CompleteOTP(c.Request.Context(), req.CompletionToken, req.Username, req.DisplayName, c.Request.UserAgent(), h.extractIP(c))
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusCreated, "registration completed successfully", resp)
+}
+
 // ResendOTPHandler godoc
 // @Summary Resend OTP
-// @Description Resends a one-time code (invalidates the previous request).
+// @Description Resends a one-time code (invalidates the previous request and preserves its original purpose).
 // @Tags auth
 // @Accept json
 // @Produce json
 // @Param request body OtpResendRequest true "OTP resend payload"
-// @Success 200 {object} response.SuccessResponse
+// @Success 200 {object} response.SuccessResponseData[OtpRequestResult]
 // @Failure 400 {object} response.ErrorResponse
 // @Failure 404 {object} response.ErrorResponse
+// @Failure 422 {object} response.ErrorResponse
 // @Failure 429 {object} response.ErrorResponse
+// @Failure 503 {object} response.ErrorResponse
 // @Router /auth/otp/resend [post]
 func (h *Handler) ResendOTPHandler(c *gin.Context) {
+	if h.otpFlow == nil {
+		response.Error(c, apperrors.New(http.StatusServiceUnavailable, apperrors.CodeInternal, "OTP flow is not configured", nil))
+		return
+	}
+
 	var req OtpResendRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
@@ -840,7 +921,7 @@ func (h *Handler) ResendOTPHandler(c *gin.Context) {
 		return
 	}
 
-	result, err := h.otpFlow.ResendOTP(c.Request.Context(), req.RequestID, req.DeviceID, h.extractIP(c), "login")
+	result, err := h.otpFlow.ResendOTP(c.Request.Context(), req.RequestID, req.DeviceID, h.extractIP(c), "")
 	if err != nil {
 		response.Error(c, err)
 		return

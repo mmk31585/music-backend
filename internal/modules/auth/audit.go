@@ -33,6 +33,7 @@ const (
 	EventAccountSuspended     = "ACCOUNT_SUSPENDED"
 	EventAccountReactivated   = "ACCOUNT_REACTIVATED"
 	EventRoleChanged          = "ROLE_CHANGED"
+	EventPhoneLinked          = "PHONE_LINKED"
 )
 
 // MetadataKeyAllowlist is the only set of keys permitted in audit metadata.
@@ -73,6 +74,31 @@ func SanitizeMetadata(details map[string]any) map[string]any {
 		return nil
 	}
 	return out
+}
+
+// extractAuditColumns extracts ip and user_agent column values from sanitized
+// audit metadata so the dedicated audit_logs.ip and audit_logs.user_agent
+// columns are populated alongside metadata JSONB.
+func extractAuditColumns(sanitized map[string]any) (ipVal any, uaVal any) {
+	if len(sanitized) == 0 {
+		return nil, nil
+	}
+	if s, ok := sanitized["ip"].(string); ok {
+		s = strings.TrimSpace(s)
+		if s != "" {
+			if len(s) > 45 {
+				s = s[:45]
+			}
+			ipVal = s
+		}
+	}
+	if s, ok := sanitized["user_agent"].(string); ok {
+		s = strings.TrimSpace(s)
+		if s != "" {
+			uaVal = s
+		}
+	}
+	return ipVal, uaVal
 }
 
 // MaskPhone returns a masked display form of an E.164 phone number (only last
@@ -119,15 +145,17 @@ func (r *auditLogsRecorder) record(ctx context.Context, tx pgx.Tx, eventType str
 		actorIDVal = *actorID
 	}
 
+	ipVal, uaVal := extractAuditColumns(sanitized)
+
 	query := `
 		INSERT INTO audit_logs (user_id, actor_id, event_type, ip, user_agent, metadata)
 		VALUES ($1, $2, $3, $4, $5, $6)
 	`
 	var err error
 	if tx != nil {
-		_, err = tx.Exec(ctx, query, userIDVal, actorIDVal, eventType, nil, nil, metadata)
+		_, err = tx.Exec(ctx, query, userIDVal, actorIDVal, eventType, ipVal, uaVal, metadata)
 	} else {
-		_, err = r.db.Exec(ctx, query, userIDVal, actorIDVal, eventType, nil, nil, metadata)
+		_, err = r.db.Exec(ctx, query, userIDVal, actorIDVal, eventType, ipVal, uaVal, metadata)
 	}
 	if err != nil {
 		// Never fail the main request on audit write failure. Log and continue.

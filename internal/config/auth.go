@@ -94,12 +94,6 @@ func loadAuthConfig() AuthConfig {
 		}
 	}
 
-	// AUTH_PHONE_OTP_ENABLED — default OFF (additive; no phone/OTP paths yet).
-	phoneOTPEnabled := false
-	if v := os.Getenv("AUTH_PHONE_OTP_ENABLED"); v != "" {
-		phoneOTPEnabled = parseAuthBool(v)
-	}
-
 	// AUTH_PASSWORD_LOGIN_ENABLED — default ON (preserves current password auth).
 	passwordLoginEnabled := true
 	if v := os.Getenv("AUTH_PASSWORD_LOGIN_ENABLED"); v != "" {
@@ -142,9 +136,9 @@ func loadAuthConfig() AuthConfig {
 	kavenegarTemplate := os.Getenv("KAVENEGAR_TEMPLATE")
 	kavenegarSender := os.Getenv("KAVENEGAR_SENDER")
 
-	if phoneOTPEnabled && smsProvider == "kavenegar" {
+	if smsProvider == "kavenegar" {
 		if kavenegarAPIKey == "" || kavenegarTemplate == "" || kavenegarSender == "" {
-			panic("KAVENEGAR_API_KEY, KAVENEGAR_TEMPLATE and KAVENEGAR_SENDER are required when AUTH_PHONE_OTP_ENABLED=true and SMS_PROVIDER=kavenegar")
+			panic("KAVENEGAR_API_KEY, KAVENEGAR_TEMPLATE and KAVENEGAR_SENDER are required when SMS_PROVIDER=kavenegar")
 		}
 	}
 

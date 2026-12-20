@@ -67,10 +67,11 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 	public := api.Group("/public")
 	publicmedia.RegisterPublicRoutes(public, c.PublicMediaHandler, c.RDB)
 	dashboard.RegisterRoutes(api, c.DashboardHandler)
+	c.AuthHandler.WithOTPFlow(c.OTPFlow, trustedProxies(a.Config.Auth.TrustedProxies))
 	auth.RegisterRoutes(api, c.AuthHandler, c.AuthMW, c.AdminMW, c.RDB)
 
-	// Phone+OTP auth endpoints (gated by AUTH_PHONE_OTP_ENABLED).
-	auth.RegisterOTPRoutes(api, c.AuthHandler.WithOTPFlow(c.OTPFlow, trustedProxies(a.Config.Auth.TrustedProxies)))
+	// Phone+OTP auth endpoints.
+	auth.RegisterOTPRoutes(api, c.AuthHandler, c.RDB)
 
 	permissions.RegisterRoutes(api, c.PermissionHandler, c.AuthMW, c.AdminMW, c.PermissionService)
 	reputation.RegisterRoutes(api, c.ReputationHandler, c.AuthMW)
@@ -101,8 +102,9 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 	tracks.GET("/:trackId/artists", catalogHandlers.Track.Artists)
 
 	home.RegisterRoutes(tracks, c.HomeHandler, a.Validator)
+	home.RegisterHomeRoutes(api, c.HomeHandler, c.OptionalAuthMW)
 	home.RegisterAdminRoutes(api, c.FeaturedHandler, c.AuthMW, c.AdminMW)
-	home.RegisterPlaybackRoutes(api, c.PlaybackHandler)
+	home.RegisterPlaybackRoutes(api, c.PlaybackHandler, c.OptionalAuthMW)
 
 	catalog.RegisterAdminRoutes(api, catalogHandlers, c.AuthMW, c.AdminMW)
 

@@ -4,35 +4,55 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
 	"github.com/mmk31585/music-backend/internal/common/phone"
 	"github.com/mmk31585/music-backend/internal/modules/auth"
+	"github.com/mmk31585/music-backend/internal/platform/events"
 	"github.com/mmk31585/music-backend/internal/platform/sms"
 	"github.com/mmk31585/music-backend/internal/platform/sms/limiter"
 	"go.uber.org/zap"
 )
 
+var usernamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,30}[a-z0-9]$`)
+
+// maxCompletionRetries bounds failed username attempts per completionToken JTI
+// before invalidating the token to prevent username enumeration/probing.
+const maxCompletionRetries = 10
+
+// otpServiceAPI abstracts otp.Service so OTPFlowService can be unit-tested
+// without a live Postgres pool.
+type otpServiceAPI interface {
+	Issue(ctx context.Context, phone, purpose, deviceID, ip string) (requestID, codePlain string, err error)
+	Verify(ctx context.Context, requestID, code string) (verified bool, err error)
+	FindRequest(ctx context.Context, requestID string) (*OTPRequest, error)
+	FindRequestsByPhone(ctx context.Context, phone string) ([]*OTPRequest, error)
+	CodeTTL() time.Duration
+	ResendMinInterval() time.Duration
+}
+
 // OTPFlowService orchestrates phone+OTP authentication: request/resend/verify,
-// user creation, session creation, and token signing. Lives in the otp package
-// so it can use otp.Repository methods within transactions; auth does not
-// import otp, so no circular dependency.
+// 2-step new-user completion with signed completionToken, session creation,
+// and token signing. Lives in the otp package so auth does not import otp.
 type OTPFlowService struct {
-	otpSvc      *Service
-	otpRepo     *Repository
-	authRepo    auth.RepositoryInterface
-	tokens      *auth.TokenManager
-	limiter     limiter.Limiter
-	smsProvider sms.Provider
-	audit       auth.AuditRecorder
-	accessTTL   time.Duration
-	refreshTTL  time.Duration
-	otpDevMode  bool
-	db          *pgxpool.Pool
+	otpSvc            otpServiceAPI
+	authRepo          auth.RepositoryInterface
+	tokens            *auth.TokenManager
+	limiter           limiter.Limiter
+	smsProvider       sms.Provider
+	audit             auth.AuditRecorder
+	publisher         events.Publisher
+	maxActiveSessions int
+	accessTTL         time.Duration
+	refreshTTL        time.Duration
+	otpDevMode        bool
+	db                *pgxpool.Pool
 }
 
 // NewOTPFlowService constructs the phone+OTP flow service.
@@ -46,19 +66,50 @@ func NewOTPFlowService(
 	otpDevMode bool,
 	db *pgxpool.Pool,
 ) *OTPFlowService {
-	return &OTPFlowService{
-		otpSvc:      otpSvc,
-		otpRepo:     NewRepository(db),
-		authRepo:    authRepo,
-		tokens:      tokens,
-		limiter:     lim,
-		smsProvider: sms,
-		audit:       audit,
-		accessTTL:   tokens.AccessTTL(),
-		refreshTTL:  tokens.RefreshTTL(),
-		otpDevMode:  otpDevMode,
-		db:          db,
+	return newOTPFlowService(otpSvc, authRepo, tokens, lim, sms, audit, otpDevMode, db)
+}
+
+func newOTPFlowService(
+	otpSvc otpServiceAPI,
+	authRepo auth.RepositoryInterface,
+	tokens *auth.TokenManager,
+	lim limiter.Limiter,
+	sms sms.Provider,
+	audit auth.AuditRecorder,
+	otpDevMode bool,
+	db *pgxpool.Pool,
+) *OTPFlowService {
+	if audit == nil {
+		audit = auth.DefaultAuditRecorder()
 	}
+	return &OTPFlowService{
+		otpSvc:            otpSvc,
+		authRepo:          authRepo,
+		tokens:            tokens,
+		limiter:           lim,
+		smsProvider:       sms,
+		audit:             audit,
+		maxActiveSessions: auth.MaxActiveSessionsDefault,
+		accessTTL:         tokens.AccessTTL(),
+		refreshTTL:        tokens.RefreshTTL(),
+		otpDevMode:        otpDevMode,
+		db:                db,
+	}
+}
+
+// WithPublisher wires an event publisher so user.registered is emitted when a
+// new phone-OTP user completes registration.
+func (s *OTPFlowService) WithPublisher(p events.Publisher) *OTPFlowService {
+	s.publisher = p
+	return s
+}
+
+// WithMaxActiveSessions overrides the maximum concurrent sessions per user.
+func (s *OTPFlowService) WithMaxActiveSessions(n int) *OTPFlowService {
+	if n > 0 {
+		s.maxActiveSessions = n
+	}
+	return s
 }
 
 // OtpRequestResult is the outcome of RequestOTP.
@@ -95,6 +146,18 @@ func (s *OTPFlowService) RequestOTP(ctx context.Context, phoneNumber, deviceID, 
 		return nil, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not issue verification code", nil)
 	}
 
+	if rerr := s.limiter.RecordSend(ctx, e164, deviceID, ip, purpose); rerr != nil {
+		if errors.Is(rerr, limiter.ErrOverCap) {
+			retryAfter := int(s.otpSvc.ResendMinInterval().Seconds())
+			if retryAfter < 1 {
+				retryAfter = 60
+			}
+			return nil, auth.ErrRateLimited(retryAfter)
+		}
+		zap.L().Warn("otp limiter record send failed", zap.Error(rerr))
+		return nil, auth.ErrSmsTemporarilyUnavailable()
+	}
+
 	if s.otpDevMode {
 		zap.L().Info("dev otp code",
 			zap.String("phone", maskPhone(e164)),
@@ -104,8 +167,7 @@ func (s *OTPFlowService) RequestOTP(ctx context.Context, phoneNumber, deviceID, 
 		)
 	}
 
-	_ = s.limiter.RecordSend(ctx, e164, deviceID, ip, purpose)
-
+	masked := auth.MaskPhone(e164)
 	go func() {
 		sendCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -115,13 +177,19 @@ func (s *OTPFlowService) RequestOTP(ctx context.Context, phoneNumber, deviceID, 
 				zap.String("phone", maskPhone(e164)),
 				zap.Error(serr),
 			)
-			_ = s.audit.Record(ctx, "otp_sms_failed", &e164, map[string]any{"request_id": requestID, "error": serr.Error()})
+			_ = s.audit.Record(sendCtx, "otp_sms_failed", nil, map[string]any{
+				"phone_masked":   masked,
+				"failure_reason": serr.Error(),
+			})
 			return
 		}
-		_ = s.audit.Record(ctx, "otp_sms_sent", &e164, map[string]any{"request_id": requestID})
+		_ = s.audit.Record(sendCtx, "otp_sms_sent", nil, map[string]any{"phone_masked": masked})
 	}()
 
-	_ = s.audit.Record(ctx, "otp_requested", &e164, map[string]any{"request_id": requestID, "purpose": purpose})
+	_ = s.audit.Record(ctx, auth.EventOTPRequested, nil, map[string]any{
+		"phone_masked": masked,
+		"ip":           ip,
+	})
 
 	return &OtpRequestResult{
 		RequestID:   requestID,
@@ -131,16 +199,26 @@ func (s *OTPFlowService) RequestOTP(ctx context.Context, phoneNumber, deviceID, 
 }
 
 // ResendOTP invalidates the previous OTP request and issues a new one, subject
-// to the resend cooldown. No request → generic error telling the client to
-// restart.
+// to the resend cooldown. No request, consumed, or already invalidated request
+// → generic error telling the client to restart.
 func (s *OTPFlowService) ResendOTP(ctx context.Context, requestID, deviceID, ip, purpose string) (*OtpRequestResult, error) {
 	req, err := s.otpSvc.FindRequest(ctx, requestID)
 	if err != nil {
-		return nil, apperrors.New(http.StatusNotFound, string(auth.CodeRateLimited), "request not found or expired; start over", nil)
+		return nil, auth.ErrOTPNotFound()
+	}
+	if req.ConsumedAt != nil || req.InvalidatedAt != nil {
+		return nil, auth.ErrOTPNotFound()
 	}
 	e164 := req.Phone
+	effectivePurpose := strings.TrimSpace(req.Purpose)
+	if effectivePurpose == "" {
+		effectivePurpose = strings.TrimSpace(purpose)
+	}
+	if effectivePurpose == "" {
+		effectivePurpose = "login"
+	}
 
-	allowed, lerr := s.limiter.CheckSend(ctx, e164, deviceID, ip, purpose)
+	allowed, lerr := s.limiter.CheckSend(ctx, e164, deviceID, ip, effectivePurpose)
 	if lerr != nil {
 		return nil, auth.ErrSmsTemporarilyUnavailable()
 	}
@@ -152,14 +230,34 @@ func (s *OTPFlowService) ResendOTP(ctx context.Context, requestID, deviceID, ip,
 		return nil, auth.ErrRateLimited(retryAfter)
 	}
 
-	newRequestID, codePlain, err := s.otpSvc.Issue(ctx, e164, purpose, deviceID, ip)
+	newRequestID, codePlain, err := s.otpSvc.Issue(ctx, e164, effectivePurpose, deviceID, ip)
 	if err != nil {
 		zap.L().Warn("otp resend issue failed", zap.Error(err))
 		return nil, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not reissue verification code", nil)
 	}
 
-	_ = s.limiter.RecordSend(ctx, e164, deviceID, ip, purpose)
+	if rerr := s.limiter.RecordSend(ctx, e164, deviceID, ip, effectivePurpose); rerr != nil {
+		if errors.Is(rerr, limiter.ErrOverCap) {
+			retryAfter := int(s.otpSvc.ResendMinInterval().Seconds())
+			if retryAfter < 1 {
+				retryAfter = 60
+			}
+			return nil, auth.ErrRateLimited(retryAfter)
+		}
+		zap.L().Warn("otp limiter record resend failed", zap.Error(rerr))
+		return nil, auth.ErrSmsTemporarilyUnavailable()
+	}
 
+	if s.otpDevMode {
+		zap.L().Info("dev otp code (resend)",
+			zap.String("phone", maskPhone(e164)),
+			zap.String("request_id", newRequestID),
+			zap.String("code", codePlain),
+			zap.String("purpose", effectivePurpose),
+		)
+	}
+
+	masked := auth.MaskPhone(e164)
 	go func() {
 		sendCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -168,7 +266,10 @@ func (s *OTPFlowService) ResendOTP(ctx context.Context, requestID, deviceID, ip,
 		}
 	}()
 
-	_ = s.audit.Record(ctx, "otp_resent", &e164, map[string]any{"request_id": newRequestID, "purpose": purpose})
+	_ = s.audit.Record(ctx, auth.EventOTPRequested, nil, map[string]any{
+		"phone_masked": masked,
+		"ip":           ip,
+	})
 
 	return &OtpRequestResult{
 		RequestID:   newRequestID,
@@ -177,10 +278,13 @@ func (s *OTPFlowService) ResendOTP(ctx context.Context, requestID, deviceID, ip,
 	}, nil
 }
 
-// VerifyOTP verifies the OTP code, then finds/creates the user, checks account
-// status, creates a session, and returns tokens. OTP consumption is atomic
-// (exactly one concurrent winner); user creation uses INSERT ... ON CONFLICT
-// (exactly one user under concurrency).
+// VerifyOTP verifies the OTP code atomically (exactly one concurrent winner).
+//   - Existing user: verifies account status, creates a session, and returns
+//     access + refresh tokens immediately (requiresCompletion=false).
+//   - New user: mints a short-lived, domain-separated completionToken bound to
+//     the verified phone and returns { isNewUser: true, requiresCompletion: true,
+//     completionToken, completionExpiresIn } so the client can collect a username
+//     and call POST /auth/otp/complete.
 func (s *OTPFlowService) VerifyOTP(ctx context.Context, requestID, rawCode, username, userAgent, ip string) (*auth.OtpVerifyResponse, error) {
 	code := normalizeOTPCode(rawCode)
 	if code == "" {
@@ -203,75 +307,191 @@ func (s *OTPFlowService) VerifyOTP(ctx context.Context, requestID, rawCode, user
 
 	verified, err := s.otpSvc.Verify(ctx, requestID, code)
 	if err != nil {
-		switch {
-		case errors.Is(err, ErrOTPExpired):
-			return nil, auth.ErrOTPExpired()
-		case errors.Is(err, ErrOTPConsumed):
-			return nil, auth.ErrOTPInvalid()
-		case errors.Is(err, ErrOTPInvalidated):
-			return nil, auth.ErrOTPInvalid()
-		case errors.Is(err, ErrOTPMaxAttempts):
-			_ = s.limiter.RecordVerifyFailure(ctx, e164)
-			return nil, auth.ErrOTPAttemptsExceeded()
-		case errors.Is(err, ErrOTPNotFound):
-			return nil, auth.ErrOTPNotFound()
-		default:
-			return nil, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "verification failed", nil)
-		}
+		return nil, mapOTPVerifyError(ctx, s.limiter, e164, err)
 	}
 	if !verified {
 		_ = s.limiter.RecordVerifyFailure(ctx, e164)
 		return nil, auth.ErrOTPInvalid()
 	}
 
-	// One transaction: find/create user → check status → create session → commit.
-	tx, err := s.authRepo.BeginTx(ctx)
-	if err != nil {
-		return nil, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not start session", nil)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	// Re-fetch the consumed request within the tx to get the phone.
-	consumedReq, err := s.otpRepo.FindByID(ctx, tx, requestID)
-	if err != nil {
-		return nil, auth.ErrOTPNotFound()
-	}
-	e164 = consumedReq.Phone
-
+	masked := auth.MaskPhone(e164)
 	user, err := s.authRepo.FindUserByPhone(ctx, e164)
-	var isNewUser bool
 	switch {
 	case err == nil:
-	case errors.Is(err, pgx.ErrNoRows):
-		if strings.TrimSpace(username) == "" {
-			return nil, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "username is required for new accounts", nil)
+		// Existing user — check account status and issue session + tokens.
+		if statusErr := checkUserLoginAllowed(user); statusErr != nil {
+			_ = s.audit.Record(ctx, auth.EventLoginBlockedStatus, &user.ID, map[string]any{
+				"phone_masked": masked,
+				"ip":           ip,
+				"reason":       user.Status,
+			})
+			return nil, statusErr
 		}
-		user, err = s.authRepo.CreateUserWithPhone(ctx, auth.User{
-			Phone:       &e164,
-			Username:    username,
-			DisplayName: username,
-			Role:        auth.UserRoleUser,
-			Status:      auth.UserStatusActive,
+
+		resp, serr := s.issueSessionAndTokens(ctx, user, false, userAgent, ip)
+		if serr != nil {
+			return nil, serr
+		}
+
+		_ = s.audit.Record(ctx, auth.EventOTPVerified, &user.ID, map[string]any{
+			"phone_masked": masked,
+			"session_id":   resp.SessionID,
+			"ip":           ip,
 		})
-		if err != nil {
-			return nil, err
+		return resp, nil
+
+	case errors.Is(err, pgx.ErrNoRows):
+		// New user — issue a short-lived signed completion token so the user
+		// can pick a username in step 2 (POST /auth/otp/complete).
+		completionToken, expiresAt, terr := s.tokens.GenerateCompletionToken(e164, requestID)
+		if terr != nil {
+			return nil, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not create completion token", nil)
 		}
-		isNewUser = true
+
+		expiresIn := int64(time.Until(expiresAt).Seconds())
+		if expiresIn < 1 {
+			expiresIn = int64(s.tokens.CompletionTTL().Seconds())
+		}
+
+		_ = s.audit.Record(ctx, auth.EventOTPVerified, nil, map[string]any{
+			"phone_masked": masked,
+			"ip":           ip,
+		})
+
+		return &auth.OtpVerifyResponse{
+			IsNewUser:           true,
+			RequiresCompletion:  true,
+			CompletionToken:     completionToken,
+			CompletionExpiresIn: expiresIn,
+		}, nil
+
 	default:
 		return nil, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not look up account", nil)
 	}
+}
 
-	switch user.Status {
-	case auth.UserStatusSuspended:
-		return nil, auth.ErrAccountSuspended()
-	case auth.UserStatusDisabled:
-		return nil, auth.ErrAccountDisabled()
-	case auth.UserStatusDeleted:
-		return nil, apperrors.New(http.StatusForbidden, string(auth.CodeAccountDisabled), "account is deleted", nil)
+// CompleteOTP finishes step 2 of new-user phone+OTP registration. It validates
+// the signed completionToken and chosen username, creates the user and initial
+// session, marks the completionToken JTI consumed, emits user.registered, and
+// returns access + refresh tokens.
+//
+// If the chosen username is already taken, the completionToken is NOT consumed
+// so the user can retry immediately with another username before it expires.
+func (s *OTPFlowService) CompleteOTP(ctx context.Context, completionToken, rawUsername, rawDisplayName, userAgent, ip string) (*auth.OtpVerifyResponse, error) {
+	claims, err := s.tokens.ParseCompletionToken(strings.TrimSpace(completionToken))
+	if err != nil {
+		return nil, err
 	}
 
-	// Generate refresh token (plaintext) BEFORE CreateSession, which hashes it
-	// internally.
+	consumed, cerr := s.tokens.IsCompletionJTIConsumed(ctx, claims.ID)
+	if cerr != nil {
+		zap.L().Warn("failed to check completion token consumption", zap.Error(cerr))
+	}
+	if consumed {
+		return nil, auth.ErrCompletionTokenInvalid()
+	}
+
+	username, ok := normalizeAndValidateUsername(rawUsername)
+	if !ok {
+		if s.recordCompletionRetryAndShouldInvalidate(ctx, claims) {
+			return nil, auth.ErrCompletionTokenInvalid()
+		}
+		return nil, auth.ErrInvalidUsername()
+	}
+
+	displayName := strings.TrimSpace(rawDisplayName)
+	if displayName == "" {
+		displayName = username
+	}
+
+	e164 := claims.Phone
+	masked := auth.MaskPhone(e164)
+
+	// Guard against replaying a completion token after the phone already has
+	// an account (e.g. Redis was flushed or unavailable).
+	if _, ferr := s.authRepo.FindUserByPhone(ctx, e164); ferr == nil {
+		s.consumeCompletionToken(ctx, claims)
+		return nil, auth.ErrCompletionTokenInvalid()
+	} else if !errors.Is(ferr, pgx.ErrNoRows) {
+		return nil, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not look up account", nil)
+	}
+
+	user, err := s.authRepo.CreateUserWithPhone(ctx, auth.User{
+		Phone:       &e164,
+		Username:    username,
+		DisplayName: displayName,
+		Role:        auth.UserRoleUser,
+		Status:      auth.UserStatusActive,
+	})
+	if err != nil {
+		// On username conflict, keep completionToken usable so the user can
+		// pick another username without requesting a new SMS code.
+		var appErr *apperrors.AppError
+		if errors.As(err, &appErr) {
+			if appErr.Code == string(auth.CodeUsernameTaken) {
+				if s.recordCompletionRetryAndShouldInvalidate(ctx, claims) {
+					return nil, auth.ErrCompletionTokenInvalid()
+				}
+				return nil, err
+			}
+			if appErr.Code == string(auth.CodePhoneAlreadyRegistered) {
+				s.consumeCompletionToken(ctx, claims)
+				return nil, auth.ErrCompletionTokenInvalid()
+			}
+			return nil, err
+		}
+		return nil, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not create account", nil)
+	}
+
+	// Mark the completion token single-use now that the account is created.
+	s.consumeCompletionToken(ctx, claims)
+
+	// Emit user.registered so downstream consumers (welcome notification, etc.) run.
+	if s.publisher != nil {
+		if uid, perr := uuid.Parse(user.ID); perr == nil {
+			if pubErr := s.publisher.Publish(ctx, events.UserRegisteredEvent{
+				BaseEvent: events.NewBaseEvent(),
+				UserID:    uid,
+			}); pubErr != nil {
+				zap.L().Warn("failed to publish user.registered event", zap.Error(pubErr))
+			}
+		}
+	}
+
+	resp, err := s.issueSessionAndTokens(ctx, user, true, userAgent, ip)
+	if err != nil {
+		return nil, err
+	}
+
+	_ = s.audit.Record(ctx, auth.EventLoginSuccess, &user.ID, map[string]any{
+		"phone_masked": masked,
+		"session_id":   resp.SessionID,
+		"ip":           ip,
+		"user_agent":   userAgent,
+	})
+
+	return resp, nil
+}
+
+// issueSessionAndTokens enforces maxActiveSessions, creates an auth_sessions
+// row, and mints matching access + refresh tokens.
+func (s *OTPFlowService) issueSessionAndTokens(ctx context.Context, user auth.User, isNewUser bool, userAgent, ip string) (*auth.OtpVerifyResponse, error) {
+	if s.maxActiveSessions > 0 {
+		if activeCount, err := s.authRepo.CountActiveSessions(ctx, user.ID); err == nil && activeCount >= s.maxActiveSessions {
+			if sessions, lerr := s.authRepo.ListSessionsForUser(ctx, user.ID); lerr == nil && len(sessions) > 0 {
+				lru := sessions[len(sessions)-1]
+				revoked, rerr := s.authRepo.RevokeSession(ctx, lru.ID, "max sessions")
+				if rerr != nil {
+					zap.L().Warn("failed to evict LRU session", zap.String("session_id", lru.ID), zap.Error(rerr))
+				} else if revoked {
+					if merr := s.tokens.MarkSessionRevoked(ctx, lru.ID, s.accessTTL); merr != nil {
+						zap.L().Warn("failed to mark evicted session revoked in redis", zap.String("session_id", lru.ID), zap.Error(merr))
+					}
+				}
+			}
+		}
+	}
+
 	refreshToken, refreshExpiresAt, err := s.tokens.GenerateRefreshToken(user)
 	if err != nil {
 		return nil, err
@@ -285,35 +505,105 @@ func (s *OTPFlowService) VerifyOTP(ctx context.Context, requestID, rawCode, user
 	if ip != "" {
 		ipPtr = &ip
 	}
+
 	sessionID, err := s.authRepo.CreateSession(ctx, user.ID, refreshToken, userAgentPtr, ipPtr, refreshExpiresAt)
 	if err != nil {
 		return nil, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not create session", nil)
 	}
 
-	if err := tx.Commit(ctx); err != nil {
-		return nil, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not finalize session", nil)
-	}
-
-	accessToken, accessExpiresAt, err := s.tokens.GenerateAccessToken(user, sessionID)
+	accessToken, _, err := s.tokens.GenerateAccessToken(user, sessionID)
 	if err != nil {
 		return nil, err
 	}
 
-	_ = s.audit.Record(ctx, "otp_verified", &e164, map[string]any{
-		"request_id":  requestID,
-		"is_new_user": isNewUser,
-		"user_id":     user.ID,
-	})
-
+	authUser := auth.ToAuthUser(user)
 	return &auth.OtpVerifyResponse{
-		User:         auth.ToAuthUser(user),
-		IsNewUser:    isNewUser,
-		SessionID:    consumedReq.ID,
-		AccessToken:  accessToken,
-		RefreshToken: refreshToken,
-		TokenType:    "Bearer",
-		ExpiresIn:    int64(accessExpiresAt.Sub(accessExpiresAt.Add(-s.accessTTL)).Seconds()),
+		User:               &authUser,
+		IsNewUser:          isNewUser,
+		RequiresCompletion: false,
+		SessionID:          sessionID,
+		AccessToken:        accessToken,
+		RefreshToken:       refreshToken,
+		TokenType:          "Bearer",
+		ExpiresIn:          int64(s.accessTTL.Seconds()),
 	}, nil
+}
+
+func (s *OTPFlowService) consumeCompletionToken(ctx context.Context, claims *auth.CompletionClaims) {
+	ttl := s.remainingCompletionTTL(claims)
+	if err := s.tokens.MarkCompletionJTIConsumed(ctx, claims.ID, ttl); err != nil {
+		zap.L().Warn("failed to mark completion token consumed", zap.Error(err))
+	}
+}
+
+func (s *OTPFlowService) remainingCompletionTTL(claims *auth.CompletionClaims) time.Duration {
+	ttl := s.tokens.CompletionTTL()
+	if claims.ExpiresAt != nil {
+		if remaining := time.Until(claims.ExpiresAt.Time); remaining > 0 {
+			ttl = remaining
+		}
+	}
+	return ttl
+}
+
+// recordCompletionRetryAndShouldInvalidate tracks failed username attempts for
+// a completionToken JTI and invalidates the token once maxCompletionRetries is
+// reached so a single token cannot be used for unbounded username probing.
+func (s *OTPFlowService) recordCompletionRetryAndShouldInvalidate(ctx context.Context, claims *auth.CompletionClaims) bool {
+	attempts, err := s.tokens.IncrementCompletionAttempts(ctx, claims.ID, s.remainingCompletionTTL(claims))
+	if err != nil {
+		zap.L().Warn("failed to increment completion token attempts", zap.Error(err))
+		return false
+	}
+	if attempts >= maxCompletionRetries {
+		s.consumeCompletionToken(ctx, claims)
+		return true
+	}
+	return false
+}
+
+func checkUserLoginAllowed(user auth.User) error {
+	switch user.Status {
+	case auth.UserStatusSuspended:
+		return auth.ErrAccountSuspended()
+	case auth.UserStatusDisabled:
+		return auth.ErrAccountDisabled()
+	case auth.UserStatusDeleted:
+		return apperrors.New(http.StatusForbidden, string(auth.CodeAccountDisabled), "account is deleted", nil)
+	}
+	if !user.IsActive {
+		return auth.ErrAccountDisabled()
+	}
+	return nil
+}
+
+func mapOTPVerifyError(ctx context.Context, lim limiter.Limiter, e164 string, err error) error {
+	switch {
+	case errors.Is(err, ErrOTPExpired):
+		return auth.ErrOTPExpired()
+	case errors.Is(err, ErrOTPConsumed):
+		return auth.ErrOTPInvalid()
+	case errors.Is(err, ErrOTPInvalidated):
+		return auth.ErrOTPInvalid()
+	case errors.Is(err, ErrOTPMaxAttempts):
+		_ = lim.RecordVerifyFailure(ctx, e164)
+		return auth.ErrOTPAttemptsExceeded()
+	case errors.Is(err, ErrOTPNotFound):
+		return auth.ErrOTPNotFound()
+	default:
+		return apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "verification failed", nil)
+	}
+}
+
+// normalizeAndValidateUsername trims and lowercases raw and verifies it matches
+// 3-32 ASCII characters (letters, digits, '.', '-', '_'), starting and ending
+// with an alphanumeric character and containing no consecutive dots.
+func normalizeAndValidateUsername(raw string) (string, bool) {
+	u := strings.ToLower(strings.TrimSpace(raw))
+	if !usernamePattern.MatchString(u) || strings.Contains(u, "..") {
+		return "", false
+	}
+	return u, true
 }
 
 // maskPhone returns a masked display form (only last 4 digits visible).
@@ -340,8 +630,9 @@ func normalizeOTPCode(raw string) string {
 }
 
 // LinkPhone links a phone number to an already authenticated user account.
-// It verifies the OTP code and updates the user's phone number.
-func (s *OTPFlowService) LinkPhone(ctx context.Context, userID, phoneNumber, code, deviceID, ip string) error {
+// It verifies the latest active OTP code for the phone and updates the user's
+// phone number.
+func (s *OTPFlowService) LinkPhone(ctx context.Context, userID, phoneNumber, rawCode, deviceID, ip string) error {
 	e164, _, err := phone.Normalize(phoneNumber)
 	if err != nil {
 		return auth.ErrInvalidPhone()
@@ -350,60 +641,77 @@ func (s *OTPFlowService) LinkPhone(ctx context.Context, userID, phoneNumber, cod
 		return auth.ErrInvalidPhone()
 	}
 
-	// Check if phone is already linked to another account
+	code := normalizeOTPCode(rawCode)
+	if code == "" {
+		return auth.ErrOTPInvalid()
+	}
+
+	// Check if phone is already linked to another account.
 	existingUser, err := s.authRepo.FindUserByPhone(ctx, e164)
 	if err == nil && existingUser.ID != userID {
-		return apperrors.New(http.StatusConflict, apperrors.CodeConflict, "phone number already linked to another account", nil)
+		return auth.ErrPhoneAlreadyRegistered()
 	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not check phone", nil)
 	}
 
-	// Find a valid OTP request for this phone
-	// We need to check if there's a consumed OTP request for this phone that matches the code
-	// For simplicity, we'll use the OTP service to verify the code against the most recent request
-	reqs, err := s.otpRepo.FindByPhone(ctx, nil, e164)
+	// Enforce per-phone verify lockout before touching OTP verification.
+	vAllowed, lerr := s.limiter.CheckVerifyAllowed(ctx, e164)
+	if lerr != nil {
+		return auth.ErrSmsTemporarilyUnavailable()
+	}
+	if !vAllowed.Allowed {
+		return apperrors.New(http.StatusForbidden, string(auth.CodeOTPAttemptsExceeded), "verify attempts locked; try again later", nil)
+	}
+
+	// Find the latest active (unconsumed, uninvalidated, unexpired, valid purpose) OTP request for this phone.
+	reqs, err := s.otpSvc.FindRequestsByPhone(ctx, e164)
 	if err != nil {
 		return apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not find OTP request", nil)
 	}
 
+	now := time.Now()
 	var requestID string
+	foundExpired := false
 	for _, req := range reqs {
-		if req.ConsumedAt != nil {
-			// This request was consumed, check if it matches
-			requestID = req.ID
-			break
+		if req.ConsumedAt != nil || req.InvalidatedAt != nil {
+			continue
 		}
+		if req.Purpose != "" && req.Purpose != "link" && req.Purpose != "login" {
+			continue
+		}
+		if !req.ExpiresAt.IsZero() && !req.ExpiresAt.After(now) {
+			foundExpired = true
+			continue
+		}
+		requestID = req.ID
+		break
 	}
-
 	if requestID == "" {
+		if foundExpired {
+			return auth.ErrOTPExpired()
+		}
 		return auth.ErrOTPNotFound()
 	}
 
-	// Verify the OTP code
 	verified, err := s.otpSvc.Verify(ctx, requestID, code)
 	if err != nil {
-		switch {
-		case errors.Is(err, ErrOTPExpired):
-			return auth.ErrOTPExpired()
-		case errors.Is(err, ErrOTPConsumed):
-			return auth.ErrOTPInvalid()
-		case errors.Is(err, ErrOTPInvalidated):
-			return auth.ErrOTPInvalid()
-		case errors.Is(err, ErrOTPMaxAttempts):
-			return auth.ErrOTPAttemptsExceeded()
-		case errors.Is(err, ErrOTPNotFound):
-			return auth.ErrOTPNotFound()
-		default:
-			return apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "verification failed", nil)
-		}
+		return mapOTPVerifyError(ctx, s.limiter, e164, err)
 	}
 	if !verified {
+		_ = s.limiter.RecordVerifyFailure(ctx, e164)
 		return auth.ErrOTPInvalid()
 	}
 
-	// Update user's phone number
-	return s.authRepo.UpdateUser(ctx, userID, map[string]any{
+	if err := s.authRepo.UpdateUser(ctx, userID, map[string]any{
 		"phone":             e164,
 		"phone_verified_at": time.Now(),
+	}); err != nil {
+		return err
+	}
+
+	_ = s.audit.Record(ctx, auth.EventPhoneLinked, &userID, map[string]any{
+		"phone_masked": auth.MaskPhone(e164),
+		"ip":           ip,
 	})
+	return nil
 }

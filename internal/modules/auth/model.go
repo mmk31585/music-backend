@@ -27,8 +27,28 @@ const (
 	UserStatusDeleted   = "deleted"
 )
 
-// Default role assigned to newly created phone-OTP users.
-const UserRoleUser = "user"
+// RBAC role slugs matching migrations/000060_rbac_system.sql.
+const (
+	UserRoleListener  = "listener"
+	UserRoleCreator   = "creator"
+	UserRoleCurator   = "curator"
+	UserRoleModerator = "moderator"
+	UserRoleAdmin     = "admin"
+
+	// UserRoleUser is kept as an alias for the default role assigned to newly
+	// created phone-OTP users so it matches the RBAC roles table ("listener").
+	UserRoleUser = UserRoleListener
+)
+
+// IsValidRole reports whether role is one of the seeded RBAC system roles.
+func IsValidRole(role string) bool {
+	switch role {
+	case UserRoleListener, UserRoleCreator, UserRoleCurator, UserRoleModerator, UserRoleAdmin:
+		return true
+	default:
+		return false
+	}
+}
 
 // SessionStatus values for auth_sessions lifecycle.
 const (

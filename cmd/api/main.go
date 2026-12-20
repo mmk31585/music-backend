@@ -76,6 +76,9 @@ func main() {
 	// Release mode on serverless: disables debug info in error responses.
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
+	if err := router.SetTrustedProxies(application.Config.Auth.TrustedProxies); err != nil {
+		log.Warn("failed to set gin trusted proxies", zap.Error(err))
+	}
 	router.MaxMultipartMemory = 100 << 20 // 100 MB
 	router.Use(
 		middleware.RequestIDGin(),
