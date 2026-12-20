@@ -54,6 +54,14 @@ func (s *Service) MarkAllAsRead(ctx context.Context, userID string) error {
 	return s.repo.MarkAllAsRead(ctx, userID)
 }
 
+func (s *Service) DeleteNotification(ctx context.Context, userID, notificationID string) error {
+	return s.repo.Delete(ctx, userID, notificationID)
+}
+
+func (s *Service) GetUnreadCount(ctx context.Context, userID string) (int, error) {
+	return s.repo.CountUnreadByUser(ctx, userID)
+}
+
 func (s *Service) NotifyArtistPublishedTrack(ctx context.Context, event ArtistPublishedTrackEvent) error {
 	entityType := "track"
 	entityID := event.TrackID
@@ -67,8 +75,8 @@ func (s *Service) NotifyArtistPublishedTrack(ctx context.Context, event ArtistPu
 		inputs = append(inputs, CreateNotificationInput{
 			UserID:     userID,
 			Type:       TypeArtistPublishedTrack,
-			Title:      "New release",
-			Body:       fmt.Sprintf("%s published a new track: %s", event.ArtistName, event.TrackTitle),
+			Title:      "آهنگ جدید منتشر شد",
+			Body:       fmt.Sprintf("%s قطعه جدید «%s» را منتشر کرد.", event.ArtistName, event.TrackTitle),
 			EntityType: strPtr(entityType),
 			EntityID:   strPtr(entityID),
 			Payload: map[string]any{
@@ -94,8 +102,8 @@ func (s *Service) NotifyPlaylistShared(ctx context.Context, event PlaylistShared
 	_, err := s.repo.Create(ctx, CreateNotificationInput{
 		UserID:     event.TargetUserID,
 		Type:       TypePlaylistShared,
-		Title:      "Playlist shared with you",
-		Body:       fmt.Sprintf("%s shared playlist \"%s\" with you", event.OwnerName, event.PlaylistName),
+		Title:      "پلی‌لیست با شما به اشتراک گذاشته شد",
+		Body:       fmt.Sprintf("%s پلی‌لیست «%s» را با شما به اشتراک گذاشت.", event.OwnerName, event.PlaylistName),
 		EntityType: strPtr(entityType),
 		EntityID:   strPtr(entityID),
 		Payload: map[string]any{

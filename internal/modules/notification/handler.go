@@ -117,3 +117,45 @@ func (h *Handler) MarkAllAsRead(c *gin.Context) {
 		Message: "All notifications marked as read",
 	})
 }
+
+func (h *Handler) UnreadCount(c *gin.Context) {
+	userID, ok := web.GetUserIDString(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+
+	count, err := h.service.GetUnreadCount(c.Request.Context(), userID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get unread count"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"unreadCount": count})
+}
+
+func (h *Handler) DeleteNotification(c *gin.Context) {
+	userID, ok := web.GetUserIDString(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+
+	notificationID := c.Param("id")
+	if notificationID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "notification id is required"})
+		return
+	}
+
+	err := h.service.DeleteNotification(c.Request.Context(), userID, notificationID)
+	if errors.Is(err, ErrNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "notification not found"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to delete notification"})
+		return
+	}
+
+	c.Status(http.StatusNoContent)
+}

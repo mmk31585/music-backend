@@ -232,3 +232,22 @@ func (r *Repository) GetByID(ctx context.Context, userID, notificationID string)
 	}
 	return &n, nil
 }
+
+func (r *Repository) Delete(ctx context.Context, userID, notificationID string) error {
+	res, err := r.db.ExecContext(ctx, `
+		DELETE FROM notifications
+		WHERE id = $1
+		  AND user_id = $2
+	`, notificationID, userID)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
