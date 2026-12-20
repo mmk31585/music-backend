@@ -60,13 +60,16 @@ func New(env string, level string, logDir string) (*zap.Logger, error) {
 	}
 
 	// Always also write to a log file in the configured directory.
+	// On read-only filesystems (e.g. Vercel) MkdirAll fails; degrade gracefully
+	// and log to stderr/stdout only instead of crashing at startup.
 	if logDir != "" {
 		if err := os.MkdirAll(logDir, 0o755); err != nil {
-			return nil, fmt.Errorf("create log dir %q: %w", logDir, err)
+			fmt.Fprintf(os.Stderr, "[logger] cannot create log dir %q: %v; logging to stderr only\n", logDir, err)
+		} else {
+			logFile := filepath.Join(logDir, "app.log")
+			config.OutputPaths = append(config.OutputPaths, logFile)
+			config.ErrorOutputPaths = append(config.ErrorOutputPaths, logFile)
 		}
-		logFile := filepath.Join(logDir, "app.log")
-		config.OutputPaths = append(config.OutputPaths, logFile)
-		config.ErrorOutputPaths = append(config.ErrorOutputPaths, logFile)
 	}
 
 	logger, err := config.Build()

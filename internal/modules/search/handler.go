@@ -44,7 +44,9 @@ func (h *Handler) Search(c *gin.Context) {
 		}
 	}
 
-	result, err := h.service.Search(c.Request.Context(), query, limit)
+	genre := strings.TrimSpace(c.Query("genre"))
+
+	result, err := h.service.Search(c.Request.Context(), query, limit, genre)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"success": false,

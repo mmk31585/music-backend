@@ -20,7 +20,7 @@ func NewService(client *opensearch.Client, repo *Repository) *Service {
 	return &Service{client: client, repo: repo}
 }
 
-func (s *Service) Search(ctx context.Context, query string, limit int) (*SearchResponse, error) {
+func (s *Service) Search(ctx context.Context, query string, limit int, genre string) (*SearchResponse, error) {
 	query = strings.TrimSpace(query)
 
 	if limit <= 0 {
@@ -42,7 +42,7 @@ func (s *Service) Search(ctx context.Context, query string, limit int) (*SearchR
 		return resp, nil
 	}
 
-	tracks, err := s.searchTracks(ctx, query, limit)
+	tracks, err := s.searchTracks(ctx, query, limit, genre)
 	if err != nil && s.repo != nil {
 		tracks, _ = s.repo.SearchTracks(ctx, query, limit)
 	}
@@ -124,19 +124,34 @@ type osPlaylistDoc struct {
 	IsPublic    bool   `json:"is_public"`
 }
 
-func (s *Service) searchTracks(ctx context.Context, q string, limit int) ([]TrackResult, error) {
+func (s *Service) searchTracks(ctx context.Context, q string, limit int, genre string) ([]TrackResult, error) {
 	if s.client == nil {
 		return nil, fmt.Errorf("opensearch not available")
 	}
 	body := map[string]any{
 		"size": limit,
 		"query": map[string]any{
-			"multi_match": map[string]any{
-				"query":     q,
-				"fields":    []string{"title^3", "artist_name^2", "album_title"},
-				"fuzziness": "AUTO",
+			"bool": map[string]any{
+				"must": []any{
+					map[string]any{
+						"multi_match": map[string]any{
+							"query":     q,
+							"fields":    []string{"title^3", "artist_name^2", "album_title"},
+							"fuzziness": "AUTO",
+						},
+					},
+				},
 			},
 		},
+	}
+	if genre != "" {
+		body["query"].(map[string]any)["bool"].(map[string]any)["filter"] = []any{
+			map[string]any{
+				"term": map[string]any{
+					"genres.slug.keyword": genre,
+				},
+			},
+		}
 	}
 
 	respBody, err := s.doSearch(ctx, "tracks", body)

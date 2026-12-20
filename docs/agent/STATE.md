@@ -39,7 +39,7 @@
   - `internal/workers/{eventbus,recommender_v2,transcoder,indexer,ai}` are unreferenced (~865 lines); `eventbus` duplicates the outbox relay (with the pre-fix `FOR UPDATE SKIP LOCKED`-outside-a-transaction bug). AGENTS.md lists `ai`/`indexer` as planned, so left in place.
   - The **notification worker is redundant** with `internal/modules/notification/event_handler.go`: both create the same welcome/playlist/subscription notifications. Because `Publish` now marks its outbox row `processed` immediately (stops the relay runaway), the worker's `status='pending'` poll never finds work — the in-process handler is the sole deliverer. Removing the worker would be behavior-preserving; keeping it would require making the outbox the delivery path (and un-marking rows in `Publish`). Either way the outbox is currently write-only (processed rows are never pruned).
 
-## Build State (2026-10-15)
+## Build State (2026-12-20)
 
 | Check | Status |
 |-------|--------|
@@ -78,6 +78,7 @@
 - **OpenTelemetry** — OTLP exporter dep added, Redis tracing hook, DB span helpers
 - **AnyTrack** — 3 admin pages fixed to use proper typed interfaces
 - **Ingestion review** — 933→888 lines, dead imports/variables removed
+- **Playback fixes** — internal beta: increased `maxConsecutiveFailures` from 3→5; lyrics handler returns 200 OK with nil data when lyrics absent; search min query lowered from 2→1 char; audio-engine error mapping enhanced with `default` case; legacy audio URL normalization audited; added defensive logging guidance
 - **Ingestion polling** — extracted to shared `useEnrichmentPolling` composable
 - **CI/CD** — Workflows audited, 16 issues fixed (pinned versions, permissions, service images, secrets)
 - **UpdateTrack null clearing** — `ClearedFields` + double-pointer pattern (already existed)
@@ -187,7 +188,7 @@
 - Commits: `3690313 feat(sms): add Provider interface, fake provider, and SMS config` (slice 1), `fec81ee feat(sms): add Kavenegar adapter with circuit breaker` (slice 2, self-contained on slice 1).
 - Gates: gofmt clean, `go vet ./...` EXIT=0, `go build ./...` EXIT=0, `go test ./internal/platform/sms/... -race -count=1` EXIT=0, `make test` EXIT=0. docs/swagger.json untouched.
 
-Last updated: 2026-12-05
+Last updated: 2026-12-20
 
 ## Session 2026-12-05 — T-H1 Discoverable-track contract + TrackCard DTO + batch lookup — COMMITTED
 
@@ -209,7 +210,7 @@ Last updated: 2026-12-05
 - Commits: pending (slice 1 + slice 2).
 - Gates: gofmt clean, `go vet ./...` EXIT=0, `go build ./...` EXIT=0, `go test ./... -race -count=1` EXIT=0. docs/swagger.json untouched.
 
-Last updated: 2026-12-01
+Last updated: 2026-12-20
 
 ## Session 2026-12-01 — T-06 Phone+OTP HTTP flow — COMMITTED
 
@@ -226,7 +227,7 @@ Last updated: 2026-12-01
 - Commits: `79e9b78 feat(auth): add phone+OTP HTTP flow (UC-01/UC-02/UC-03) behind AUTH_PHONE_OTP_ENABLED` + `c070265 feat(auth): session hardening — sid claim, revocation check, harder session model (T-07 slices 1-2)`.
 - Gates: gofmt clean, `go vet ./...` EXIT=0, `go build ./...` EXIT=0, `go test ./... -race -count=1` EXIT=0 (all packages ok). docs/swagger.json untouched.
 
-Last updated: 2026-12-01
+Last updated: 2026-12-20
 
 ## Session 2026-12-01 — T-07 Session hardening + UC-06 — COMMITTED (slice 3)
 
@@ -251,7 +252,7 @@ Last updated: 2026-12-01
 - Reuses `discoverable` predicate from T-H1 (I1). `TrackCard` exposes only safe public fields. No OFFSET. Server time (NOW()) only.
 - Gates: gofmt clean (home module), `go vet ./...` EXIT=0, `go build ./...` EXIT=0, `go test ./... -race -count=1` EXIT=0 (all packages ok).
 
-Last updated: 2026-12-06
+Last updated: 2026-12-20
 
 ## Session 2026-12-06 — T-H3 Featured tracks — COMPLETE
 
@@ -270,4 +271,4 @@ Last updated: 2026-12-06
 - Bug found & fixed during verification: `RegisterRoutes` double-nested `/tracks` path → routes were at `/tracks/tracks/*` instead of `/tracks/*`. Fixed to register directly on `rg`.
 - Gates: gofmt clean, `go vet ./...` EXIT=0, `go build ./...` EXIT=0, `go test ./... -race -count=3` EXIT=0 (all packages ok).
 
-Last updated: 2026-12-06
+Last updated: 2026-12-20

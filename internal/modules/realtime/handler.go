@@ -93,9 +93,8 @@ func (h *Handler) RegisterDeviceHandler(c *gin.Context) {
 		response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
 		return
 	}
-	if req.SessionID == "" {
-		req.SessionID = c.GetString("current_session_id")
-	}
+	// Always take session ID from auth context, never trust client-supplied sessionId.
+	req.SessionID = c.GetString("current_session_id")
 
 	resp, err := h.service.RegisterDevice(c.Request.Context(), userID, req)
 	if err != nil {
