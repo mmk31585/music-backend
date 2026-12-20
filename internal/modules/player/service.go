@@ -133,16 +133,19 @@ func (s *Service) getPlaybackTrack(ctx context.Context, id string, userID string
 }
 
 func (s *Service) BuildPlaybackResponse(track *PlaybackTrack) PlaybackTrackResponse {
-	streamURL := track.AudioURL
+	streamURL := strings.TrimSpace(track.AudioURL)
 	if streamURL == "" {
 		streamURL = "/api/v1/public/media/audio/" + track.ID
-	}
-	if s.streamMode == "redirect" {
+	} else if s.streamMode == "redirect" {
 		// Resolve the presigned URL directly so the frontend can play it
 		// without needing to send auth cookies to a /stream endpoint.
 		if url, err := s.RedirectStreamTrack(context.Background(), track.AudioURL); err == nil {
 			streamURL = url
 		}
+	} else if !strings.HasPrefix(streamURL, "/") &&
+		!strings.HasPrefix(streamURL, "http://") &&
+		!strings.HasPrefix(streamURL, "https://") {
+		streamURL = "/api/v1/player/tracks/" + track.ID + "/stream"
 	}
 
 	return PlaybackTrackResponse{

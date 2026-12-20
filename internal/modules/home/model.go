@@ -83,6 +83,7 @@ t.status = 'published'
 AND t.is_public = TRUE
 AND t.published_at <= NOW()
 AND t.deleted_at IS NULL
+AND NULLIF(TRIM(t.audio_url), '') IS NOT NULL
 `
 
 // PlayableBySQL extends DiscoverableSQL with an ownership OR clause:
@@ -91,8 +92,9 @@ const PlayableBySQL = `
 (t.status = 'published'
  AND t.is_public = TRUE
  AND t.published_at <= NOW()
- AND t.deleted_at IS NULL)
- OR (t.artist_id = ? AND t.deleted_at IS NULL)
+ AND t.deleted_at IS NULL
+ AND NULLIF(TRIM(t.audio_url), '') IS NOT NULL)
+ OR (t.artist_id = ? AND t.deleted_at IS NULL AND NULLIF(TRIM(t.audio_url), '') IS NOT NULL)
 `
 
 // Compile-time UUID check.
