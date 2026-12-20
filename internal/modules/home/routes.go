@@ -13,6 +13,13 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, validator *validator.
 	rg.GET("/popular", handler.GetPopularHandler)
 }
 
+// RegisterHomeRoutes registers home feed routes.
+func RegisterHomeRoutes(rg *gin.RouterGroup, handler *Handler, optionalAuthMW gin.HandlerFunc) {
+	h := rg.Group("/home")
+	h.Use(optionalAuthMW)
+	h.GET("/recently-played", handler.RecentlyPlayedHandler)
+}
+
 // RegisterAdminRoutes registers admin featured track routes.
 func RegisterAdminRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFunc, adminMW gin.HandlerFunc) {
 	admin := rg.Group("/admin/featured")
@@ -27,6 +34,6 @@ func RegisterAdminRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.Handl
 }
 
 // RegisterPlaybackRoutes registers playback event routes.
-func RegisterPlaybackRoutes(rg *gin.RouterGroup, handler *Handler) {
-	rg.POST("/events", handler.PlaybackEventsHandler)
+func RegisterPlaybackRoutes(rg *gin.RouterGroup, handler *Handler, optionalAuthMW gin.HandlerFunc) {
+	rg.POST("/events", optionalAuthMW, handler.PlaybackEventsHandler)
 }

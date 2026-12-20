@@ -62,6 +62,17 @@ func (m *mockRepoFT) BatchLookup(ctx context.Context, ids []string) ([]LookupRes
 func (m *mockRepoFT) NewReleases(ctx context.Context, limit int, cursorPublishedAt *time.Time, cursorID string, windowDays *int) ([]TrackCard, bool, error) {
 	return nil, false, nil
 }
+func (m *mockRepoFT) Popular(ctx context.Context, limit int) ([]TrackCard, error) {
+	results := make([]TrackCard, 0, limit)
+	for i := 0; i < limit; i++ {
+		results = append(results, TrackCard{
+			ID:       fmt.Sprintf("track-%d", i),
+			Title:    "Popular Track " + fmt.Sprintf("%d", i),
+			Playable: true,
+		})
+	}
+	return results, nil
+}
 func (m *mockRepoFT) CreateFeatured(ctx context.Context, ft FeaturedTrack) (FeaturedTrack, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

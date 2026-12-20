@@ -318,9 +318,10 @@ func (r *Repository) NewReleases(
 
 	// Keyset pagination: rows strictly before the cursor in DESC order.
 	if cursorPublishedAt != nil && cursorID != "" {
+		ts := cursorPublishedAt.Truncate(time.Microsecond)
 		whereParts = append(whereParts,
 			"(t.published_at < ? OR (t.published_at = ? AND t.id < ?))")
-		args = append(args, cursorPublishedAt.Truncate(time.Microsecond), cursorID)
+		args = append(args, ts, ts, cursorID)
 	}
 
 	whereClause := strings.Join(whereParts, " AND ")
@@ -362,15 +363,32 @@ func (r *Repository) Popular(ctx context.Context, limit int) ([]TrackCard, error
 	}
 
 	var cards []TrackCard
-	err := r.db.SelectContext(ctx, &cards, `
-		SELECT t.id, t.title, t.artist_name, t.album_name, t.duration_seconds, t.cover_url, t.audio_url, t.play_count, t.created_at
+	query := fmt.Sprintf(`
+		SELECT
+			t.id,
+			t.title,
+			t.artist_id,
+			a.name AS artist_name,
+			t.album_id,
+			al.title AS album_title,
+			m_cover.public_url AS cover_small,
+			t.duration_seconds * 1000 AS duration_ms,
+			t.published_at
 		FROM tracks t
-		WHERE t.is_public = true AND t.deleted_at IS NULL
-		ORDER BY t.play_count DESC
+		LEFT JOIN artists a ON a.id = t.artist_id
+		LEFT JOIN albums al ON al.id = t.album_id
+		LEFT JOIN media_assets m_cover ON m_cover.id = t.cover_asset_id
+		WHERE %s
+		ORDER BY t.play_count DESC, t.id DESC
 		LIMIT $1
-	`, limit)
+	`, DiscoverableSQL)
+	err := r.db.SelectContext(ctx, &cards, query, limit)
 	if err != nil {
 		return nil, err
+	}
+	// DiscoverableSQL guarantees playable status.
+	for i := range cards {
+		cards[i].Playable = true
 	}
 	return cards, nil
 }
@@ -736,11 +754,12 @@ func (r *Repository) GetUserRecentTracks(
 
 	// Keyset pagination: rows strictly before the cursor in (last_played_at DESC, track_id DESC).
 	if cursorLastPlayedAt != nil && cursorTrackID != "" {
+		ts := cursorLastPlayedAt.Truncate(time.Microsecond)
 		whereParts = append(whereParts, fmt.Sprintf(
 			"(urt.last_played_at < $%d OR (urt.last_played_at = $%d AND urt.track_id < $%d))",
 			argIdx, argIdx+1, argIdx+2,
 		))
-		args = append(args, cursorLastPlayedAt.Truncate(time.Microsecond), cursorTrackID)
+		args = append(args, ts, ts, cursorTrackID)
 		argIdx += 3
 	}
 

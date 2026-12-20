@@ -161,7 +161,7 @@ func TestNewReleasesHasMoreAndCursor(t *testing.T) {
 		newTestTrackNR("id-20", "Track 20", base.Add(-20*time.Minute)),
 	}
 	mock.ExpectQuery(regexp.QuoteMeta(`ORDER BY t.published_at DESC, t.id DESC`)).
-		WithArgs(*last.PublishedAt, last.ID, 21).
+		WithArgs(*last.PublishedAt, *last.PublishedAt, last.ID, 21).
 		WillReturnRows(rowsForTracksNR(page2Tracks...))
 
 	cards2, hasMore2, err := repo.NewReleases(context.Background(), 20, last.PublishedAt, last.ID, nil)
@@ -201,7 +201,7 @@ func TestNewReleasesTiesAcrossPageBoundary(t *testing.T) {
 	// Page 2: cursor after id-c → id-b, id-a (no dup, no skip)
 	last := cards1[len(cards1)-1]
 	mock.ExpectQuery(regexp.QuoteMeta(`ORDER BY t.published_at DESC, t.id DESC`)).
-		WithArgs(sameTime, last.ID, 4).
+		WithArgs(sameTime, sameTime, last.ID, 4).
 		WillReturnRows(rowsForTracksNR(tracks[4]))
 
 	cards2, hasMore2, err := repo.NewReleases(context.Background(), 3, last.PublishedAt, last.ID, nil)

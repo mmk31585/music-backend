@@ -42,10 +42,16 @@ func (m *mockRepoForPlayback) BatchLookup(ctx context.Context, ids []string) ([]
 	for _, id := range ids {
 		results = append(results, LookupResult{ID: id, Status: "ok", Card: &TrackCard{ID: id, Title: "Track " + id[:8], Playable: true}})
 	}
+	if m.batchLookupMock != nil {
+		return m.batchLookupMock(ctx, ids)
+	}
 	return results, nil
 }
 func (m *mockRepoForPlayback) NewReleases(ctx context.Context, limit int, cursorPublishedAt *time.Time, cursorID string, windowDays *int) ([]TrackCard, bool, error) {
 	return nil, false, nil
+}
+func (m *mockRepoForPlayback) Popular(ctx context.Context, limit int) ([]TrackCard, error) {
+	return nil, nil
 }
 func (m *mockRepoForPlayback) CreateFeatured(ctx context.Context, ft FeaturedTrack) (FeaturedTrack, error) {
 	return FeaturedTrack{}, nil

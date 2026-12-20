@@ -24,6 +24,7 @@ type ServiceInterface interface {
 	ListFeaturedAdmin(ctx context.Context, limit, offset int, statusFilter, liveFilter, expiredFilter string) ([]FeaturedTrackResponse, int, error)
 	GetFeaturedByID(ctx context.Context, id string) (*FeaturedTrackResponse, error)
 	GetPopular(ctx context.Context, limit int) ([]TrackCardResponse, error)
+	GetRecentlyPlayed(ctx context.Context, userID string, limit int, cursor string) ([]TrackCardResponse, bool, string, error)
 	UpdateFeatured(ctx context.Context, id string, actorID string, updates map[string]any) (*FeaturedTrackResponse, error)
 	DeleteFeatured(ctx context.Context, id string, actorID string) error
 	ListLiveFeaturedForPublic(ctx context.Context, limit int, cursorKey string) (FeaturedListResponse, error)
@@ -446,10 +447,48 @@ func (s *Service) GetPopular(ctx context.Context, limit int) ([]TrackCardRespons
 
 	responses := make([]TrackCardResponse, 0, len(cards))
 	for _, c := range cards {
+		c.Playable = true
 		responses = append(responses, toCardResponse(&c))
 	}
 
 	return responses, nil
+}
+
+// GetRecentlyPlayed returns paginated recently played tracks for a user (empty for guests).
+func (s *Service) GetRecentlyPlayed(ctx context.Context, userID string, limit int, cursor string) ([]TrackCardResponse, bool, string, error) {
+	if userID == "" {
+		return []TrackCardResponse{}, false, "", nil
+	}
+
+	var cursorAt *time.Time
+	var cursorID string
+	if cursor != "" {
+		at, id, err := DecodeCursor(cursor)
+		if err != nil {
+			return nil, false, "", apperrors.New(http.StatusBadRequest, apperrors.CodeInvalidCursor, "invalid or tampered cursor", nil)
+		}
+		cursorAt = &at
+		cursorID = id
+	}
+
+	if limit <= 0 {
+		limit = 10
+	}
+	if limit > 50 {
+		limit = 50
+	}
+
+	cards, hasMore, nextCursor, err := s.repo.GetUserRecentTracks(ctx, userID, limit, cursorAt, cursorID)
+	if err != nil {
+		return nil, false, "", apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not list recently played tracks", nil)
+	}
+
+	responses := make([]TrackCardResponse, 0, len(cards))
+	for _, c := range cards {
+		responses = append(responses, toCardResponse(&c))
+	}
+
+	return responses, hasMore, nextCursor, nil
 }
 
 // isTrackDiscoverable checks if a track is discoverable (published, public,

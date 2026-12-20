@@ -120,6 +120,36 @@ func (h *Handler) GetPopularHandler(c *gin.Context) {
 	response.Success(c, http.StatusOK, "popular tracks listed", results)
 }
 
+// RecentlyPlayedHandler handles GET /home/recently-played.
+func (h *Handler) RecentlyPlayedHandler(c *gin.Context) {
+	limit := 10
+	if v := c.Query("limit"); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
+			limit = parsed
+		}
+	}
+	if limit > 50 {
+		limit = 50
+	}
+
+	cursor := c.Query("cursor")
+	userID := authUserID(c)
+
+	results, hasMore, nextCursor, err := h.service.GetRecentlyPlayed(
+		c.Request.Context(), userID, limit, cursor,
+	)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "recently played tracks listed", NewReleasesResponse{
+		Items:      results,
+		HasMore:    hasMore,
+		NextCursor: nextCursor,
+	})
+}
+
 // GetFeaturedHandler handles GET /tracks/featured.
 // @Summary Featured tracks (public)
 // @Description Return live featured campaigns joined with discoverable tracks.
