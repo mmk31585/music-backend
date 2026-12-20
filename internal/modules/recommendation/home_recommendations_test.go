@@ -170,3 +170,31 @@ func TestGetPersonalizedTracks_ExcludesLibrarySaved(t *testing.T) {
 	mockRepo.AssertExpectations(t)
 	mockTasteRepo.AssertExpectations(t)
 }
+
+func TestHomeFeedService_BuildFeed_NilProfile(t *testing.T) {
+	mRepo := new(mockRepo)
+	mTasteRepo := new(mockTasteProfileRepo)
+	mSvc := new(mockService)
+	profileSvc := NewTasteProfileService(mTasteRepo, nil, nil)
+	feedSvc := NewHomeFeedService(mRepo, profileSvc, nil, mSvc)
+
+	userID := "u-nil-profile"
+
+	// Simulate GetProfile returning error so GetOrInitProfile returns (nil, err).
+	mTasteRepo.On("GetProfile", mock.Anything, userID).Return((*TasteProfile)(nil), assert.AnError)
+
+	mRepo.On("GetRecentTracks", mock.Anything, userID, 10).Return([]TrackItem{}, nil)
+	mRepo.On("GetPopularTracks", mock.Anything, 10).Return([]TrackItem{{ID: "p1", Title: "Pop"}}, nil)
+	mSvc.On("ForYou", mock.Anything, userID, 10).Return([]TrackItem{}, nil)
+	mRepo.On("GetTopGenres", mock.Anything, userID, 5).Return([]string{}, nil)
+
+	resp, err := feedSvc.BuildFeed(context.Background(), userID)
+
+	assert.NoError(t, err)
+	assert.NotNil(t, resp)
+	assert.Len(t, resp.Sections, 1)
+	assert.Equal(t, "trending", resp.Sections[0].ID)
+	mRepo.AssertExpectations(t)
+	mTasteRepo.AssertExpectations(t)
+	mSvc.AssertExpectations(t)
+}

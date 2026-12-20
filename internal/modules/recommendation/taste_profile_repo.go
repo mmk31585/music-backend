@@ -14,6 +14,7 @@ type TasteProfileRepository interface {
 	GetSignalRows(ctx context.Context, userID string, since time.Time) ([]signalRow, error)
 	GetRecentPositiveTrackIDs(ctx context.Context, userID string, limit int) ([]string, error)
 	SetOnboardingGenres(ctx context.Context, userID string, genreIDs []string) error
+	SetOnboardingPreferences(ctx context.Context, userID string, genreIDs, artistIDs []string) error
 }
 
 type tasteProfileRepo struct {
@@ -28,12 +29,12 @@ func (r *tasteProfileRepo) GetProfile(ctx context.Context, userID string) (*Tast
 	var p TasteProfile
 	err := r.db.GetContext(ctx, &p, `
 		SELECT
-			user_id,
-			top_genre_ids,
-			top_artist_ids,
-			seed_track_ids,
+			user_id::text,
+			top_genre_ids::text[],
+			top_artist_ids::text[],
+			seed_track_ids::text[],
 			avg_tempo_preference,
-			onboarding_genre_ids,
+			onboarding_genre_ids::text[],
 			last_computed_at
 		FROM taste_profiles
 		WHERE user_id = $1
@@ -112,12 +113,29 @@ func (r *tasteProfileRepo) GetRecentPositiveTrackIDs(ctx context.Context, userID
 }
 
 func (r *tasteProfileRepo) SetOnboardingGenres(ctx context.Context, userID string, genreIDs []string) error {
+	return r.SetOnboardingPreferences(ctx, userID, genreIDs, nil)
+}
+
+func (r *tasteProfileRepo) SetOnboardingPreferences(ctx context.Context, userID string, genreIDs, artistIDs []string) error {
+	if genreIDs == nil {
+		genreIDs = []string{}
+	}
+	if artistIDs == nil {
+		artistIDs = []string{}
+	}
 	_, err := r.db.ExecContext(ctx, `
-		INSERT INTO taste_profiles (user_id, onboarding_genre_ids, last_computed_at)
-		VALUES ($1, $2, NOW())
+		INSERT INTO taste_profiles (user_id, onboarding_genre_ids, top_artist_ids, last_computed_at)
+		VALUES ($1, $2, $3, NOW())
 		ON CONFLICT (user_id) DO UPDATE SET
-			onboarding_genre_ids = EXCLUDED.onboarding_genre_ids,
+			onboarding_genre_ids = CASE
+				WHEN cardinality(EXCLUDED.onboarding_genre_ids) > 0 THEN EXCLUDED.onboarding_genre_ids
+				ELSE taste_profiles.onboarding_genre_ids
+			END,
+			top_artist_ids = CASE
+				WHEN cardinality(EXCLUDED.top_artist_ids) > 0 THEN EXCLUDED.top_artist_ids
+				ELSE taste_profiles.top_artist_ids
+			END,
 			last_computed_at = NOW()
-	`, userID, genreIDs)
+	`, userID, genreIDs, artistIDs)
 	return err
 }

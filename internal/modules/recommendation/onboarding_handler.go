@@ -17,10 +17,11 @@ func NewOnboardingHandler(tasteService *TasteProfileService) *OnboardingHandler 
 }
 
 type onboardingGenresRequest struct {
-	GenreIDs []string `json:"genre_ids" binding:"required,min=1"`
+	GenreIDs  []string `json:"genre_ids"`
+	ArtistIDs []string `json:"artist_ids"`
 }
 
-// SetOnboardingGenres saves the user's cold-start genre preferences.
+// SetOnboardingGenres saves the user's cold-start genre & artist preferences.
 // Called once after registration (though not strictly enforced — overwrites).
 func (h *OnboardingHandler) SetOnboardingGenres(c *gin.Context) {
 	userID, ok := web.GetUserIDString(c)
@@ -30,13 +31,13 @@ func (h *OnboardingHandler) SetOnboardingGenres(c *gin.Context) {
 	}
 
 	var req onboardingGenresRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request: at least one genre_id required"})
+	if err := c.ShouldBindJSON(&req); err != nil || (len(req.GenreIDs) == 0 && len(req.ArtistIDs) == 0) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request: at least one genre_id or artist_id required"})
 		return
 	}
 
-	if err := h.tasteService.SetOnboardingGenres(c.Request.Context(), userID, req.GenreIDs); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save genre preferences"})
+	if err := h.tasteService.SetOnboardingPreferences(c.Request.Context(), userID, req.GenreIDs, req.ArtistIDs); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save onboarding preferences"})
 		return
 	}
 

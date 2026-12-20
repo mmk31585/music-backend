@@ -169,6 +169,14 @@ func (s *TasteProfileService) SetOnboardingGenres(ctx context.Context, userID st
 	return s.repo.SetOnboardingGenres(ctx, userID, genreIDs)
 }
 
+// SetOnboardingPreferences stores the user's cold-start genre and artist preferences from onboarding.
+func (s *TasteProfileService) SetOnboardingPreferences(ctx context.Context, userID string, genreIDs, artistIDs []string) error {
+	if len(genreIDs) == 0 && len(artistIDs) == 0 {
+		return errors.New("at least one genre or artist required")
+	}
+	return s.repo.SetOnboardingPreferences(ctx, userID, genreIDs, artistIDs)
+}
+
 // ── Helpers ────────────────────────────────────────────────────────────
 
 func signalBaseWeight(signalType string, isExplicitLike bool) float64 {

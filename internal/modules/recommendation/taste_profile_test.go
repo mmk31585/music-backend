@@ -43,6 +43,11 @@ func (m *mockTasteProfileRepo) SetOnboardingGenres(ctx context.Context, userID s
 	return args.Error(0)
 }
 
+func (m *mockTasteProfileRepo) SetOnboardingPreferences(ctx context.Context, userID string, genreIDs, artistIDs []string) error {
+	args := m.Called(ctx, userID, genreIDs, artistIDs)
+	return args.Error(0)
+}
+
 // ── Helper to build signal rows ────────────────────────────────────────
 
 func signalRowForTest(trackID, artistID, genreID, signalType string, playedAt time.Time, explicitLike bool) signalRow {

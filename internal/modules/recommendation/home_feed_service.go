@@ -19,6 +19,9 @@ func NewHomeFeedService(repo Repository, profileSvc *TasteProfileService, mlClie
 
 func (h *HomeFeedService) BuildFeed(ctx context.Context, userID string) (*HomeFeedResponse, error) {
 	profile, _ := h.profileSvc.GetOrInitProfile(ctx, userID)
+	if profile == nil {
+		profile = &TasteProfile{}
+	}
 
 	var sections []HomeFeedSection
 
