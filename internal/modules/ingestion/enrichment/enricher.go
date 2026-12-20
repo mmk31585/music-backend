@@ -31,6 +31,10 @@ func NewEnricher(mb MusicBrainzClient, lfm LastFMClient, spot SpotifyClient, lrc
 }
 
 func (e *Enricher) Enrich(ctx context.Context, title, artist, album string, durationSeconds int, scope ...EnrichScope) (*EnrichmentResult, error) {
+	// Per-run failure counter so warnings are scoped to this Enrich call
+	// without mutating shared state across concurrent calls.
+	failed := make(consecutiveFailures)
+
 	query := TrackQuery{
 		Title:    title,
 		Artist:   artist,
@@ -140,7 +144,7 @@ func (e *Enricher) Enrich(ctx context.Context, title, artist, album string, dura
 			default:
 				sr.Status = SourceStatusFailed
 			}
-			e.logSourceError(rr.source, rr.err)
+			e.logSourceError(rr.source, rr.err, failed)
 		} else {
 			sr.Status = SourceStatusSuccess
 			sr.Result = rr.result
@@ -221,7 +225,15 @@ func resolveScope(scope []EnrichScope) func(Source) bool {
 	return func(s Source) bool { return allowed[s] }
 }
 
-func (e *Enricher) logSourceError(source Source, err error) {
+const (
+	// errThreshold is after how many consecutive failures we downgrade from Warn to Debug.
+	errThreshold = 3
+)
+
+// consecutiveFailures tracks per-source failure counts within a single Enrich call.
+type consecutiveFailures map[Source]int
+
+func (e *Enricher) logSourceError(source Source, err error, failed consecutiveFailures) {
 	if errors.Is(err, ErrLastFMNotConfigured) {
 		e.logger.Debug("last.fm enrichment skipped: not configured")
 		return
@@ -230,10 +242,28 @@ func (e *Enricher) logSourceError(source Source, err error) {
 		e.logger.Debug("spotify enrichment skipped: not configured")
 		return
 	}
-	e.logger.Warn("enrichment source failed",
-		zap.String("source", string(source)),
-		zap.Error(err),
-	)
+
+	// Track per-source failures for this run; warn up to errThreshold, then Debug.
+	failed[source]++
+	if failed[source] == 1 {
+		// First failure — always warn so operators see it.
+		e.logger.Warn("enrichment source failed",
+			zap.String("source", string(source)),
+			zap.Error(err),
+		)
+	} else if failed[source] <= errThreshold {
+		// Subsequent failures within threshold — still Warn.
+		e.logger.Warn("enrichment source failed (repeated)",
+			zap.String("source", string(source)),
+			zap.Error(err),
+		)
+	} else {
+		// Beyond threshold — downgrade to Debug to avoid log spam.
+		e.logger.Debug("enrichment source failed (suppressed)",
+			zap.String("source", string(source)),
+			zap.Error(err),
+		)
+	}
 }
 
 func SerializeResult(result *EnrichmentResult) (string, error) {
