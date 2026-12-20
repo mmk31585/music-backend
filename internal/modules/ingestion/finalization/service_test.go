@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"reflect"
 	"testing"
 	"time"
 
@@ -14,6 +15,28 @@ import (
 
 	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 )
+
+func TestSplitGenres_SeparatorsAndNormalization(t *testing.T) {
+	cases := []struct {
+		in   string
+		want []string
+	}{
+		{"Rap/Hip Hop", []string{"Rap", "Hip-Hop"}},
+		{"(7)Hip-Hop / Rap; R&B", []string{"Hip-Hop", "Rap", "R&B"}},
+		{"پاپ، راک / سنتی", []string{"پاپ", "راک", "سنتی"}},
+		{"Pop, pop / POP", []string{"Pop"}},
+		{"   / , ;  ", nil},
+	}
+	for _, tc := range cases {
+		got := splitGenres(tc.in)
+		if len(tc.want) == 0 && len(got) == 0 {
+			continue
+		}
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("splitGenres(%q) = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+}
 
 type mockStorage struct {
 	copyFn   func(ctx context.Context, srcKey, dstKey string) error

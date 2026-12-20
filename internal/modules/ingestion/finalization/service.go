@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -725,26 +726,51 @@ func strPtr(s string) *string {
 	return &s
 }
 
+var (
+	genreSplitRe       = regexp.MustCompile(`[,،;/\\|•]+`)
+	id3v1GenrePrefixRe = regexp.MustCompile(`^\(\d{1,3}\)\s*`)
+)
+
 func splitGenres(genre string) []string {
+	genre = strings.TrimSpace(genre)
 	if genre == "" {
 		return nil
 	}
-	parts := strings.Split(genre, ",")
+	genre = id3v1GenrePrefixRe.ReplaceAllString(genre, "")
+	parts := genreSplitRe.Split(genre, -1)
 	seen := make(map[string]bool, len(parts))
 	out := make([]string, 0, len(parts))
 	for _, p := range parts {
-		p = strings.TrimSpace(p)
+		p = normalizeGenreName(p)
 		if p == "" {
 			continue
 		}
 		slug := common.Slugify(p)
-		if seen[slug] {
+		if slug == "" || seen[slug] {
 			continue
 		}
 		seen[slug] = true
 		out = append(out, p)
 	}
 	return out
+}
+
+func normalizeGenreName(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	s = strings.Join(strings.Fields(s), " ")
+	switch strings.ToLower(s) {
+	case "hip hop", "hip-hop", "hiphop":
+		return "Hip-Hop"
+	case "r&b", "rnb", "r & b", "rhythm and blues":
+		return "R&B"
+	case "هیپ هاپ", "هیپ‌هاپ":
+		return "هیپ‌هاپ"
+	default:
+		return s
+	}
 }
 
 func assetByType(assets []draftAsset, types ...string) string {

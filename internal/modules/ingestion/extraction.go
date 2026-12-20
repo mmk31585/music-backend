@@ -143,7 +143,11 @@ func fillTags(m tag.Metadata, t *ExtractedTags) {
 		t.Year = v
 	}
 	if v := m.Genre(); v != "" {
-		t.Genre = v
+		if genres := SplitGenreNames(v); len(genres) > 0 {
+			t.Genre = strings.Join(genres, ", ")
+		} else {
+			t.Genre = v
+		}
 	}
 	if v := m.Comment(); v != "" {
 		t.Comment = v
@@ -244,4 +248,56 @@ func parseExtractedTags(rawJSON string) *ExtractedTags {
 		return &ExtractedTags{}
 	}
 	return &tags
+}
+
+var (
+	id3v1GenrePrefixRe = regexp.MustCompile(`^\(\d{1,3}\)\s*`)
+	genreSplitRe       = regexp.MustCompile(`[,،;/\\|•]+`)
+)
+
+// SplitGenreNames splits a raw genre tag (e.g. "Rap/Hip Hop", "Pop, Rock",
+// "پاپ، سنتی / تلفیقی") into clean, deduplicated genre names while preserving
+// compound names like "R&B" and "Drum & Bass".
+func SplitGenreNames(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+
+	raw = id3v1GenrePrefixRe.ReplaceAllString(raw, "")
+	parts := genreSplitRe.Split(raw, -1)
+	seen := make(map[string]bool, len(parts))
+	out := make([]string, 0, len(parts))
+
+	for _, part := range parts {
+		name := normalizeGenreName(part)
+		if name == "" {
+			continue
+		}
+		key := strings.ToLower(name)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, name)
+	}
+	return out
+}
+
+func normalizeGenreName(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	s = strings.Join(strings.Fields(s), " ")
+	switch strings.ToLower(s) {
+	case "hip hop", "hip-hop", "hiphop":
+		return "Hip-Hop"
+	case "r&b", "rnb", "r & b", "rhythm and blues":
+		return "R&B"
+	case "هیپ هاپ", "هیپ‌هاپ":
+		return "هیپ‌هاپ"
+	default:
+		return s
+	}
 }
