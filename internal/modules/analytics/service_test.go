@@ -31,17 +31,18 @@ func homeEvent(eventName string, trackID string) HomeAnalyticsEvent {
 }
 
 // expectHomeInserts sets up mock expectations for n home-event INSERTs
-// (BeginTx + Exec + Commit each).
+// in a single transaction (BeginTx once, Exec n times, Commit once).
 func expectHomeInserts(t *testing.T, mock sqlmock.Sqlmock, n int) {
 	t.Helper()
 	result := sqlmock.NewResult(1, int64(n))
+	// Single transaction: Begin once, Exec n times, Commit once.
+	mock.ExpectBegin()
 	for i := 0; i < n; i++ {
-		mock.ExpectBegin()
 		// Match the INSERT into analytics_events (multi-line SQL).
 		mock.ExpectExec(regexp.QuoteMeta("INSERT INTO analytics_events")).
 			WillReturnResult(result)
-		mock.ExpectCommit()
 	}
+	mock.ExpectCommit()
 }
 
 func TestTrackHomeEvents_Allowlist(t *testing.T) {
@@ -116,15 +117,19 @@ func TestTrackHomeEvents_BatchLimit(t *testing.T) {
 
 	svc, mock := setupService(t, true, 1.0)
 
-	events := make([]HomeAnalyticsEvent, MaxHomeEventsBatch+1)
+	// Handler enforces MaxHomeEventsBatch limit (20), so service receives
+	// at most this many events. Test that service processes the max allowed
+	// batch successfully.
+	events := make([]HomeAnalyticsEvent, MaxHomeEventsBatch)
 	for i := range events {
 		events[i] = homeEvent(string(EventHomeViewed), "")
 	}
 
 	expectHomeInserts(t, mock, MaxHomeEventsBatch)
 	a, r := svc.TrackHomeEvents(ctx, nil, events)
+	// All events within the batch limit should be accepted.
 	assert.Equal(t, MaxHomeEventsBatch, a)
-	assert.Equal(t, 1, r)
+	assert.Equal(t, 0, r)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
