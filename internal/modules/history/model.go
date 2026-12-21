@@ -43,5 +43,6 @@ type ListeningHistoryItem struct {
 	TrackTitle    string    `db:"track_title" json:"track_title,omitempty"`
 	TrackDuration *int      `db:"track_duration" json:"track_duration,omitempty"`
 	TrackCoverURL string    `db:"track_cover_url" json:"track_cover_url,omitempty"`
+	TrackAudioURL string    `db:"track_audio_url" json:"track_audio_url,omitempty"`
 	ArtistName    string    `db:"artist_name" json:"artist_name,omitempty"`
 }
