@@ -15,9 +15,17 @@ COPY . .
 ARG CMD_DIR=api
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -ldflags="-s -w" -o /bin/server ./cmd/${CMD_DIR}
+    CGO_ENABLED=0 go build -ldflags="-s -w" -o /bin/server ./cmd/${CMD_DIR} && \
+    CGO_ENABLED=0 go build -ldflags="-s -w" -o /bin/migrate ./cmd/migrate
 
-FROM alpine:3.23
+FROM alpine:3.23 AS migrate
+RUN apk add --no-cache ca-certificates tzdata && adduser -D -u 1001 appuser
+WORKDIR /app
+COPY --from=builder /bin/migrate /app/migrate
+USER appuser
+ENTRYPOINT ["./migrate"]
+
+FROM alpine:3.23 AS runtime
 RUN apk add --no-cache ca-certificates ffmpeg tzdata curl \
     && adduser -D -u 1001 appuser
 # Internet imports shell out to yt-dlp. Use the self-contained musllinux build
