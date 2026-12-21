@@ -3,7 +3,7 @@ package common
 import (
 	"errors"
 
-	"github.com/jackc/pgconn"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func MapPGError(err error) error {
@@ -21,6 +21,8 @@ func MapPGError(err error) error {
 		return ErrConflict
 	case "23503":
 		return ErrForeignKey
+	case "22001", "23502", "23514":
+		return ErrInvalidInput
 	default:
 		return err
 	}
