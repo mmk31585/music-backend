@@ -44,6 +44,7 @@ type AlbumTrackResponse struct {
 	Title           string     `json:"title"`
 	Slug            string     `json:"slug"`
 	DurationSeconds int        `json:"duration_seconds"`
+	DiscNumber      int        `json:"disc_number"`
 	TrackNumber     *int       `json:"track_number,omitempty"`
 	Explicit        bool       `json:"explicit"`
 	AudioURL        *string    `json:"audio_url,omitempty"`
@@ -101,18 +102,37 @@ func AlbumListToResponse(items []Album) []AlbumResponse {
 	return res
 }
 
+func AlbumArtistListToResponse(items []AlbumArtist) []AlbumArtistResponse {
+	res := make([]AlbumArtistResponse, len(items))
+	for i, ar := range items {
+		res[i] = AlbumArtistResponse{
+			ArtistID: ar.ArtistID,
+			Name:     ar.Name,
+			Slug:     ar.Slug,
+			Role:     ar.Role,
+			Position: ar.Position,
+		}
+	}
+	return res
+}
+
 func AlbumTrackListToResponse(items []AlbumTrack) []AlbumTrackResponse {
-	if items == nil {
-		return nil
+	if len(items) == 0 {
+		return []AlbumTrackResponse{}
 	}
 	res := make([]AlbumTrackResponse, len(items))
 	for i, t := range items {
+		discNumber := t.DiscNumber
+		if discNumber <= 0 {
+			discNumber = 1
+		}
 		res[i] = AlbumTrackResponse{
 			ID:              t.ID,
 			AlbumID:         t.AlbumID,
 			Title:           t.Title,
 			Slug:            t.Slug,
 			DurationSeconds: t.DurationSeconds,
+			DiscNumber:      discNumber,
 			TrackNumber:     t.TrackNumber,
 			Explicit:        t.Explicit,
 			AudioURL:        t.AudioURL,

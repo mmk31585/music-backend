@@ -41,6 +41,7 @@ type AlbumTrack struct {
 	Title           string     `db:"title"`
 	Slug            string     `db:"slug"`
 	DurationSeconds int        `db:"duration_seconds"`
+	DiscNumber      int        `db:"disc_number"` // defaults to 1; tracks table has no disc_number column yet
 	TrackNumber     *int       `db:"track_number"`
 	Explicit        bool       `db:"explicit"`
 	AudioURL        *string    `db:"audio_url"`

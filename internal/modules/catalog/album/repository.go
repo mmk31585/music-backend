@@ -204,13 +204,16 @@ func (r *Repository) List(ctx context.Context, limit, offset int, opts ListOptio
 		args = append(args, *opts.ArtistID)
 	}
 
-	query += ` ORDER BY created_at DESC`
+	query += ` ORDER BY created_at DESC, id DESC`
 	args = append(args, limit, offset)
 	query += fmt.Sprintf(` LIMIT $%d OFFSET $%d`, len(args)-1, len(args))
 
 	err := r.db.SelectContext(ctx, &items, query, args...)
 	if err != nil {
 		return nil, err
+	}
+	if items == nil {
+		items = []Album{}
 	}
 
 	for i := range items {
@@ -371,7 +374,7 @@ func (r *Repository) replaceArtistsTx(ctx context.Context, tx *sqlx.Tx, albumID 
 }
 
 func (r *Repository) listArtistsByAlbum(ctx context.Context, albumID uuid.UUID) ([]AlbumArtist, error) {
-	var items []AlbumArtist
+	items := make([]AlbumArtist, 0)
 	err := r.db.SelectContext(ctx, &items, `
 		SELECT
 			a.id AS artist_id,
@@ -382,14 +385,19 @@ func (r *Repository) listArtistsByAlbum(ctx context.Context, albumID uuid.UUID) 
 		FROM album_artists aa
 		INNER JOIN artists a ON a.id = aa.artist_id
 		WHERE aa.album_id = $1
-		ORDER BY aa.position ASC, aa.role ASC, a.name ASC
+		ORDER BY aa.position ASC, aa.role ASC, a.name ASC, a.id ASC
 	`, albumID)
-
-	return items, err
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		items = []AlbumArtist{}
+	}
+	return items, nil
 }
 
 func (r *Repository) ListTracks(ctx context.Context, albumID uuid.UUID, limit, offset int) ([]AlbumTrack, error) {
-	var items []AlbumTrack
+	items := make([]AlbumTrack, 0)
 	err := r.db.SelectContext(ctx, &items, `
 		SELECT
 			id,
@@ -397,6 +405,7 @@ func (r *Repository) ListTracks(ctx context.Context, albumID uuid.UUID, limit, o
 			title,
 			slug,
 			duration_seconds,
+			1 AS disc_number,
 			track_number,
 			explicit,
 			audio_url,
@@ -409,11 +418,17 @@ func (r *Repository) ListTracks(ctx context.Context, albumID uuid.UUID, limit, o
 		  AND is_public = TRUE
 		ORDER BY
 			track_number ASC NULLS LAST,
-			created_at ASC
+			created_at ASC,
+			id ASC
 		LIMIT $2 OFFSET $3
 	`, albumID, limit, offset)
-
-	return items, err
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		items = []AlbumTrack{}
+	}
+	return items, nil
 }
 func (r *Repository) ListArtists(ctx context.Context, albumID uuid.UUID) ([]AlbumArtist, error) {
 	var exists bool
