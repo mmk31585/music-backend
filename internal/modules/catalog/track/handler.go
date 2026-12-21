@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 )
 
 type Handler struct {
@@ -222,6 +223,7 @@ func (h *Handler) Delete(c *gin.Context) {
 		return
 	}
 	if err != nil {
+		zap.L().Error("failed to delete track", zap.String("track_id", c.Param("trackId")), zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to delete track"})
 		return
 	}
