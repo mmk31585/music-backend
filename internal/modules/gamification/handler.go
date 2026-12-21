@@ -154,6 +154,71 @@ func (h *Handler) CheckBadges(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": newBadges})
 }
 
+func (h *Handler) GetHistory(c *gin.Context) {
+	userID, ok := web.GetUserIDString(c)
+	if !ok {
+		return
+	}
+
+	limit := 20
+	if l, err := strconv.Atoi(c.DefaultQuery("limit", "20")); err == nil && l > 0 && l <= 100 {
+		limit = l
+	}
+	offset := 0
+	if o, err := strconv.Atoi(c.DefaultQuery("offset", "0")); err == nil && o >= 0 {
+		offset = o
+	}
+
+	history, err := h.service.GetXPHistory(c.Request.Context(), userID, limit, offset)
+	if err != nil {
+		h.handleError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": history})
+}
+
+func (h *Handler) SetFeaturedBadges(c *gin.Context) {
+	userID, ok := web.GetUserIDString(c)
+	if !ok {
+		return
+	}
+
+	var req FeaturedBadgesRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid featured badges request"})
+		return
+	}
+
+	if err := h.service.SetFeaturedBadges(c.Request.Context(), userID, req.BadgeIDs); err != nil {
+		h.handleError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"badge_ids": req.BadgeIDs}})
+}
+
+func (h *Handler) UpdatePreferences(c *gin.Context) {
+	userID, ok := web.GetUserIDString(c)
+	if !ok {
+		return
+	}
+
+	var req GamificationPreferencesRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid preferences request"})
+		return
+	}
+
+	resp, err := h.service.UpdatePreferences(c.Request.Context(), userID, req.LeaderboardOptOut)
+	if err != nil {
+		h.handleError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": resp})
+}
+
 func (h *Handler) handleError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, ErrUserNotFound):

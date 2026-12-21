@@ -41,33 +41,100 @@ func (s *Service) GetProfile(ctx context.Context, userID string) (*UserProfileRe
 		challenges = []UserChallenge{}
 	}
 
+	optOut, err := s.repo.GetLeaderboardOptOut(ctx, userID)
+	if err != nil {
+		optOut = false
+	}
+
 	return &UserProfileResponse{
-		UserID:       userID,
-		Username:     username,
-		AvatarURL:    avatarURL,
-		Level:        level,
-		CurrentXP:    totalXP,
-		NextLevelXP:  nextLevelXP,
-		TotalXP:      totalXP,
-		Title:        title,
-		TitlePersian: titlePersian,
-		Rank:         rank,
-		Badges:       badges,
-		Challenges:   challenges,
+		UserID:            userID,
+		Username:          username,
+		AvatarURL:         avatarURL,
+		Level:             level,
+		CurrentXP:         totalXP,
+		NextLevelXP:       nextLevelXP,
+		TotalXP:           totalXP,
+		Title:             title,
+		TitlePersian:      titlePersian,
+		Rank:              rank,
+		LeaderboardOptOut: optOut,
+		Badges:            badges,
+		Challenges:        challenges,
 	}, nil
 }
 
 func (s *Service) AddXP(ctx context.Context, userID string, amount int, source string) (int64, error) {
 	meta := fmt.Sprintf(`{"source": "%s"}`, source)
 	metaPtr := &meta
-	newBalance, err := s.repo.AddXP(ctx, userID, amount, source, metaPtr)
+	newBalance, awarded, err := s.repo.AddXPLedger(ctx, userID, amount, source, nil, DefaultRuleVersion, metaPtr)
 	if err != nil {
 		return 0, err
 	}
 
-	s.repo.CheckAndAwardBadges(ctx, userID)
+	if awarded {
+		s.repo.CheckAndAwardBadges(ctx, userID)
+	}
 
 	return newBalance, nil
+}
+
+func (s *Service) AddXPWithIdempotency(
+	ctx context.Context,
+	userID string,
+	amount int,
+	source string,
+	idempotencyKey string,
+) (int64, bool, error) {
+	meta := fmt.Sprintf(`{"source": "%s"}`, source)
+	metaPtr := &meta
+	var keyPtr *string
+	if idempotencyKey != "" {
+		keyPtr = &idempotencyKey
+	}
+	newBalance, awarded, err := s.repo.AddXPLedger(ctx, userID, amount, source, keyPtr, DefaultRuleVersion, metaPtr)
+	if err != nil {
+		return 0, false, err
+	}
+	if awarded {
+		s.repo.CheckAndAwardBadges(ctx, userID)
+	}
+	return newBalance, awarded, nil
+}
+
+func (s *Service) GetXPHistory(ctx context.Context, userID string, limit, offset int) (*XPHistoryResponse, error) {
+	if limit < 1 || limit > 100 {
+		limit = 20
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	items, total, err := s.repo.GetXPHistory(ctx, userID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		items = []XPTransaction{}
+	}
+	return &XPHistoryResponse{
+		Items:  items,
+		Total:  total,
+		Limit:  limit,
+		Offset: offset,
+	}, nil
+}
+
+func (s *Service) SetFeaturedBadges(ctx context.Context, userID string, badgeIDs []string) error {
+	if len(badgeIDs) > MaxFeaturedBadges {
+		badgeIDs = badgeIDs[:MaxFeaturedBadges]
+	}
+	return s.repo.SetFeaturedBadges(ctx, userID, badgeIDs)
+}
+
+func (s *Service) UpdatePreferences(ctx context.Context, userID string, optOut bool) (*GamificationPreferencesResponse, error) {
+	if err := s.repo.SetLeaderboardOptOut(ctx, userID, optOut); err != nil {
+		return nil, err
+	}
+	return &GamificationPreferencesResponse{LeaderboardOptOut: optOut}, nil
 }
 
 func (s *Service) GetBadges(ctx context.Context, userID string) ([]Badge, []UserBadge, error) {

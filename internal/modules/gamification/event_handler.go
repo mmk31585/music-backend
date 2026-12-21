@@ -2,7 +2,9 @@ package gamification
 
 import (
 	"context"
+	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/mmk31585/music-backend/internal/platform/events"
 )
 
@@ -20,9 +22,22 @@ func (h *EventHandler) OnTrackPlayed(ctx context.Context, event events.Event) er
 		return nil
 	}
 
-	_, err := h.service.AddXP(ctx, e.UserID.String(), XPForStream, "stream")
+	// Only qualify listens that completed or reached at least 30 seconds.
+	if !e.Completed && e.Duration < 30 {
+		return nil
+	}
+
+	idempotencyKey := fmt.Sprintf("stream:%s:%s:%s", e.UserID.String(), e.TrackID.String(), e.OccurredAt().Format("2006-01-02T15:04"))
+	if e.SessionID != uuid.Nil {
+		idempotencyKey = fmt.Sprintf("stream:%s:%s:%s", e.UserID.String(), e.TrackID.String(), e.SessionID.String())
+	}
+
+	_, awarded, err := h.service.AddXPWithIdempotency(ctx, e.UserID.String(), XPForStream, "stream", idempotencyKey)
 	if err != nil {
 		return err
+	}
+	if !awarded {
+		return nil
 	}
 
 	// Track streaming challenge progress
@@ -35,9 +50,14 @@ func (h *EventHandler) OnTrackLiked(ctx context.Context, event events.Event) err
 		return nil
 	}
 
-	_, err := h.service.AddXP(ctx, e.UserID.String(), XPForLike, "like")
+	// Reward only the first like per user+track (prevents like/unlike farming).
+	idempotencyKey := fmt.Sprintf("like:%s:%s", e.UserID.String(), e.TrackID.String())
+	_, awarded, err := h.service.AddXPWithIdempotency(ctx, e.UserID.String(), XPForLike, "like", idempotencyKey)
 	if err != nil {
 		return err
+	}
+	if !awarded {
+		return nil
 	}
 
 	return h.service.IncrementChallengeProgress(ctx, e.UserID.String(), "likes")

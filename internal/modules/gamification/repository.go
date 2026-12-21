@@ -31,29 +31,156 @@ func (r *Repository) GetUserXP(ctx context.Context, userID string) (int64, error
 }
 
 func (r *Repository) AddXP(ctx context.Context, userID string, amount int, source string, metadata *string) (int64, error) {
+	balance, _, err := r.AddXPLedger(ctx, userID, amount, source, nil, DefaultRuleVersion, metadata)
+	return balance, err
+}
+
+// AddXPLedger records an XP transaction with optional idempotency key, rule version,
+// and per-source daily cap enforcement. Returns (newBalance, awarded, error).
+func (r *Repository) AddXPLedger(
+	ctx context.Context,
+	userID string,
+	amount int,
+	source string,
+	idempotencyKey *string,
+	ruleVersion string,
+	metadata *string,
+) (int64, bool, error) {
+	if ruleVersion == "" {
+		ruleVersion = DefaultRuleVersion
+	}
+
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
-		return 0, fmt.Errorf("failed to begin tx: %w", err)
+		return 0, false, fmt.Errorf("failed to begin tx: %w", err)
 	}
 	defer tx.Rollback()
 
 	var currentTotal int64
 	err = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount), 0) FROM xp_transactions WHERE user_id = $1`, userID).Scan(&currentTotal)
 	if err != nil {
-		return 0, err
+		return 0, false, err
+	}
+
+	if idempotencyKey != nil && *idempotencyKey != "" {
+		var exists bool
+		err = tx.QueryRowContext(ctx,
+			`SELECT EXISTS(SELECT 1 FROM xp_transactions WHERE idempotency_key = $1)`,
+			*idempotencyKey,
+		).Scan(&exists)
+		if err != nil {
+			return 0, false, err
+		}
+		if exists {
+			return currentTotal, false, nil
+		}
+	}
+
+	if cap := DailyXPCapForSource(source); cap > 0 && amount > 0 {
+		var todayTotal int
+		err = tx.QueryRowContext(ctx,
+			`SELECT COALESCE(SUM(amount), 0) FROM xp_transactions WHERE user_id = $1 AND source = $2 AND created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC')`,
+			userID, source,
+		).Scan(&todayTotal)
+		if err != nil {
+			return 0, false, err
+		}
+		remaining := cap - todayTotal
+		if remaining <= 0 {
+			return currentTotal, false, nil
+		}
+		if amount > remaining {
+			amount = remaining
+		}
 	}
 
 	newBalance := currentTotal + int64(amount)
 
-	_, err = tx.ExecContext(ctx,
-		`INSERT INTO xp_transactions (user_id, amount, balance_after, source, metadata) VALUES ($1, $2, $3, $4, $5)`,
-		userID, amount, newBalance, source, metadata,
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO xp_transactions (user_id, amount, balance_after, source, rule_version, idempotency_key, metadata)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)
+		 ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`,
+		userID, amount, newBalance, source, ruleVersion, idempotencyKey, metadata,
 	)
 	if err != nil {
-		return 0, fmt.Errorf("failed to insert xp: %w", err)
+		return 0, false, fmt.Errorf("failed to insert xp: %w", err)
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return currentTotal, false, nil
 	}
 
-	return newBalance, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return 0, false, err
+	}
+	return newBalance, true, nil
+}
+
+func (r *Repository) GetXPHistory(ctx context.Context, userID string, limit, offset int) ([]XPTransaction, int, error) {
+	var total int
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM xp_transactions WHERE user_id = $1`, userID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT id, user_id, amount, balance_after, source, COALESCE(rule_version, 'v1'), idempotency_key, metadata, created_at
+		 FROM xp_transactions
+		 WHERE user_id = $1
+		 ORDER BY created_at DESC, id DESC
+		 LIMIT $2 OFFSET $3`,
+		userID, limit, offset,
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	var items []XPTransaction
+	for rows.Next() {
+		var item XPTransaction
+		if err := rows.Scan(
+			&item.ID, &item.UserID, &item.Amount, &item.BalanceAfter,
+			&item.Source, &item.RuleVersion, &item.IdempotencyKey, &item.Metadata, &item.CreatedAt,
+		); err != nil {
+			return nil, 0, err
+		}
+		items = append(items, item)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *Repository) SetFeaturedBadges(ctx context.Context, userID string, badgeIDs []string) error {
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx, `UPDATE user_badges SET is_displayed = FALSE WHERE user_id = $1`, userID); err != nil {
+		return err
+	}
+
+	for _, badgeID := range badgeIDs {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE user_badges SET is_displayed = TRUE WHERE user_id = $1 AND badge_id = $2`,
+			userID, badgeID,
+		); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+func (r *Repository) GetLeaderboardOptOut(ctx context.Context, userID string) (bool, error) {
+	var optOut bool
+	err := r.db.QueryRowContext(ctx, `SELECT COALESCE(leaderboard_opt_out, FALSE) FROM users WHERE id = $1`, userID).Scan(&optOut)
+	return optOut, err
+}
+
+func (r *Repository) SetLeaderboardOptOut(ctx context.Context, userID string, optOut bool) error {
+	_, err := r.db.ExecContext(ctx, `UPDATE users SET leaderboard_opt_out = $2 WHERE id = $1`, userID, optOut)
+	return err
 }
 
 func (r *Repository) GetUserBadges(ctx context.Context, userID string) ([]UserBadge, error) {
@@ -229,24 +356,26 @@ func (r *Repository) GetLeaderboard(ctx context.Context, lbType string, limit in
 	var args []any
 
 	switch lbType {
-	case "xp_weekly":
+	case "weekly", "xp_weekly":
 		query = `
 			SELECT u.id AS user_id, u.username, COALESCE(u.avatar_url, ''), COALESCE(SUM(xt.amount), 0) AS score
 			FROM users u
 			JOIN xp_transactions xt ON xt.user_id = u.id
 			WHERE xt.created_at >= NOW() - INTERVAL '7 days'
-			GROUP BY u.id, u.username, u.avatar_url
-			ORDER BY score DESC LIMIT $1
+			  AND COALESCE(u.leaderboard_opt_out, FALSE) = FALSE
+			GROUP BY u.id, u.username, u.avatar_url, u.created_at
+			ORDER BY score DESC, u.created_at ASC LIMIT $1
 		`
 		args = []any{limit}
-	case "xp_monthly":
+	case "monthly", "xp_monthly":
 		query = `
 			SELECT u.id AS user_id, u.username, COALESCE(u.avatar_url, ''), COALESCE(SUM(xt.amount), 0) AS score
 			FROM users u
 			JOIN xp_transactions xt ON xt.user_id = u.id
 			WHERE xt.created_at >= NOW() - INTERVAL '30 days'
-			GROUP BY u.id, u.username, u.avatar_url
-			ORDER BY score DESC LIMIT $1
+			  AND COALESCE(u.leaderboard_opt_out, FALSE) = FALSE
+			GROUP BY u.id, u.username, u.avatar_url, u.created_at
+			ORDER BY score DESC, u.created_at ASC LIMIT $1
 		`
 		args = []any{limit}
 	case "streams":
@@ -255,8 +384,9 @@ func (r *Repository) GetLeaderboard(ctx context.Context, lbType string, limit in
 			FROM users u
 			JOIN listening_history lh ON lh.user_id = u.id
 			WHERE lh.played_at >= NOW() - INTERVAL '7 days'
-			GROUP BY u.id, u.username, u.avatar_url
-			ORDER BY score DESC LIMIT $1
+			  AND COALESCE(u.leaderboard_opt_out, FALSE) = FALSE
+			GROUP BY u.id, u.username, u.avatar_url, u.created_at
+			ORDER BY score DESC, u.created_at ASC LIMIT $1
 		`
 		args = []any{limit}
 	case "contributions":
@@ -265,8 +395,9 @@ func (r *Repository) GetLeaderboard(ctx context.Context, lbType string, limit in
 			FROM users u
 			JOIN contributions c ON c.contributor_id = u.id
 			WHERE c.status = 'approved' AND c.created_at >= NOW() - INTERVAL '30 days'
-			GROUP BY u.id, u.username, u.avatar_url
-			ORDER BY score DESC LIMIT $1
+			  AND COALESCE(u.leaderboard_opt_out, FALSE) = FALSE
+			GROUP BY u.id, u.username, u.avatar_url, u.created_at
+			ORDER BY score DESC, u.created_at ASC LIMIT $1
 		`
 		args = []any{limit}
 	case "friends":
@@ -277,8 +408,9 @@ func (r *Repository) GetLeaderboard(ctx context.Context, lbType string, limit in
 			WHERE u.id IN (
 				SELECT followee_id FROM user_follows WHERE follower_id = $2
 			)
-			GROUP BY u.id, u.username, u.avatar_url
-			ORDER BY score DESC LIMIT $1
+			  AND COALESCE(u.leaderboard_opt_out, FALSE) = FALSE
+			GROUP BY u.id, u.username, u.avatar_url, u.created_at
+			ORDER BY score DESC, u.created_at ASC LIMIT $1
 		`
 		args = []any{limit, userID}
 	default:
@@ -286,8 +418,9 @@ func (r *Repository) GetLeaderboard(ctx context.Context, lbType string, limit in
 			SELECT u.id AS user_id, u.username, COALESCE(u.avatar_url, ''), COALESCE(SUM(xt.amount), 0) AS score
 			FROM users u
 			LEFT JOIN xp_transactions xt ON xt.user_id = u.id
-			GROUP BY u.id, u.username, u.avatar_url
-			ORDER BY score DESC LIMIT $1
+			WHERE COALESCE(u.leaderboard_opt_out, FALSE) = FALSE
+			GROUP BY u.id, u.username, u.avatar_url, u.created_at
+			ORDER BY score DESC, u.created_at ASC LIMIT $1
 		`
 		args = []any{limit}
 	}

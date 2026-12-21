@@ -3,13 +3,15 @@ package gamification
 import "time"
 
 type XPTransaction struct {
-	ID           int64     `json:"id" db:"id"`
-	UserID       string    `json:"user_id" db:"user_id"`
-	Amount       int       `json:"amount" db:"amount"`
-	BalanceAfter int       `json:"balance_after" db:"balance_after"`
-	Source       string    `json:"source" db:"source"`
-	Metadata     *string   `json:"metadata" db:"metadata"`
-	CreatedAt    time.Time `json:"created_at" db:"created_at"`
+	ID             int64     `json:"id" db:"id"`
+	UserID         string    `json:"user_id" db:"user_id"`
+	Amount         int       `json:"amount" db:"amount"`
+	BalanceAfter   int       `json:"balance_after" db:"balance_after"`
+	Source         string    `json:"source" db:"source"`
+	RuleVersion    string    `json:"rule_version" db:"rule_version"`
+	IdempotencyKey *string   `json:"idempotency_key,omitempty" db:"idempotency_key"`
+	Metadata       *string   `json:"metadata" db:"metadata"`
+	CreatedAt      time.Time `json:"created_at" db:"created_at"`
 }
 
 type LevelDefinition struct {
@@ -76,18 +78,38 @@ type XPRequest struct {
 }
 
 type UserProfileResponse struct {
-	UserID       string          `json:"user_id"`
-	Username     string          `json:"username"`
-	AvatarURL    string          `json:"avatar_url"`
-	Level        int             `json:"level"`
-	CurrentXP    int64           `json:"current_xp"`
-	NextLevelXP  int64           `json:"next_level_xp"`
-	TotalXP      int64           `json:"total_xp"`
-	Title        string          `json:"title"`
-	TitlePersian string          `json:"title_persian"`
-	Rank         int             `json:"rank"`
-	Badges       []UserBadge     `json:"badges"`
-	Challenges   []UserChallenge `json:"challenges"`
+	UserID            string          `json:"user_id"`
+	Username          string          `json:"username"`
+	AvatarURL         string          `json:"avatar_url"`
+	Level             int             `json:"level"`
+	CurrentXP         int64           `json:"current_xp"`
+	NextLevelXP       int64           `json:"next_level_xp"`
+	TotalXP           int64           `json:"total_xp"`
+	Title             string          `json:"title"`
+	TitlePersian      string          `json:"title_persian"`
+	Rank              int             `json:"rank"`
+	LeaderboardOptOut bool            `json:"leaderboard_opt_out"`
+	Badges            []UserBadge     `json:"badges"`
+	Challenges        []UserChallenge `json:"challenges"`
+}
+
+type XPHistoryResponse struct {
+	Items  []XPTransaction `json:"items"`
+	Total  int             `json:"total"`
+	Limit  int             `json:"limit"`
+	Offset int             `json:"offset"`
+}
+
+type FeaturedBadgesRequest struct {
+	BadgeIDs []string `json:"badge_ids" binding:"required,max=5"`
+}
+
+type GamificationPreferencesRequest struct {
+	LeaderboardOptOut bool `json:"leaderboard_opt_out"`
+}
+
+type GamificationPreferencesResponse struct {
+	LeaderboardOptOut bool `json:"leaderboard_opt_out"`
 }
 
 type LeaderboardResponse struct {
@@ -107,6 +129,26 @@ const XPForUploadPublished int = 200
 const XPForContributionAccepted int = 25
 const XPForReview int = 15
 const XPForCoUpload int = 75
+
+const (
+	MaxFeaturedBadges = 5
+	DefaultRuleVersion = "v1"
+)
+
+// DailyXPCapForSource returns the maximum XP a user can earn per UTC day
+// from a given source to prevent farming. Zero means uncapped (e.g. admin/badges).
+func DailyXPCapForSource(source string) int {
+	switch source {
+	case "stream":
+		return 60
+	case "like":
+		return 30
+	case "share":
+		return 20
+	default:
+		return 0
+	}
+}
 
 func CalculateLevel(xp int64) (level int, title, titlePersian string, nextXP int64) {
 	levels := []struct {
