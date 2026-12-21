@@ -1,14 +1,23 @@
 package recommendation
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/gin-gonic/gin"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 type mockTasteProfileRepo struct {
@@ -46,6 +55,62 @@ func (m *mockTasteProfileRepo) SetOnboardingGenres(ctx context.Context, userID s
 func (m *mockTasteProfileRepo) SetOnboardingPreferences(ctx context.Context, userID string, genreIDs, artistIDs []string) error {
 	args := m.Called(ctx, userID, genreIDs, artistIDs)
 	return args.Error(0)
+}
+
+func (m *mockTasteProfileRepo) GetOnboardingState(ctx context.Context, userID string) (*OnboardingState, error) {
+	args := m.Called(ctx, userID)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*OnboardingState), args.Error(1)
+}
+
+func (m *mockTasteProfileRepo) SaveOnboardingProgress(ctx context.Context, userID, step string, favoriteArtistIDs, genreIDs []string, prefs *UserPreferences) (*OnboardingState, error) {
+	args := m.Called(ctx, userID, step, favoriteArtistIDs, genreIDs, prefs)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*OnboardingState), args.Error(1)
+}
+
+func (m *mockTasteProfileRepo) CompleteOnboarding(ctx context.Context, userID string, favoriteArtistIDs, genreIDs []string, prefs *UserPreferences) (*OnboardingState, error) {
+	args := m.Called(ctx, userID, favoriteArtistIDs, genreIDs, prefs)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*OnboardingState), args.Error(1)
+}
+
+func (m *mockTasteProfileRepo) SkipOnboarding(ctx context.Context, userID string) (*OnboardingState, error) {
+	args := m.Called(ctx, userID)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*OnboardingState), args.Error(1)
+}
+
+func (m *mockTasteProfileRepo) GetPreferences(ctx context.Context, userID string) (*UserPreferencesResponse, error) {
+	args := m.Called(ctx, userID)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*UserPreferencesResponse), args.Error(1)
+}
+
+func (m *mockTasteProfileRepo) UpdatePreferences(ctx context.Context, userID string, prefs *UserPreferences, favoriteArtistIDs, genreIDs []string) (*UserPreferencesResponse, error) {
+	args := m.Called(ctx, userID, prefs, favoriteArtistIDs, genreIDs)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*UserPreferencesResponse), args.Error(1)
+}
+
+func (m *mockTasteProfileRepo) ResetPreferences(ctx context.Context, userID string) (*UserPreferencesResponse, error) {
+	args := m.Called(ctx, userID)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*UserPreferencesResponse), args.Error(1)
 }
 
 // ── Helper to build signal rows ────────────────────────────────────────
@@ -271,4 +336,588 @@ func TestSetOnboardingGenres_EmptyRejected(t *testing.T) {
 
 	err = svc.SetOnboardingGenres(context.Background(), testUUID, []string{})
 	assert.Error(t, err)
+}
+
+func TestGetOrInitProfile_ReturnsEmptySlicesWhenNotFound(t *testing.T) {
+	mockRepo := new(mockTasteProfileRepo)
+	mockRepo.On("GetProfile", mock.Anything, testUUID).
+		Return(nil, sql.ErrNoRows)
+
+	svc := &TasteProfileService{repo: mockRepo}
+	profile, err := svc.GetOrInitProfile(context.Background(), testUUID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{}, profile.TopGenreIDs)
+	assert.Equal(t, []string{}, profile.TopArtistIDs)
+	assert.Equal(t, []string{}, profile.SeedTrackIDs)
+	assert.Equal(t, []string{}, profile.OnboardingGenreIDs)
+}
+
+// ── Onboarding & Preferences service tests ─────────────────────────────
+
+func TestSaveOnboardingProgress_NormalizesAndValidates(t *testing.T) {
+	mockRepo := new(mockTasteProfileRepo)
+	expected := &OnboardingState{
+		UserID:            testUUID,
+		Status:            OnboardingStatusInProgress,
+		CurrentStep:       "genres",
+		FavoriteArtistIDs: []string{testArtistID1},
+		GenreIDs:          []string{testGenreID1},
+		Preferences: UserPreferences{
+			UserID:          testUUID,
+			DiscoveryStyle:  "experimental",
+			Languages:       []string{"fa", "en"},
+			ExplicitContent: false,
+			NewReleases:     true,
+		},
+	}
+
+	mockRepo.On("SaveOnboardingProgress",
+		mock.Anything,
+		testUUID,
+		"genres",
+		[]string{testArtistID1},
+		[]string{testGenreID1},
+		&UserPreferences{
+			UserID:          testUUID,
+			DiscoveryStyle:  "experimental",
+			Languages:       []string{"fa", "en"},
+			ExplicitContent: false,
+			NewReleases:     true,
+		},
+	).Return(expected, nil)
+
+	svc := &TasteProfileService{repo: mockRepo}
+	state, err := svc.SaveOnboardingProgress(
+		context.Background(),
+		testUUID,
+		"  genres  ",
+		[]string{testArtistID1, testArtistID1},
+		[]string{testGenreID1},
+		&UserPreferences{
+			DiscoveryStyle:  " Experimental ",
+			Languages:       []string{" FA ", "en", "fa"},
+			ExplicitContent: false,
+			NewReleases:     true,
+		},
+	)
+	require.NoError(t, err)
+	assert.Equal(t, OnboardingStatusInProgress, state.Status)
+	mockRepo.AssertExpectations(t)
+}
+
+func TestSaveOnboardingProgress_ValidationErrors(t *testing.T) {
+	svc := &TasteProfileService{repo: new(mockTasteProfileRepo)}
+
+	_, err := svc.SaveOnboardingProgress(context.Background(), "not-a-uuid", "genres", nil, nil, nil)
+	assert.ErrorIs(t, err, ErrInvalidUserID)
+
+	_, err = svc.SaveOnboardingProgress(context.Background(), testUUID, "   ", nil, nil, nil)
+	assert.ErrorIs(t, err, ErrInvalidOnboardingStep)
+
+	_, err = svc.SaveOnboardingProgress(context.Background(), testUUID, "this-step-name-is-way-longer-than-thirty-two-chars", nil, nil, nil)
+	assert.ErrorIs(t, err, ErrInvalidOnboardingStep)
+
+	_, err = svc.SaveOnboardingProgress(context.Background(), testUUID, "artists", []string{"bad"}, nil, nil)
+	assert.ErrorIs(t, err, ErrInvalidArtistID)
+
+	_, err = svc.SaveOnboardingProgress(context.Background(), testUUID, "genres", nil, []string{"bad"}, nil)
+	assert.ErrorIs(t, err, ErrInvalidGenreID)
+
+	_, err = svc.SaveOnboardingProgress(context.Background(), testUUID, "prefs", nil, nil, &UserPreferences{
+		DiscoveryStyle: "chaotic",
+	})
+	assert.ErrorIs(t, err, ErrInvalidDiscoveryStyle)
+
+	_, err = svc.SaveOnboardingProgress(context.Background(), testUUID, "prefs", nil, nil, &UserPreferences{
+		DiscoveryStyle: "balanced",
+		Languages:      []string{"fa", "  "},
+	})
+	assert.ErrorIs(t, err, ErrInvalidLanguage)
+}
+
+func TestCompleteOnboarding_AllowsEmptySelections(t *testing.T) {
+	mockRepo := new(mockTasteProfileRepo)
+	expected := &OnboardingState{
+		UserID:            testUUID,
+		Status:            OnboardingStatusCompleted,
+		CurrentStep:       "completed",
+		FavoriteArtistIDs: []string{},
+		GenreIDs:          []string{},
+		Preferences:       defaultUserPreferences(testUUID),
+	}
+
+	mockRepo.On("CompleteOnboarding",
+		mock.Anything,
+		testUUID,
+		[]string{},
+		[]string{},
+		(*UserPreferences)(nil),
+	).Return(expected, nil)
+
+	svc := &TasteProfileService{repo: mockRepo}
+	state, err := svc.CompleteOnboarding(context.Background(), testUUID, []string{}, []string{}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, OnboardingStatusCompleted, state.Status)
+	assert.Empty(t, state.FavoriteArtistIDs)
+	assert.Empty(t, state.GenreIDs)
+	mockRepo.AssertExpectations(t)
+}
+
+func TestUpdateAndResetPreferences_Service(t *testing.T) {
+	mockRepo := new(mockTasteProfileRepo)
+	svc := &TasteProfileService{repo: mockRepo}
+
+	_, err := svc.UpdatePreferences(context.Background(), testUUID, &UserPreferences{DiscoveryStyle: "invalid"}, nil, nil)
+	assert.ErrorIs(t, err, ErrInvalidDiscoveryStyle)
+
+	resetResp := &UserPreferencesResponse{
+		UserPreferences:   defaultUserPreferences(testUUID),
+		FavoriteArtistIDs: []string{},
+		GenreIDs:          []string{},
+	}
+	mockRepo.On("ResetPreferences", mock.Anything, testUUID).Return(resetResp, nil)
+
+	got, err := svc.ResetPreferences(context.Background(), testUUID)
+	require.NoError(t, err)
+	assert.Equal(t, "balanced", got.DiscoveryStyle)
+	assert.Equal(t, []string{"fa", "en"}, got.Languages)
+	assert.True(t, got.ExplicitContent)
+	assert.True(t, got.NewReleases)
+	mockRepo.AssertExpectations(t)
+}
+
+// ── Onboarding & Preferences HTTP handler tests ────────────────────────
+
+func setupOnboardingTestRouter(t *testing.T, mockRepo *mockTasteProfileRepo, userID string) *gin.Engine {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	api := r.Group("/api/v1")
+
+	svc := NewTasteProfileService(mockRepo, nil, nil)
+	onboardingHandler := NewOnboardingHandler(svc)
+	recoHandler := NewHandler(nil)
+
+	authMw := func(c *gin.Context) {
+		if userID != "" {
+			c.Set("user_id", userID)
+		}
+		c.Next()
+	}
+
+	RegisterRoutes(api, recoHandler, onboardingHandler, authMw)
+	return r
+}
+
+func TestOnboardingRoutes_EndToEndHandlers(t *testing.T) {
+	t.Run("GET /api/v1/onboarding/status", func(t *testing.T) {
+		mockRepo := new(mockTasteProfileRepo)
+		mockRepo.On("GetOnboardingState", mock.Anything, testUUID).Return(&OnboardingState{
+			UserID:            testUUID,
+			Status:            OnboardingStatusNotStarted,
+			CurrentStep:       "welcome",
+			FavoriteArtistIDs: []string{},
+			GenreIDs:          []string{},
+			Preferences:       defaultUserPreferences(testUUID),
+		}, nil)
+
+		r := setupOnboardingTestRouter(t, mockRepo, testUUID)
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/onboarding/status", nil)
+		r.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		var body struct {
+			Success bool            `json:"success"`
+			Data    OnboardingState `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+		assert.True(t, body.Success)
+		assert.Equal(t, OnboardingStatusNotStarted, body.Data.Status)
+		mockRepo.AssertExpectations(t)
+	})
+
+	t.Run("PUT /api/v1/onboarding/progress merges partial preferences", func(t *testing.T) {
+		mockRepo := new(mockTasteProfileRepo)
+		mockRepo.On("GetPreferences", mock.Anything, testUUID).Return(&UserPreferencesResponse{
+			UserPreferences: UserPreferences{
+				UserID:          testUUID,
+				DiscoveryStyle:  "balanced",
+				Languages:       []string{"fa", "en"},
+				ExplicitContent: false,
+				NewReleases:     true,
+			},
+			FavoriteArtistIDs: []string{},
+			GenreIDs:          []string{},
+		}, nil)
+		mockRepo.On("SaveOnboardingProgress",
+			mock.Anything,
+			testUUID,
+			"preferences",
+			[]string(nil),
+			[]string{testGenreID1},
+			&UserPreferences{
+				UserID:          testUUID,
+				DiscoveryStyle:  "familiar",
+				Languages:       []string{"fa", "en"},
+				ExplicitContent: false,
+				NewReleases:     true,
+			},
+		).Return(&OnboardingState{
+			UserID:            testUUID,
+			Status:            OnboardingStatusInProgress,
+			CurrentStep:       "preferences",
+			FavoriteArtistIDs: []string{},
+			GenreIDs:          []string{testGenreID1},
+			Preferences: UserPreferences{
+				UserID:          testUUID,
+				DiscoveryStyle:  "familiar",
+				Languages:       []string{"fa", "en"},
+				ExplicitContent: false,
+				NewReleases:     true,
+			},
+		}, nil)
+
+		r := setupOnboardingTestRouter(t, mockRepo, testUUID)
+		payload := `{"step":"preferences","genre_ids":["` + testGenreID1 + `"],"preferences":{"discovery_style":"familiar"}}`
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/onboarding/progress", bytes.NewBufferString(payload))
+		req.Header.Set("Content-Type", "application/json")
+		r.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		mockRepo.AssertExpectations(t)
+	})
+
+	t.Run("POST /api/v1/onboarding/complete allows empty body", func(t *testing.T) {
+		mockRepo := new(mockTasteProfileRepo)
+		mockRepo.On("CompleteOnboarding", mock.Anything, testUUID, []string(nil), []string(nil), (*UserPreferences)(nil)).
+			Return(&OnboardingState{
+				UserID:            testUUID,
+				Status:            OnboardingStatusCompleted,
+				CurrentStep:       "completed",
+				FavoriteArtistIDs: []string{},
+				GenreIDs:          []string{},
+				Preferences:       defaultUserPreferences(testUUID),
+			}, nil)
+
+		r := setupOnboardingTestRouter(t, mockRepo, testUUID)
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/onboarding/complete", nil)
+		r.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		mockRepo.AssertExpectations(t)
+	})
+
+	t.Run("POST /api/v1/onboarding/skip", func(t *testing.T) {
+		mockRepo := new(mockTasteProfileRepo)
+		mockRepo.On("SkipOnboarding", mock.Anything, testUUID).Return(&OnboardingState{
+			UserID:            testUUID,
+			Status:            OnboardingStatusSkipped,
+			CurrentStep:       "welcome",
+			FavoriteArtistIDs: []string{},
+			GenreIDs:          []string{},
+			Preferences:       defaultUserPreferences(testUUID),
+		}, nil)
+
+		r := setupOnboardingTestRouter(t, mockRepo, testUUID)
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/onboarding/skip", nil)
+		r.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		mockRepo.AssertExpectations(t)
+	})
+
+	t.Run("POST /api/v1/onboarding/genres backwards compatible", func(t *testing.T) {
+		mockRepo := new(mockTasteProfileRepo)
+		mockRepo.On("SetOnboardingPreferences", mock.Anything, testUUID, []string{testGenreID1}, []string(nil)).Return(nil)
+
+		r := setupOnboardingTestRouter(t, mockRepo, testUUID)
+		payload := `{"genre_ids":["` + testGenreID1 + `"]}`
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/onboarding/genres", bytes.NewBufferString(payload))
+		req.Header.Set("Content-Type", "application/json")
+		r.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.JSONEq(t, `{"success":true}`, w.Body.String())
+		mockRepo.AssertExpectations(t)
+	})
+
+	t.Run("GET/PUT/POST /api/v1/me/preferences and GET /api/v1/me/taste-profile", func(t *testing.T) {
+		mockRepo := new(mockTasteProfileRepo)
+		mockRepo.On("GetPreferences", mock.Anything, testUUID).Return(&UserPreferencesResponse{
+			UserPreferences:   defaultUserPreferences(testUUID),
+			FavoriteArtistIDs: []string{testArtistID1},
+			GenreIDs:          []string{testGenreID1},
+		}, nil)
+		mockRepo.On("UpdatePreferences",
+			mock.Anything,
+			testUUID,
+			&UserPreferences{
+				UserID:          testUUID,
+				DiscoveryStyle:  "experimental",
+				Languages:       []string{"fa", "en"},
+				ExplicitContent: true,
+				NewReleases:     true,
+			},
+			[]string{},
+			[]string(nil),
+		).Return(&UserPreferencesResponse{
+			UserPreferences: UserPreferences{
+				UserID:          testUUID,
+				DiscoveryStyle:  "experimental",
+				Languages:       []string{"fa", "en"},
+				ExplicitContent: true,
+				NewReleases:     true,
+			},
+			FavoriteArtistIDs: []string{},
+			GenreIDs:          []string{testGenreID1},
+		}, nil)
+		mockRepo.On("ResetPreferences", mock.Anything, testUUID).Return(&UserPreferencesResponse{
+			UserPreferences:   defaultUserPreferences(testUUID),
+			FavoriteArtistIDs: []string{},
+			GenreIDs:          []string{},
+		}, nil)
+		mockRepo.On("GetProfile", mock.Anything, testUUID).Return(nil, sql.ErrNoRows)
+
+		r := setupOnboardingTestRouter(t, mockRepo, testUUID)
+
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/me/preferences", nil))
+		assert.Equal(t, http.StatusOK, w.Code)
+
+		w = httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/me/preferences", bytes.NewBufferString(`{"discovery_style":"experimental","favorite_artist_ids":[]}`))
+		req.Header.Set("Content-Type", "application/json")
+		r.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusOK, w.Code)
+
+		w = httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/me/preferences/reset", nil))
+		assert.Equal(t, http.StatusOK, w.Code)
+
+		w = httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/me/taste-profile", nil))
+		assert.Equal(t, http.StatusOK, w.Code)
+		var profileBody struct {
+			Success bool         `json:"success"`
+			Data    TasteProfile `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &profileBody))
+		assert.True(t, profileBody.Success)
+		assert.Equal(t, testUUID, profileBody.Data.UserID)
+		assert.Equal(t, []string{}, profileBody.Data.TopGenreIDs)
+		mockRepo.AssertExpectations(t)
+	})
+
+	t.Run("PUT /api/v1/me/preferences returns 400 for invalid discovery_style", func(t *testing.T) {
+		mockRepo := new(mockTasteProfileRepo)
+		mockRepo.On("GetPreferences", mock.Anything, testUUID).Return(&UserPreferencesResponse{
+			UserPreferences:   defaultUserPreferences(testUUID),
+			FavoriteArtistIDs: []string{},
+			GenreIDs:          []string{},
+		}, nil)
+
+		r := setupOnboardingTestRouter(t, mockRepo, testUUID)
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/me/preferences", bytes.NewBufferString(`{"discovery_style":"nope"}`))
+		req.Header.Set("Content-Type", "application/json")
+		r.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+
+	t.Run("Unauthorized returns 401", func(t *testing.T) {
+		r := setupOnboardingTestRouter(t, new(mockTasteProfileRepo), "")
+		for _, tc := range []struct{ method, path string }{
+			{http.MethodGet, "/api/v1/onboarding/status"},
+			{http.MethodPut, "/api/v1/onboarding/progress"},
+			{http.MethodPost, "/api/v1/onboarding/complete"},
+			{http.MethodPost, "/api/v1/onboarding/skip"},
+			{http.MethodGet, "/api/v1/me/preferences"},
+			{http.MethodPut, "/api/v1/me/preferences"},
+			{http.MethodPost, "/api/v1/me/preferences/reset"},
+			{http.MethodGet, "/api/v1/me/taste-profile"},
+		} {
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
+			assert.Equal(t, http.StatusUnauthorized, w.Code, "%s %s", tc.method, tc.path)
+		}
+	})
+}
+
+// ── Repository SQL tests (sqlmock) ─────────────────────────────────────
+
+type anyValueConverter struct{}
+
+func (anyValueConverter) ConvertValue(v any) (driver.Value, error) {
+	return v, nil
+}
+
+func newMockTasteRepo(t *testing.T) (*tasteProfileRepo, sqlmock.Sqlmock) {
+	t.Helper()
+	db, mockDB, err := sqlmock.New(sqlmock.ValueConverterOption(anyValueConverter{}))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	return &tasteProfileRepo{db: sqlx.NewDb(db, "pgx")}, mockDB
+}
+
+func TestRepo_GetPreferences_DefaultsAndTextArrayScan(t *testing.T) {
+	t.Run("returns defaults when row missing", func(t *testing.T) {
+		repo, mockDB := newMockTasteRepo(t)
+		mockDB.ExpectQuery("FROM user_preferences").
+			WithArgs(testUUID).
+			WillReturnError(sql.ErrNoRows)
+		mockDB.ExpectQuery("FROM user_favorite_artists").
+			WithArgs(testUUID).
+			WillReturnRows(sqlmock.NewRows([]string{"artist_id"}))
+		mockDB.ExpectQuery("FROM user_genres").
+			WithArgs(testUUID).
+			WillReturnRows(sqlmock.NewRows([]string{"genre_id"}))
+
+		got, err := repo.GetPreferences(context.Background(), testUUID)
+		require.NoError(t, err)
+		assert.Equal(t, "balanced", got.DiscoveryStyle)
+		assert.Equal(t, []string{"fa", "en"}, got.Languages)
+		assert.True(t, got.ExplicitContent)
+		assert.True(t, got.NewReleases)
+		assert.Equal(t, []string{}, got.FavoriteArtistIDs)
+		assert.Equal(t, []string{}, got.GenreIDs)
+		require.NoError(t, mockDB.ExpectationsWereMet())
+	})
+
+	t.Run("scans TEXT[] languages and selections", func(t *testing.T) {
+		repo, mockDB := newMockTasteRepo(t)
+		now := time.Now().UTC()
+		mockDB.ExpectQuery("FROM user_preferences").
+			WithArgs(testUUID).
+			WillReturnRows(sqlmock.NewRows([]string{"user_id", "discovery_style", "languages", "explicit_content", "new_releases", "updated_at"}).
+				AddRow(testUUID, "experimental", "{fa,en,ar}", false, true, now))
+		mockDB.ExpectQuery("FROM user_favorite_artists").
+			WithArgs(testUUID).
+			WillReturnRows(sqlmock.NewRows([]string{"artist_id"}).AddRow(testArtistID1))
+		mockDB.ExpectQuery("FROM user_genres").
+			WithArgs(testUUID).
+			WillReturnRows(sqlmock.NewRows([]string{"genre_id"}).AddRow(testGenreID1))
+
+		got, err := repo.GetPreferences(context.Background(), testUUID)
+		require.NoError(t, err)
+		assert.Equal(t, "experimental", got.DiscoveryStyle)
+		assert.Equal(t, []string{"fa", "en", "ar"}, got.Languages)
+		assert.False(t, got.ExplicitContent)
+		assert.True(t, got.NewReleases)
+		assert.Equal(t, []string{testArtistID1}, got.FavoriteArtistIDs)
+		assert.Equal(t, []string{testGenreID1}, got.GenreIDs)
+		require.NoError(t, mockDB.ExpectationsWereMet())
+	})
+}
+
+func TestRepo_SaveOnboardingProgress_NeverRegressesCompleted(t *testing.T) {
+	repo, mockDB := newMockTasteRepo(t)
+	now := time.Now().UTC()
+	completedAt := now.Add(-time.Hour)
+
+	mockDB.ExpectBegin()
+	mockDB.ExpectExec("WHEN user_onboarding_progress.status = 'completed' THEN 'completed'").
+		WithArgs(testUUID, "genres").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mockDB.ExpectQuery("FROM user_onboarding_progress").
+		WithArgs(testUUID).
+		WillReturnRows(sqlmock.NewRows([]string{"status", "current_step", "completed_at", "updated_at"}).
+			AddRow("completed", "completed", completedAt, now))
+	mockDB.ExpectQuery("FROM user_favorite_artists").
+		WithArgs(testUUID).
+		WillReturnRows(sqlmock.NewRows([]string{"artist_id"}))
+	mockDB.ExpectQuery("FROM user_genres").
+		WithArgs(testUUID).
+		WillReturnRows(sqlmock.NewRows([]string{"genre_id"}))
+	mockDB.ExpectQuery("FROM user_preferences").
+		WithArgs(testUUID).
+		WillReturnError(sql.ErrNoRows)
+	mockDB.ExpectCommit()
+
+	state, err := repo.SaveOnboardingProgress(context.Background(), testUUID, "genres", nil, nil, nil)
+	require.NoError(t, err)
+	assert.Equal(t, OnboardingStatusCompleted, state.Status)
+	assert.Equal(t, "completed", state.CurrentStep)
+	require.NoError(t, mockDB.ExpectationsWereMet())
+}
+
+func TestRepo_CompleteOnboarding_TransactionalEmptyAndSeed(t *testing.T) {
+	repo, mockDB := newMockTasteRepo(t)
+	now := time.Now().UTC()
+
+	mockDB.ExpectBegin()
+	mockDB.ExpectExec("DELETE FROM user_favorite_artists").
+		WithArgs(testUUID).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mockDB.ExpectExec("DELETE FROM user_genres").
+		WithArgs(testUUID).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mockDB.ExpectExec("INSERT INTO user_preferences").
+		WithArgs(testUUID).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mockDB.ExpectExec("INSERT INTO user_onboarding_progress").
+		WithArgs(testUUID).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mockDB.ExpectQuery("FROM user_favorite_artists").
+		WithArgs(testUUID).
+		WillReturnRows(sqlmock.NewRows([]string{"artist_id"}))
+	mockDB.ExpectQuery("FROM user_genres").
+		WithArgs(testUUID).
+		WillReturnRows(sqlmock.NewRows([]string{"genre_id"}))
+	mockDB.ExpectExec("INSERT INTO taste_profiles").
+		WithArgs(testUUID, []string{}, []string{}).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mockDB.ExpectQuery("FROM user_onboarding_progress").
+		WithArgs(testUUID).
+		WillReturnRows(sqlmock.NewRows([]string{"status", "current_step", "completed_at", "updated_at"}).
+			AddRow("completed", "completed", now, now))
+	mockDB.ExpectQuery("FROM user_favorite_artists").
+		WithArgs(testUUID).
+		WillReturnRows(sqlmock.NewRows([]string{"artist_id"}))
+	mockDB.ExpectQuery("FROM user_genres").
+		WithArgs(testUUID).
+		WillReturnRows(sqlmock.NewRows([]string{"genre_id"}))
+	mockDB.ExpectQuery("FROM user_preferences").
+		WithArgs(testUUID).
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "discovery_style", "languages", "explicit_content", "new_releases", "updated_at"}).
+			AddRow(testUUID, "balanced", "{fa,en}", true, true, now))
+	mockDB.ExpectCommit()
+
+	state, err := repo.CompleteOnboarding(context.Background(), testUUID, []string{}, []string{}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, OnboardingStatusCompleted, state.Status)
+	assert.Equal(t, []string{}, state.FavoriteArtistIDs)
+	assert.Equal(t, []string{}, state.GenreIDs)
+	require.NoError(t, mockDB.ExpectationsWereMet())
+}
+
+func TestRepo_ResetPreferences_DoesNotTouchListeningHistory(t *testing.T) {
+	repo, mockDB := newMockTasteRepo(t)
+
+	mockDB.ExpectBegin()
+	mockDB.ExpectExec("DELETE FROM user_preferences WHERE user_id = \\$1").
+		WithArgs(testUUID).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mockDB.ExpectExec("DELETE FROM user_favorite_artists WHERE user_id = \\$1").
+		WithArgs(testUUID).
+		WillReturnResult(sqlmock.NewResult(0, 2))
+	mockDB.ExpectExec("DELETE FROM user_genres WHERE user_id = \\$1").
+		WithArgs(testUUID).
+		WillReturnResult(sqlmock.NewResult(0, 3))
+	mockDB.ExpectExec("UPDATE taste_profiles\\s+SET onboarding_genre_ids = '\\{\\}'").
+		WithArgs(testUUID).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mockDB.ExpectCommit()
+
+	got, err := repo.ResetPreferences(context.Background(), testUUID)
+	require.NoError(t, err)
+	assert.Equal(t, "balanced", got.DiscoveryStyle)
+	assert.Equal(t, []string{"fa", "en"}, got.Languages)
+	assert.Equal(t, []string{}, got.FavoriteArtistIDs)
+	assert.Equal(t, []string{}, got.GenreIDs)
+	require.NoError(t, mockDB.ExpectationsWereMet())
 }

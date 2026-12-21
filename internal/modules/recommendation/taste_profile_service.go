@@ -166,9 +166,27 @@ func (s *TasteProfileService) GetOrInitProfile(ctx context.Context, userID strin
 	profile, err := s.repo.GetProfile(ctx, userID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return &TasteProfile{UserID: userID}, nil
+			return &TasteProfile{
+				UserID:             userID,
+				TopGenreIDs:        []string{},
+				TopArtistIDs:       []string{},
+				SeedTrackIDs:       []string{},
+				OnboardingGenreIDs: []string{},
+			}, nil
 		}
 		return nil, fmt.Errorf("get profile: %w", err)
+	}
+	if profile.TopGenreIDs == nil {
+		profile.TopGenreIDs = []string{}
+	}
+	if profile.TopArtistIDs == nil {
+		profile.TopArtistIDs = []string{}
+	}
+	if profile.SeedTrackIDs == nil {
+		profile.SeedTrackIDs = []string{}
+	}
+	if profile.OnboardingGenreIDs == nil {
+		profile.OnboardingGenreIDs = []string{}
 	}
 	return profile, nil
 }
@@ -189,7 +207,184 @@ func (s *TasteProfileService) SetOnboardingPreferences(ctx context.Context, user
 	return s.repo.SetOnboardingPreferences(ctx, userID, genreIDs, artistIDs)
 }
 
+// ── Onboarding & Preferences ───────────────────────────────────────────
+
+func (s *TasteProfileService) GetOnboardingState(ctx context.Context, userID string) (*OnboardingState, error) {
+	if _, err := uuid.Parse(userID); err != nil {
+		return nil, ErrInvalidUserID
+	}
+	return s.repo.GetOnboardingState(ctx, userID)
+}
+
+func (s *TasteProfileService) SaveOnboardingProgress(
+	ctx context.Context,
+	userID string,
+	step string,
+	favoriteArtistIDs []string,
+	genreIDs []string,
+	prefs *UserPreferences,
+) (*OnboardingState, error) {
+	if _, err := uuid.Parse(userID); err != nil {
+		return nil, ErrInvalidUserID
+	}
+	normalizedStep, err := normalizeOnboardingStep(step)
+	if err != nil {
+		return nil, err
+	}
+	normalizedArtists, err := normalizeUUIDSlice(favoriteArtistIDs, ErrInvalidArtistID)
+	if err != nil {
+		return nil, err
+	}
+	normalizedGenres, err := normalizeUUIDSlice(genreIDs, ErrInvalidGenreID)
+	if err != nil {
+		return nil, err
+	}
+	normalizedPrefs, err := normalizePreferences(userID, prefs)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.SaveOnboardingProgress(ctx, userID, normalizedStep, normalizedArtists, normalizedGenres, normalizedPrefs)
+}
+
+func (s *TasteProfileService) CompleteOnboarding(
+	ctx context.Context,
+	userID string,
+	favoriteArtistIDs []string,
+	genreIDs []string,
+	prefs *UserPreferences,
+) (*OnboardingState, error) {
+	if _, err := uuid.Parse(userID); err != nil {
+		return nil, ErrInvalidUserID
+	}
+	normalizedArtists, err := normalizeUUIDSlice(favoriteArtistIDs, ErrInvalidArtistID)
+	if err != nil {
+		return nil, err
+	}
+	normalizedGenres, err := normalizeUUIDSlice(genreIDs, ErrInvalidGenreID)
+	if err != nil {
+		return nil, err
+	}
+	normalizedPrefs, err := normalizePreferences(userID, prefs)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.CompleteOnboarding(ctx, userID, normalizedArtists, normalizedGenres, normalizedPrefs)
+}
+
+func (s *TasteProfileService) SkipOnboarding(ctx context.Context, userID string) (*OnboardingState, error) {
+	if _, err := uuid.Parse(userID); err != nil {
+		return nil, ErrInvalidUserID
+	}
+	return s.repo.SkipOnboarding(ctx, userID)
+}
+
+func (s *TasteProfileService) GetPreferences(ctx context.Context, userID string) (*UserPreferencesResponse, error) {
+	if _, err := uuid.Parse(userID); err != nil {
+		return nil, ErrInvalidUserID
+	}
+	return s.repo.GetPreferences(ctx, userID)
+}
+
+func (s *TasteProfileService) UpdatePreferences(
+	ctx context.Context,
+	userID string,
+	prefs *UserPreferences,
+	favoriteArtistIDs []string,
+	genreIDs []string,
+) (*UserPreferencesResponse, error) {
+	if _, err := uuid.Parse(userID); err != nil {
+		return nil, ErrInvalidUserID
+	}
+	normalizedArtists, err := normalizeUUIDSlice(favoriteArtistIDs, ErrInvalidArtistID)
+	if err != nil {
+		return nil, err
+	}
+	normalizedGenres, err := normalizeUUIDSlice(genreIDs, ErrInvalidGenreID)
+	if err != nil {
+		return nil, err
+	}
+	normalizedPrefs, err := normalizePreferences(userID, prefs)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.UpdatePreferences(ctx, userID, normalizedPrefs, normalizedArtists, normalizedGenres)
+}
+
+func (s *TasteProfileService) ResetPreferences(ctx context.Context, userID string) (*UserPreferencesResponse, error) {
+	if _, err := uuid.Parse(userID); err != nil {
+		return nil, ErrInvalidUserID
+	}
+	return s.repo.ResetPreferences(ctx, userID)
+}
+
 // ── Helpers ────────────────────────────────────────────────────────────
+
+func normalizeOnboardingStep(step string) (string, error) {
+	s := strings.TrimSpace(step)
+	if s == "" || len(s) > 32 {
+		return "", ErrInvalidOnboardingStep
+	}
+	return s, nil
+}
+
+func normalizeUUIDSlice(ids []string, sentinel error) ([]string, error) {
+	if ids == nil {
+		return nil, nil
+	}
+	seen := make(map[string]struct{}, len(ids))
+	result := make([]string, 0, len(ids))
+	for _, raw := range ids {
+		trimmed := strings.TrimSpace(raw)
+		parsed, err := uuid.Parse(trimmed)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %s", sentinel, raw)
+		}
+		canonical := parsed.String()
+		if _, exists := seen[canonical]; exists {
+			continue
+		}
+		seen[canonical] = struct{}{}
+		result = append(result, canonical)
+	}
+	return result, nil
+}
+
+func normalizePreferences(userID string, prefs *UserPreferences) (*UserPreferences, error) {
+	if prefs == nil {
+		return nil, nil
+	}
+	out := *prefs
+	out.UserID = userID
+
+	style := strings.ToLower(strings.TrimSpace(out.DiscoveryStyle))
+	switch DiscoveryStyle(style) {
+	case DiscoveryStyleFamiliar, DiscoveryStyleBalanced, DiscoveryStyleExperimental:
+		out.DiscoveryStyle = style
+	default:
+		return nil, ErrInvalidDiscoveryStyle
+	}
+
+	if out.Languages == nil {
+		out.Languages = []string{"fa", "en"}
+	} else {
+		seen := make(map[string]struct{}, len(out.Languages))
+		langs := make([]string, 0, len(out.Languages))
+		for _, raw := range out.Languages {
+			lang := strings.ToLower(strings.TrimSpace(raw))
+			if lang == "" || len(lang) > 16 || strings.ContainsAny(lang, " \t\r\n") {
+				return nil, fmt.Errorf("%w: %s", ErrInvalidLanguage, raw)
+			}
+			if _, exists := seen[lang]; exists {
+				continue
+			}
+			seen[lang] = struct{}{}
+			langs = append(langs, lang)
+		}
+		out.Languages = langs
+	}
+
+	return &out, nil
+}
 
 func signalBaseWeight(signalType string, isExplicitLike bool) float64 {
 	if isExplicitLike {

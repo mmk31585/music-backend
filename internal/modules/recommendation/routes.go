@@ -36,6 +36,20 @@ func RegisterRoutes(r *gin.RouterGroup, handler *Handler, onboardingHandler *Onb
 	onboarding := r.Group("/onboarding")
 	onboarding.Use(authMw)
 	{
+		onboarding.GET("/status", onboardingHandler.GetOnboardingStatus)
+		onboarding.PUT("/progress", onboardingHandler.SaveOnboardingProgress)
+		onboarding.POST("/complete", onboardingHandler.CompleteOnboarding)
+		onboarding.POST("/skip", onboardingHandler.SkipOnboarding)
 		onboarding.POST("/genres", onboardingHandler.SetOnboardingGenres)
+	}
+
+	// Authenticated user personalization routes — require auth
+	me := r.Group("/me")
+	me.Use(authMw)
+	{
+		me.GET("/preferences", onboardingHandler.GetPreferences)
+		me.PUT("/preferences", onboardingHandler.UpdatePreferences)
+		me.POST("/preferences/reset", onboardingHandler.ResetPreferences)
+		me.GET("/taste-profile", onboardingHandler.GetTasteProfile)
 	}
 }
