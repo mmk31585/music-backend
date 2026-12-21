@@ -12,6 +12,7 @@ import (
 	"github.com/mmk31585/music-backend/internal/modules/ai"
 	"github.com/mmk31585/music-backend/internal/modules/analytics"
 	"github.com/mmk31585/music-backend/internal/modules/auth"
+	"github.com/mmk31585/music-backend/internal/modules/browse"
 	"github.com/mmk31585/music-backend/internal/modules/cacheadmin"
 	"github.com/mmk31585/music-backend/internal/modules/catalog"
 	"github.com/mmk31585/music-backend/internal/modules/contribution"
@@ -91,6 +92,7 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 	}
 
 	catalog.RegisterPublicRoutes(api, catalogHandlers, c.OptionalAuthMW, middleware.RateLimitOptional(c.RDB, 60))
+	browse.RegisterRoutes(api, c.BrowseHandler, c.OptionalAuthMW, middleware.RateLimitOptional(c.RDB, 60))
 
 	// Alias for frontend compatibility: /tracks → /catalog/tracks
 	tracks := api.Group("/tracks")

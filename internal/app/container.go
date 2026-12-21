@@ -18,6 +18,7 @@ import (
 	"github.com/mmk31585/music-backend/internal/modules/analytics"
 	"github.com/mmk31585/music-backend/internal/modules/auth"
 	"github.com/mmk31585/music-backend/internal/modules/auth/otp"
+	"github.com/mmk31585/music-backend/internal/modules/browse"
 	"github.com/mmk31585/music-backend/internal/modules/cacheadmin"
 	"github.com/mmk31585/music-backend/internal/modules/catalog"
 	"github.com/mmk31585/music-backend/internal/modules/catalog/album"
@@ -133,6 +134,9 @@ type Container struct {
 	GenreHandler *genre.Handler
 
 	StatsHandler *stats.Handler
+
+	BrowseService *browse.Service
+	BrowseHandler *browse.Handler
 
 	TrackService *track.Service
 	TrackHandler *track.Handler
@@ -277,6 +281,7 @@ func NewContainer(a *App) *Container {
 	c.buildMedia(a)
 	c.buildPublicMedia(a)
 	c.buildCatalog()
+	c.buildBrowse()
 	c.buildHome(a)
 	c.buildFeatured(a)
 	c.buildPlayback(a)
@@ -545,6 +550,12 @@ func (c *Container) buildCatalog() {
 
 	statsRepo := stats.NewRepository(c.SQLX)
 	c.StatsHandler = stats.NewHandler(stats.NewService(statsRepo))
+}
+
+func (c *Container) buildBrowse() {
+	browseRepo := browse.NewRepository(c.SQLX)
+	c.BrowseService = browse.NewService(browseRepo)
+	c.BrowseHandler = browse.NewHandler(c.BrowseService)
 }
 
 func (c *Container) buildHome(a *App) {
