@@ -154,7 +154,7 @@ func (r *repository) GetSimilarTracksByCooccurrence(ctx context.Context, trackID
 			t.id, t.title, t.artist_id, a.name AS artist_name,
 			t.album_id, al.title AS album_title,
 			(SELECT g.name FROM track_genres tg JOIN genres g ON g.id = tg.genre_id WHERE tg.track_id = t.id LIMIT 1) AS genre,
-			t.cover_url, t.audio_url, t.duration_seconds,
+			COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, '')) AS cover_url, t.audio_url, t.duration_seconds,
 			ts.similarity AS score
 		FROM track_similarities ts
 		JOIN tracks t ON t.id = ts.similar_track_id
