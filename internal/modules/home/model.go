@@ -217,7 +217,7 @@ type PlaybackEventRequest struct {
 	PlaySessionID string  `json:"play_session_id" validate:"required"`
 	TrackID       string  `json:"track_id" validate:"required"`
 	EventType     string  `json:"event_type" validate:"required,oneof=playback_started qualified_play"`
-	ListenedMs    *int    `json:"listened_ms,omitempty" validate:"gte=0"`
+	ListenedMs    *int    `json:"listened_ms,omitempty" validate:"omitempty,gte=0"`
 	AnonymousID   *string `json:"anonymous_id,omitempty"`
 }
 

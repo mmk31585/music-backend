@@ -1,15 +1,19 @@
 package home
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
+	"github.com/mmk31585/music-backend/internal/common/validator"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -488,4 +492,22 @@ func TestService_RecordPlaybackEvent_RateLimitDifferentUser(t *testing.T) {
 
 func ptrInt(v int) *int {
 	return &v
+}
+
+func TestHandler_PlaybackEvents_GuestWithoutListenedMs(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := newMockRepoForPlayback()
+	svc := NewService(repo, 30, 20, nil, zap.NewNop())
+	h := NewHandler(svc, validator.New())
+
+	r := gin.New()
+	r.POST("/events", h.PlaybackEventsHandler)
+
+	body := `{"play_session_id":"` + uuid.NewString() + `","track_id":"` + uuid.NewString() + `","event_type":"playback_started","anonymous_id":"anon-123"}`
+	req := httptest.NewRequest(http.MethodPost, "/events", bytes.NewBufferString(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusOK, w.Code)
 }

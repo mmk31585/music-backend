@@ -32,6 +32,7 @@ func RegisterMediaRoutes(r *gin.Engine, mediaRoot string) {
 	}
 
 	corsHeaders := func(c *gin.Context) {
+		c.Header("Cross-Origin-Resource-Policy", "cross-origin")
 		origin := c.GetHeader("Origin")
 		if origin != "" {
 			c.Header("Access-Control-Allow-Origin", origin)
