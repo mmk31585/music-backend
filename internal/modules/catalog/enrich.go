@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -29,8 +30,11 @@ type EnrichHandler struct {
 	coverArtClient enrichment.CoverArtClient
 	lastFMClient   enrichment.LastFMClient
 	spotifyClient  enrichment.SpotifyClient
-	logger         *zap.Logger
-	rdb            *redis.Client
+	logger             *zap.Logger
+	rdb                *redis.Client
+	trackBatchRunning  atomic.Bool
+	artistBatchRunning atomic.Bool
+	albumBatchRunning  atomic.Bool
 }
 
 func NewEnrichHandler(
@@ -81,6 +85,8 @@ func (h *EnrichHandler) EnrichTrack(c *gin.Context) {
 	// Get primary artist name
 	artistName := h.getArtistName(c.Request.Context(), tr)
 
+	forceCover := scopeStr == "cover" || c.Query("force") == "true"
+
 	// Run enrichment
 	scope := enrichment.ParseScope(scopeStr)
 	result, err := h.enricher.Enrich(c.Request.Context(), tr.Title, artistName, "", tr.DurationSeconds, scope)
@@ -90,13 +96,6 @@ func (h *EnrichHandler) EnrichTrack(c *gin.Context) {
 		return
 	}
 
-	enriched := map[string]interface{}{
-		"track_id":    trackID,
-		"title":       tr.Title,
-		"suggestions": result.Suggestions,
-	}
-
-	// Apply enrichment based on scope
 	lang := strings.TrimSpace(c.Query("lang"))
 	if lang == "" {
 		lang = strings.TrimSpace(c.Query("language"))
@@ -104,20 +103,50 @@ func (h *EnrichHandler) EnrichTrack(c *gin.Context) {
 	if lang == "" {
 		lang = detectLyricsLanguage(tr.Title, artistName)
 	}
-	if enrichment.ScopeContains(scope, enrichment.SourceLRCLib) {
-		h.applyLyrics(c.Request.Context(), trackID, result, lang)
+
+	enriched := h.applyTrackEnrichment(c.Request.Context(), tr, result, scope, lang, forceCover)
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    enriched,
+	})
+}
+
+func (h *EnrichHandler) applyTrackEnrichment(
+	ctx context.Context,
+	tr *track.Track,
+	result *enrichment.EnrichmentResult,
+	scope enrichment.EnrichScope,
+	lang string,
+	forceCover bool,
+) map[string]interface{} {
+	trackID := tr.ID.String()
+	enriched := map[string]interface{}{
+		"track_id":    trackID,
+		"title":       tr.Title,
+		"suggestions": result.Suggestions,
 	}
 
-	// Fill missing cover_url and genres when found in enrichment results.
+	if enrichment.ScopeContains(scope, enrichment.SourceLRCLib) && h.lyricsService != nil {
+		h.applyLyrics(ctx, trackID, result, lang)
+	}
+
 	var updateReq track.UpdateRequest
 	needsUpdate := false
 
-	if (tr.CoverURL == nil || strings.TrimSpace(*tr.CoverURL) == "") &&
+	coverMissing := tr.CoverURL == nil || strings.TrimSpace(*tr.CoverURL) == ""
+	if (coverMissing || forceCover) &&
 		(enrichment.ScopeContains(scope, enrichment.SourceSpotify) ||
 			enrichment.ScopeContains(scope, enrichment.SourceLastFM) ||
 			enrichment.ScopeContains(scope, enrichment.SourceMusicBrainz)) {
-		coverURL := pickSuggestionString(result.Suggestions, "album_cover_url", "album_cover_url_lastfm")
-		if coverURL != "" {
+		coverURL := pickSuggestionString(
+			result.Suggestions,
+			"album_cover_url",
+			"cover_url",
+			"album_cover_url_lastfm",
+			"deezer_cover_url",
+		)
+		if coverURL != "" && (coverMissing || (tr.CoverURL != nil && *tr.CoverURL != coverURL)) {
 			coverURLPtr := &coverURL
 			updateReq.CoverURL = &coverURLPtr
 			enriched["cover_url"] = coverURL
@@ -127,10 +156,11 @@ func (h *EnrichHandler) EnrichTrack(c *gin.Context) {
 
 	if len(tr.Genres) == 0 &&
 		(enrichment.ScopeContains(scope, enrichment.SourceMusicBrainz) ||
-			enrichment.ScopeContains(scope, enrichment.SourceLastFM)) {
+			enrichment.ScopeContains(scope, enrichment.SourceLastFM) ||
+			enrichment.ScopeContains(scope, enrichment.SourceSpotify)) {
 		genreNames := collectSuggestionStrings(result.Suggestions, "genre", 5)
 		if len(genreNames) > 0 {
-			if genreIDs, gErr := h.trackSvc.FindOrCreateGenreIDsByNames(c.Request.Context(), genreNames); gErr != nil {
+			if genreIDs, gErr := h.trackSvc.FindOrCreateGenreIDsByNames(ctx, genreNames); gErr != nil {
 				h.logger.Warn("failed to resolve enriched genres",
 					zap.String("track_id", trackID),
 					zap.Error(gErr),
@@ -144,18 +174,21 @@ func (h *EnrichHandler) EnrichTrack(c *gin.Context) {
 	}
 
 	if needsUpdate {
-		if _, err := h.trackSvc.Update(c.Request.Context(), trackID, updateReq); err != nil {
+		if _, err := h.trackSvc.Update(ctx, trackID, updateReq); err != nil {
 			h.logger.Warn("failed to save enriched track metadata",
 				zap.String("track_id", trackID),
 				zap.Error(err),
 			)
+		} else {
+			h.logger.Info("saved enriched track metadata",
+				zap.String("track_id", trackID),
+				zap.Any("cover_url", enriched["cover_url"]),
+				zap.Any("genres", enriched["genres"]),
+			)
 		}
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"data":    enriched,
-	})
+	return enriched
 }
 
 // EnrichAllTracks starts background enrichment for ALL catalog tracks.
@@ -295,45 +328,46 @@ func (h *EnrichHandler) applyLyrics(ctx context.Context, trackID string, result 
 }
 
 func (h *EnrichHandler) EnrichAllBackground(ctx context.Context) {
-	// Redis-based distributed lock: only one instance (API or worker) runs enrich-all at a time.
 	if h.rdb == nil {
-		h.logger.Warn("redis unavailable, skipping enrich-all")
-		return
-	}
-	lockKey := "catalog:enrich-all:lock"
-	lockTTL := 30 * time.Minute
-	lockToken := uuid.NewString()
+		if !h.trackBatchRunning.CompareAndSwap(false, true) {
+			h.logger.Info("enrich-all tracks already in progress (in-memory), skipping")
+			return
+		}
+		defer h.trackBatchRunning.Store(false)
+	} else {
+		lockKey := "catalog:enrich-all:lock"
+		lockTTL := 30 * time.Minute
+		lockToken := uuid.NewString()
 
-	acquired, err := h.rdb.SetNX(ctx, lockKey, lockToken, lockTTL).Result()
-	if err != nil {
-		h.logger.Warn("failed to acquire enrich-all lock", zap.Error(err))
-		return
-	}
-	if !acquired {
-		h.logger.Info("enrich-all already in progress, skipping")
-		return
-	}
+		acquired, err := h.rdb.SetNX(ctx, lockKey, lockToken, lockTTL).Result()
+		if err != nil {
+			h.logger.Warn("failed to acquire enrich-all lock", zap.Error(err))
+			return
+		}
+		if !acquired {
+			h.logger.Info("enrich-all already in progress, skipping")
+			return
+		}
 
-	// Renew the lock periodically during the long-running enrich-all so it
-	// doesn't expire mid-run, and delete only our own lock on release.
-	renewCtx, cancelRenew := context.WithCancel(ctx)
-	defer cancelRenew()
-	go func() {
-		ticker := time.NewTicker(5 * time.Minute)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-renewCtx.Done():
-				return
-			case <-ticker.C:
-				if _, err := h.rdb.Expire(ctx, lockKey, lockTTL).Result(); err != nil {
-					h.logger.Warn("failed to renew enrich-all lock", zap.Error(err))
+		renewCtx, cancelRenew := context.WithCancel(ctx)
+		defer cancelRenew()
+		go func() {
+			ticker := time.NewTicker(5 * time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-renewCtx.Done():
 					return
+				case <-ticker.C:
+					if _, err := h.rdb.Expire(ctx, lockKey, lockTTL).Result(); err != nil {
+						h.logger.Warn("failed to renew enrich-all lock", zap.Error(err))
+						return
+					}
 				}
 			}
-		}
-	}()
-	defer h.rdb.Eval(ctx, `if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end`, []string{lockKey}, lockToken)
+		}()
+		defer h.rdb.Eval(ctx, `if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end`, []string{lockKey}, lockToken)
+	}
 
 	tracks, err := h.trackSvc.List(ctx, 10000, 0, false)
 	if err != nil {
@@ -348,6 +382,8 @@ func (h *EnrichHandler) EnrichAllBackground(ctx context.Context) {
 		failCount    int
 		skipCount    int
 	)
+
+	allScope := enrichment.ParseScope("all")
 
 	for i, tr := range tracks {
 		select {
@@ -365,21 +401,22 @@ func (h *EnrichHandler) EnrichAllBackground(ctx context.Context) {
 		artistName := h.getArtistName(ctx, &tr)
 		lang := detectLyricsLanguage(tr.Title, artistName)
 
-		// Skip if already enriched (lyrics exist)
-		_, lyricErr := h.lyricsService.GetLyricsByTrackAndLanguage(ctx, tr.ID.String(), lang)
-		if lyricErr == nil {
+		hasCover := tr.CoverURL != nil && strings.TrimSpace(*tr.CoverURL) != ""
+		hasGenres := len(tr.Genres) > 0
+		hasLyrics := false
+		if h.lyricsService != nil {
+			_, lyricErr := h.lyricsService.GetLyricsByTrackAndLanguage(ctx, tr.ID.String(), lang)
+			hasLyrics = lyricErr == nil
+		}
+
+		if hasLyrics && hasCover && hasGenres {
 			skipCount++
-			h.logger.Debug("track already enriched, skipping",
-				zap.String("track_id", tr.ID.String()),
-				zap.String("title", tr.Title),
-			)
-			time.Sleep(1 * time.Second) // rate limit
 			continue
 		}
 
 		trCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 
-		result, err := h.enricher.Enrich(trCtx, tr.Title, artistName, "", tr.DurationSeconds)
+		result, err := h.enricher.Enrich(trCtx, tr.Title, artistName, "", tr.DurationSeconds, allScope)
 		if err != nil {
 			cancel()
 			failCount++
@@ -388,11 +425,10 @@ func (h *EnrichHandler) EnrichAllBackground(ctx context.Context) {
 				zap.String("title", tr.Title),
 				zap.Error(err),
 			)
-			time.Sleep(1 * time.Second) // rate limit
+			time.Sleep(500 * time.Millisecond)
 			continue
 		}
 
-		// Track how many sources actually returned data.
 		hasData := false
 		for _, sr := range result.SourceResults {
 			if sr.Status == enrichment.SourceStatusSuccess {
@@ -406,7 +442,7 @@ func (h *EnrichHandler) EnrichAllBackground(ctx context.Context) {
 			successCount++
 		}
 
-		h.applyLyrics(trCtx, tr.ID.String(), result, lang)
+		h.applyTrackEnrichment(trCtx, &tr, result, allScope, lang, false)
 		cancel()
 		h.logger.Info("enriched track",
 			zap.String("track_id", tr.ID.String()),
@@ -414,7 +450,7 @@ func (h *EnrichHandler) EnrichAllBackground(ctx context.Context) {
 			zap.Int("suggestions", len(result.Suggestions)),
 		)
 
-		time.Sleep(1 * time.Second) // rate limit
+		time.Sleep(500 * time.Millisecond)
 	}
 
 	h.logger.Info("enrich-all completed",
@@ -768,3 +804,173 @@ func derefStr(s *string) string {
 var (
 	ErrEnrichInProgress = errors.New("enrichment already in progress")
 )
+
+// EnrichAllArtists starts background enrichment for all artists missing image or bio.
+func (h *EnrichHandler) EnrichAllArtists(c *gin.Context) {
+	if !h.artistBatchRunning.CompareAndSwap(false, true) {
+		c.JSON(http.StatusAccepted, gin.H{
+			"success": true,
+			"message": "artist enrichment already running in background",
+		})
+		return
+	}
+
+	go func() {
+		defer h.artistBatchRunning.Store(false)
+		h.EnrichAllArtistsBackground(context.WithoutCancel(c.Request.Context()))
+	}()
+
+	c.JSON(http.StatusAccepted, gin.H{
+		"success": true,
+		"message": "enrichment started for all artists in background",
+	})
+}
+
+func (h *EnrichHandler) EnrichAllArtistsBackground(ctx context.Context) {
+	artists, err := h.artistSvc.List(ctx, 5000, 0)
+	if err != nil {
+		h.logger.Error("failed to list artists for enrich-all", zap.Error(err))
+		return
+	}
+	h.logger.Info("starting enrich-all artists", zap.Int("count", len(artists)))
+	for _, a := range artists {
+		if ctx.Err() != nil {
+			return
+		}
+		hasImg := a.ImageURL != nil && strings.TrimSpace(*a.ImageURL) != ""
+		hasBio := a.Bio != nil && strings.TrimSpace(*a.Bio) != ""
+		if hasImg && hasBio {
+			continue
+		}
+		artCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		_ = h.enrichSingleArtist(artCtx, &a)
+		cancel()
+		time.Sleep(400 * time.Millisecond)
+	}
+	h.logger.Info("enrich-all artists completed", zap.Int("total", len(artists)))
+}
+
+func (h *EnrichHandler) enrichSingleArtist(ctx context.Context, artist *artistpkg.Artist) *artistpkg.Artist {
+	artistName := enrichment.NormalizeName(artist.Name)
+	var imageURL string
+	var bioPtr *string
+
+	if h.spotifyClient != nil {
+		if u, err := h.spotifyClient.SearchArtistImage(ctx, artistName); err == nil && u != "" {
+			imageURL = u
+		}
+	}
+	if imageURL == "" && h.deezerClient != nil {
+		if u, err := h.deezerClient.SearchArtistImage(ctx, artistName); err == nil && u != "" {
+			imageURL = u
+		}
+	}
+	if h.lastFMClient != nil {
+		if res, err := h.lastFMClient.SearchArtist(ctx, artistName); err == nil && res != nil {
+			if imageURL == "" && res.ArtistImageURL != "" {
+				imageURL = res.ArtistImageURL
+			}
+			if res.ArtistBio != "" {
+				bioPtr = &res.ArtistBio
+			}
+		}
+	}
+
+	updateReq := artistpkg.UpdateRequest{
+		IsVerified:       &artist.IsVerified,
+		MonthlyListeners: &artist.MonthlyListeners,
+	}
+	changed := false
+	if imageURL != "" && (artist.ImageURL == nil || strings.TrimSpace(*artist.ImageURL) == "") {
+		updateReq.ImageURL = &imageURL
+		changed = true
+	}
+	if bioPtr != nil && (artist.Bio == nil || strings.TrimSpace(*artist.Bio) == "") {
+		updateReq.Bio = bioPtr
+		changed = true
+	}
+	if !changed {
+		return artist
+	}
+	updated, err := h.artistSvc.Update(ctx, artist.ID.String(), updateReq)
+	if err != nil {
+		h.logger.Warn("failed to update artist in batch enrich", zap.String("artist_id", artist.ID.String()), zap.Error(err))
+		return artist
+	}
+	return updated
+}
+
+// EnrichAllAlbums starts background enrichment for all albums missing cover_url.
+func (h *EnrichHandler) EnrichAllAlbums(c *gin.Context) {
+	if !h.albumBatchRunning.CompareAndSwap(false, true) {
+		c.JSON(http.StatusAccepted, gin.H{
+			"success": true,
+			"message": "album enrichment already running in background",
+		})
+		return
+	}
+
+	go func() {
+		defer h.albumBatchRunning.Store(false)
+		h.EnrichAllAlbumsBackground(context.WithoutCancel(c.Request.Context()))
+	}()
+
+	c.JSON(http.StatusAccepted, gin.H{
+		"success": true,
+		"message": "enrichment started for all albums in background",
+	})
+}
+
+func (h *EnrichHandler) EnrichAllAlbumsBackground(ctx context.Context) {
+	albums, err := h.albumSvc.List(ctx, 5000, 0)
+	if err != nil {
+		h.logger.Error("failed to list albums for enrich-all", zap.Error(err))
+		return
+	}
+	h.logger.Info("starting enrich-all albums", zap.Int("count", len(albums)))
+	for _, al := range albums {
+		if ctx.Err() != nil {
+			return
+		}
+		if al.CoverURL != nil && strings.TrimSpace(*al.CoverURL) != "" {
+			continue
+		}
+		alCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		_ = h.enrichSingleAlbum(alCtx, &al)
+		cancel()
+		time.Sleep(400 * time.Millisecond)
+	}
+	h.logger.Info("enrich-all albums completed", zap.Int("total", len(albums)))
+}
+
+func (h *EnrichHandler) enrichSingleAlbum(ctx context.Context, al *album.Album) *album.Album {
+	artistName := ""
+	if artists, err := h.albumSvc.ListArtists(ctx, al.ID.String()); err == nil && len(artists) > 0 {
+		artistName = enrichment.NormalizeName(artists[0].Name)
+	} else if al.ArtistID != uuidNil {
+		if art, err := h.artistSvc.GetByID(ctx, al.ArtistID.String()); err == nil && art != nil {
+			artistName = enrichment.NormalizeName(art.Name)
+		}
+	}
+	albumTitle := enrichment.NormalizeName(al.Title)
+	var coverURL string
+	if h.deezerClient != nil {
+		if u, err := h.deezerClient.SearchAlbumCover(ctx, albumTitle, artistName); err == nil && u != "" {
+			coverURL = u
+		}
+	}
+	if coverURL == "" && h.coverArtClient != nil {
+		if u, err := h.coverArtClient.SearchAlbumCover(ctx, albumTitle, artistName); err == nil && u != "" {
+			coverURL = u
+		}
+	}
+	if coverURL == "" {
+		return al
+	}
+	updated, err := h.albumSvc.Update(ctx, al.ID.String(), album.UpdateRequest{CoverURL: &coverURL})
+	if err != nil {
+		h.logger.Warn("failed to update album in batch enrich", zap.String("album_id", al.ID.String()), zap.Error(err))
+		return al
+	}
+	return updated
+}

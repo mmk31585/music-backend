@@ -64,6 +64,7 @@ func RegisterAdminRoutes(rg *gin.RouterGroup, h Handlers, authMW gin.HandlerFunc
 		artists.PUT("/:artistID/related", h.Artist.ReplaceRelated)
 		artists.PUT("/:artistID/top-tracks", h.Artist.ReplaceTopTracks)
 		artists.POST("/:artistID/enrich", h.Enrich.EnrichArtist)
+		artists.POST("/enrich-all", h.Enrich.EnrichAllArtists)
 
 	}
 
@@ -75,6 +76,7 @@ func RegisterAdminRoutes(rg *gin.RouterGroup, h Handlers, authMW gin.HandlerFunc
 		albums.DELETE("/:albumID", h.Album.Delete)
 		albums.PUT("/:albumID/artists", h.Album.ReplaceArtists)
 		albums.POST("/:albumID/enrich", h.Enrich.EnrichAlbum)
+		albums.POST("/enrich-all", h.Enrich.EnrichAllAlbums)
 	}
 
 	tracks := adminCatalog.Group("/tracks")
