@@ -40,6 +40,7 @@ import (
 	"github.com/mmk31585/music-backend/internal/modules/reactions"
 	"github.com/mmk31585/music-backend/internal/modules/realtime"
 	"github.com/mmk31585/music-backend/internal/modules/recommendation"
+	"github.com/mmk31585/music-backend/internal/modules/reporting"
 	"github.com/mmk31585/music-backend/internal/modules/reputation"
 	"github.com/mmk31585/music-backend/internal/modules/search"
 	"github.com/mmk31585/music-backend/internal/modules/social"
@@ -129,6 +130,7 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 	analytics.RegisterAdminRoutes(api, c.AnalyticsHandler, c.AuthMW, c.AdminMW)
 	notification.RegisterRoutes(api, c.NotificationHandler, c.AuthMW)
 	moderation.RegisterRoutes(api, c.ModerationHandler, c.AuthMW, c.ModeratorMW)
+	reporting.RegisterRoutes(api, c.ReportingHandler, c.AuthMW, c.AdminMW, c.RDB)
 	dashboard.RegisterAdminRoutes(api, c.DashboardHandler, c.AuthMW, c.AdminMW)
 	contribution.RegisterRoutes(api, c.ContributionHandler, c.AuthMW, c.ModeratorMW, c.AdminMW)
 	importcmd.RegisterAdminRoutes(api, c.ImportHandler, c.AuthMW, c.AdminMW)

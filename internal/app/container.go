@@ -56,6 +56,7 @@ import (
 	"github.com/mmk31585/music-backend/internal/modules/reactions"
 	"github.com/mmk31585/music-backend/internal/modules/realtime"
 	"github.com/mmk31585/music-backend/internal/modules/recommendation"
+	"github.com/mmk31585/music-backend/internal/modules/reporting"
 	"github.com/mmk31585/music-backend/internal/modules/reputation"
 	"github.com/mmk31585/music-backend/internal/modules/search"
 	"github.com/mmk31585/music-backend/internal/modules/social"
@@ -101,9 +102,10 @@ type Container struct {
 	HealthHandler   *health.Handler
 	FeaturesHandler *features.Handler
 
-	AuthService *auth.Service
-	AuthHandler *auth.Handler
-	OTPFlow     *otp.OTPFlowService
+	AuthService      *auth.Service
+	AuthHandler      *auth.Handler
+	LifecycleService *auth.LifecycleService
+	OTPFlow          *otp.OTPFlowService
 
 	// SMSProvider is the provider used by the OTP flow (fake in dev/tests,
 	// kavenegar in production). Exposed for integration-test access to codes.
@@ -187,6 +189,9 @@ type Container struct {
 
 	ModerationService *moderation.Service
 	ModerationHandler *moderation.Handler
+
+	ReportingService *reporting.Service
+	ReportingHandler *reporting.Handler
 
 	SubscriptionService *subscription.Service
 	SubscriptionHandler *subscription.Handler
@@ -305,6 +310,7 @@ func NewContainer(a *App) *Container {
 	c.buildSearch(a)
 	c.buildSocial(a)
 	c.buildModeration()
+	c.buildReporting()
 	c.buildReactions()
 	c.buildGamification()
 	c.buildCreator()
@@ -468,6 +474,9 @@ func (c *Container) buildAuth(a *App) {
 		a.Config.Auth.OTPDevMode,
 		a.DB,
 	).WithPublisher(c.Bus).WithMaxActiveSessions(a.Config.Auth.MaxActiveSessions)
+
+	c.LifecycleService = auth.NewLifecycleService(authRepo, c.AuthService, c.OTPFlow, auditRecorder)
+	c.AuthHandler.WithLifecycle(c.LifecycleService)
 }
 
 func (c *Container) buildPermissions(a *App) {
@@ -786,6 +795,12 @@ func (c *Container) buildModeration() {
 	moderationRepo := moderation.NewRepository(c.SQLX)
 	c.ModerationService = moderation.NewService(moderationRepo)
 	c.ModerationHandler = moderation.NewHandler(c.ModerationService)
+}
+
+func (c *Container) buildReporting() {
+	reportingRepo := reporting.NewRepository(c.SQLX)
+	c.ReportingService = reporting.NewService(reportingRepo)
+	c.ReportingHandler = reporting.NewHandler(c.ReportingService)
 }
 
 func (c *Container) buildSocial(a *App) {
