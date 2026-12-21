@@ -3,6 +3,7 @@ package playlist
 import (
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -173,9 +174,12 @@ func (h *Handler) GetPlaylist(c *gin.Context) {
 		return
 	}
 
+	member, perms, version := h.service.ResolveAccess(c.Request.Context(), p, requesterID)
+	p.Version = version
+
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    ToPlaylistResponse(p, tracks),
+		"data":    ToPlaylistResponseWithAccess(p, tracks, member, perms),
 	})
 }
 
@@ -267,7 +271,7 @@ func (h *Handler) AddTrack(c *gin.Context) {
 		return
 	}
 
-	if err := h.service.AddTrack(c.Request.Context(), playlistID, userID, req.TrackID); err != nil {
+	if err := h.service.AddTrackWithVersion(c.Request.Context(), playlistID, userID, req.TrackID, req.ExpectedVersion); err != nil {
 		h.handleError(c, err)
 		return
 	}
@@ -359,7 +363,7 @@ func (h *Handler) ReorderTrack(c *gin.Context) {
 		return
 	}
 
-	if err := h.service.ReorderTrack(c.Request.Context(), playlistID, userID, req.TrackID, req.NewPosition); err != nil {
+	if err := h.service.ReorderTrackWithVersion(c.Request.Context(), playlistID, userID, req.TrackID, req.NewPosition, req.ExpectedVersion); err != nil {
 		h.handleError(c, err)
 		return
 	}
@@ -406,7 +410,17 @@ func (h *Handler) ListCollaborators(c *gin.Context) {
 }
 
 func (h *Handler) SetCollaborative(c *gin.Context) {
-	playlistID := c.Param("id")
+	userID, ok := web.GetRequiredUserUUID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "unauthorized"})
+		return
+	}
+
+	playlistID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid playlist id"})
+		return
+	}
 
 	var req SetCollaborativeRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -414,7 +428,7 @@ func (h *Handler) SetCollaborative(c *gin.Context) {
 		return
 	}
 
-	if err := h.service.SetCollaborative(c.Request.Context(), playlistID, req.Collaborative); err != nil {
+	if err := h.service.SetCollaborativeByOwner(c.Request.Context(), playlistID, userID, req.Collaborative); err != nil {
 		h.handleError(c, err)
 		return
 	}
@@ -422,22 +436,255 @@ func (h *Handler) SetCollaborative(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "playlist updated"})
 }
 
+func (h *Handler) InviteMember(c *gin.Context) {
+	userID, ok := web.GetRequiredUserUUID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "unauthorized"})
+		return
+	}
+	playlistID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid playlist id"})
+		return
+	}
+	var req InviteMemberRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	inv, err := h.service.InviteMember(c.Request.Context(), playlistID, userID, req)
+	if err != nil {
+		h.handleError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"success": true, "data": inv})
+}
+
+func (h *Handler) ListMyInvitations(c *gin.Context) {
+	userID, ok := web.GetRequiredUserUUID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "unauthorized"})
+		return
+	}
+	items, err := h.service.ListMyInvitations(c.Request.Context(), userID)
+	if err != nil {
+		h.handleError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": items})
+}
+
+func (h *Handler) AcceptInvitation(c *gin.Context) {
+	userID, ok := web.GetRequiredUserUUID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "unauthorized"})
+		return
+	}
+	invitationID, err := uuid.Parse(c.Param("invitationId"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid invitation id"})
+		return
+	}
+	inv, err := h.service.RespondInvitation(c.Request.Context(), invitationID, userID, true)
+	if err != nil {
+		h.handleError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": inv})
+}
+
+func (h *Handler) DeclineInvitation(c *gin.Context) {
+	userID, ok := web.GetRequiredUserUUID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "unauthorized"})
+		return
+	}
+	invitationID, err := uuid.Parse(c.Param("invitationId"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid invitation id"})
+		return
+	}
+	inv, err := h.service.RespondInvitation(c.Request.Context(), invitationID, userID, false)
+	if err != nil {
+		h.handleError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": inv})
+}
+
+func (h *Handler) RevokeInvitation(c *gin.Context) {
+	userID, ok := web.GetRequiredUserUUID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "unauthorized"})
+		return
+	}
+	playlistID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid playlist id"})
+		return
+	}
+	invitationID, err := uuid.Parse(c.Param("invitationId"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid invitation id"})
+		return
+	}
+	if err := h.service.RevokeInvitation(c.Request.Context(), playlistID, invitationID, userID); err != nil {
+		h.handleError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "invitation revoked"})
+}
+
+func (h *Handler) ListMembers(c *gin.Context) {
+	userID, ok := web.GetRequiredUserUUID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "unauthorized"})
+		return
+	}
+	playlistID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid playlist id"})
+		return
+	}
+	items, err := h.service.ListMembers(c.Request.Context(), playlistID, userID)
+	if err != nil {
+		h.handleError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": items})
+}
+
+func (h *Handler) ChangeMemberRole(c *gin.Context) {
+	userID, ok := web.GetRequiredUserUUID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "unauthorized"})
+		return
+	}
+	playlistID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid playlist id"})
+		return
+	}
+	targetID, err := uuid.Parse(c.Param("userId"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid user id"})
+		return
+	}
+	var req ChangeMemberRoleRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	if err := h.service.ChangeMemberRole(c.Request.Context(), playlistID, targetID, userID, req.Role); err != nil {
+		h.handleError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "member role updated"})
+}
+
+func (h *Handler) RemoveMember(c *gin.Context) {
+	userID, ok := web.GetRequiredUserUUID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "unauthorized"})
+		return
+	}
+	playlistID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid playlist id"})
+		return
+	}
+	targetID, err := uuid.Parse(c.Param("userId"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid user id"})
+		return
+	}
+	if err := h.service.RemoveMember(c.Request.Context(), playlistID, targetID, userID); err != nil {
+		h.handleError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "member removed"})
+}
+
+func (h *Handler) LeavePlaylist(c *gin.Context) {
+	userID, ok := web.GetRequiredUserUUID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "unauthorized"})
+		return
+	}
+	playlistID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid playlist id"})
+		return
+	}
+	if err := h.service.LeavePlaylist(c.Request.Context(), playlistID, userID); err != nil {
+		h.handleError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "left playlist"})
+}
+
+func (h *Handler) TransferOwnership(c *gin.Context) {
+	userID, ok := web.GetRequiredUserUUID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "unauthorized"})
+		return
+	}
+	playlistID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid playlist id"})
+		return
+	}
+	var req TransferOwnershipRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	if err := h.service.TransferOwnership(c.Request.Context(), playlistID, userID, req.NewOwnerID); err != nil {
+		h.handleError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "ownership transferred"})
+}
+
+func (h *Handler) ListActivities(c *gin.Context) {
+	userID, ok := web.GetRequiredUserUUID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "unauthorized"})
+		return
+	}
+	playlistID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid playlist id"})
+		return
+	}
+	limit := 20
+	if l, err := strconv.Atoi(c.DefaultQuery("limit", "20")); err == nil && l > 0 && l <= 100 {
+		limit = l
+	}
+	offset := 0
+	if o, err := strconv.Atoi(c.DefaultQuery("offset", "0")); err == nil && o >= 0 {
+		offset = o
+	}
+	items, err := h.service.ListActivities(c.Request.Context(), playlistID, userID, limit, offset)
+	if err != nil {
+		h.handleError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": items})
+}
+
 func (h *Handler) handleError(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, ErrInvalidPlaylistName):
+	case errors.Is(err, ErrInvalidPlaylistName), errors.Is(err, ErrInvalidTrackPosition), errors.Is(err, ErrInvalidRole), errors.Is(err, ErrCannotRemoveOwner):
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
-	case errors.Is(err, ErrPlaylistNotFound):
+	case errors.Is(err, ErrPlaylistNotFound), errors.Is(err, ErrPlaylistTrackNotFound), errors.Is(err, ErrTrackNotFound), errors.Is(err, ErrInvitationNotFound), errors.Is(err, ErrUserNotFound), errors.Is(err, ErrNotCollaborator):
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
-	case errors.Is(err, ErrPlaylistTrackNotFound):
-		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
-	case errors.Is(err, ErrTrackAlreadyInPlaylist):
+	case errors.Is(err, ErrTrackAlreadyInPlaylist), errors.Is(err, ErrPlaylistVersionConflict), errors.Is(err, ErrAlreadyCollaborator), errors.Is(err, ErrAlreadyInvited):
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": err.Error()})
-	case errors.Is(err, ErrTrackNotFound):
-		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
+	case errors.Is(err, ErrInvitationExpired):
+		c.JSON(http.StatusGone, gin.H{"success": false, "message": err.Error()})
 	case errors.Is(err, ErrForbiddenPlaylistAccess):
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": err.Error()})
-	case errors.Is(err, ErrInvalidTrackPosition):
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 	default:
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "internal server error"})
 	}
