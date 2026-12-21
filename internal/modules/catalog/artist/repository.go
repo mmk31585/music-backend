@@ -274,13 +274,26 @@ func (r *Repository) ListAppearsOn(ctx context.Context, artistID uuid.UUID, limi
 		FROM track_artists ta
 		INNER JOIN tracks t ON t.id = ta.track_id
 		WHERE ta.artist_id = $1
-		  AND ta.role <> 'primary'
+		  AND LOWER(ta.role) <> 'primary'
+		  AND NOT EXISTS (
+			  SELECT 1
+			  FROM track_artists tap
+			  WHERE tap.track_id = t.id
+				AND tap.artist_id = $1
+				AND LOWER(tap.role) = 'primary'
+		  )
 		  AND t.is_public = TRUE
 		ORDER BY t.created_at DESC
 		LIMIT $2 OFFSET $3
 	`, artistID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		return []ArtistTrack{}, nil
+	}
 
-	return items, err
+	return items, nil
 }
 
 func (r *Repository) ListAlbumsByType(ctx context.Context, artistID uuid.UUID, albumTypes []string, limit, offset int) ([]ArtistAlbum, error) {
@@ -299,12 +312,18 @@ func (r *Repository) ListAlbumsByType(ctx context.Context, artistID uuid.UUID, a
 		FROM album_artists aa
 		INNER JOIN albums al ON al.id = aa.album_id
 		WHERE aa.artist_id = $1
-		  AND al.album_type = ANY($2)
+		  AND LOWER(al.album_type) = ANY($2)
 		ORDER BY al.release_date DESC NULLS LAST, al.created_at DESC
 		LIMIT $3 OFFSET $4
 	`, artistID, albumTypes, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		return []ArtistAlbum{}, nil
+	}
 
-	return items, err
+	return items, nil
 }
 
 func (r *Repository) GetOverview(ctx context.Context, artistID uuid.UUID) (*Overview, error) {
@@ -369,8 +388,14 @@ func (r *Repository) ListTopTracks(ctx context.Context, artistID uuid.UUID, limi
 		ORDER BY att.position ASC, t.play_count DESC, t.created_at DESC
 		LIMIT $2 OFFSET $3
 	`, artistID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		return []ArtistTrack{}, nil
+	}
 
-	return items, err
+	return items, nil
 }
 func normalizeArtistTopTracks(tracks []ArtistTopTrackRequest) []ArtistTopTrackRequest {
 	for i := range tracks {
@@ -444,6 +469,13 @@ func (r *Repository) ReplaceTopTracks(ctx context.Context, artistID uuid.UUID, t
 }
 
 func (r *Repository) ListRelated(ctx context.Context, artistID uuid.UUID, limit, offset int) ([]RelatedArtist, error) {
+	if limit <= 0 {
+		return []RelatedArtist{}, nil
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
 	var items []RelatedArtist
 
 	err := r.db.SelectContext(ctx, &items, `
@@ -466,8 +498,179 @@ func (r *Repository) ListRelated(ctx context.Context, artistID uuid.UUID, limit,
 		ORDER BY ra.score DESC, a.monthly_listeners DESC, a.name ASC
 		LIMIT $2 OFFSET $3
 	`, artistID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		items = []RelatedArtist{}
+	}
 
-	return items, err
+	if len(items) >= limit {
+		return items, nil
+	}
+
+	remaining := limit - len(items)
+	fallbackOffset := 0
+	if offset > 0 && len(items) == 0 {
+		var curatedCount int
+		if err := r.db.GetContext(ctx, &curatedCount, `
+			SELECT COUNT(*)
+			FROM related_artists
+			WHERE artist_id = $1
+		`, artistID); err != nil {
+			return nil, err
+		}
+		if offset > curatedCount {
+			fallbackOffset = offset - curatedCount
+		}
+	}
+
+	fallback, err := r.listRelatedFallback(ctx, artistID, remaining, fallbackOffset)
+	if err != nil {
+		return nil, err
+	}
+
+	seen := make(map[uuid.UUID]struct{}, len(items)+1)
+	seen[artistID] = struct{}{}
+	for _, item := range items {
+		seen[item.ID] = struct{}{}
+	}
+
+	for _, candidate := range fallback {
+		if _, exists := seen[candidate.ID]; exists {
+			continue
+		}
+		seen[candidate.ID] = struct{}{}
+		items = append(items, candidate)
+		if len(items) >= limit {
+			break
+		}
+	}
+
+	return items, nil
+}
+
+func (r *Repository) listRelatedFallback(ctx context.Context, artistID uuid.UUID, limit, offset int) ([]RelatedArtist, error) {
+	if limit <= 0 {
+		return []RelatedArtist{}, nil
+	}
+
+	var items []RelatedArtist
+
+	err := r.db.SelectContext(ctx, &items, `
+		WITH artist_tracks AS (
+			SELECT ta.track_id
+			FROM track_artists ta
+			INNER JOIN tracks t ON t.id = ta.track_id
+			WHERE ta.artist_id = $1
+			  AND t.is_public = TRUE
+			UNION
+			SELECT tc.track_id
+			FROM track_credits tc
+			INNER JOIN tracks t ON t.id = tc.track_id
+			WHERE tc.artist_id = $1
+			  AND t.is_public = TRUE
+		),
+		artist_albums AS (
+			SELECT aa.album_id
+			FROM album_artists aa
+			WHERE aa.artist_id = $1
+		),
+		collaborators AS (
+			SELECT
+				collab.artist_id,
+				COUNT(*)::double precision AS collab_score
+			FROM (
+				SELECT ta.artist_id, 'track' AS item_type, ta.track_id AS item_id
+				FROM track_artists ta
+				INNER JOIN artist_tracks atr ON atr.track_id = ta.track_id
+				WHERE ta.artist_id <> $1
+				UNION
+				SELECT tc.artist_id, 'track' AS item_type, tc.track_id AS item_id
+				FROM track_credits tc
+				INNER JOIN artist_tracks atr ON atr.track_id = tc.track_id
+				WHERE tc.artist_id IS NOT NULL
+				  AND tc.artist_id <> $1
+				UNION
+				SELECT aa.artist_id, 'album' AS item_type, aa.album_id AS item_id
+				FROM album_artists aa
+				INNER JOIN artist_albums aal ON aal.album_id = aa.album_id
+				WHERE aa.artist_id <> $1
+			) collab
+			GROUP BY collab.artist_id
+		),
+		artist_genres AS (
+			SELECT DISTINCT tg.genre_id
+			FROM track_genres tg
+			INNER JOIN artist_tracks atr ON atr.track_id = tg.track_id
+		),
+		shared_genres AS (
+			SELECT
+				tg_other.artist_id,
+				COUNT(DISTINCT tg_other.genre_id)::double precision AS genre_score
+			FROM (
+				SELECT ta.artist_id, tg.genre_id
+				FROM track_artists ta
+				INNER JOIN tracks t ON t.id = ta.track_id AND t.is_public = TRUE
+				INNER JOIN track_genres tg ON tg.track_id = ta.track_id
+				INNER JOIN artist_genres ag ON ag.genre_id = tg.genre_id
+				WHERE ta.artist_id <> $1
+				UNION
+				SELECT tc.artist_id, tg.genre_id
+				FROM track_credits tc
+				INNER JOIN tracks t ON t.id = tc.track_id AND t.is_public = TRUE
+				INNER JOIN track_genres tg ON tg.track_id = tc.track_id
+				INNER JOIN artist_genres ag ON ag.genre_id = tg.genre_id
+				WHERE tc.artist_id IS NOT NULL
+				  AND tc.artist_id <> $1
+			) tg_other
+			GROUP BY tg_other.artist_id
+		)
+		SELECT
+			a.id,
+			a.name,
+			a.slug,
+			a.bio,
+			a.image_url,
+			a.avatar_media_id,
+			a.banner_media_id,
+			a.is_verified,
+			a.monthly_listeners,
+			CASE
+				WHEN c.artist_id IS NOT NULL THEN c.collab_score
+				ELSE sg.genre_score
+			END AS related_score,
+			CASE
+				WHEN c.artist_id IS NOT NULL THEN 'collaboration'
+				ELSE 'genre'
+			END AS related_source,
+			COALESCE(a.updated_at, a.created_at) AS related_at
+		FROM artists a
+		LEFT JOIN collaborators c ON c.artist_id = a.id
+		LEFT JOIN shared_genres sg ON sg.artist_id = a.id
+		WHERE a.id <> $1
+		  AND (c.artist_id IS NOT NULL OR sg.artist_id IS NOT NULL)
+		  AND NOT EXISTS (
+			  SELECT 1
+			  FROM related_artists ra
+			  WHERE ra.artist_id = $1
+				AND ra.related_artist_id = a.id
+		  )
+		ORDER BY
+			CASE WHEN c.artist_id IS NOT NULL THEN 0 ELSE 1 END ASC,
+			COALESCE(c.collab_score, sg.genre_score, 0) DESC,
+			a.monthly_listeners DESC,
+			a.name ASC
+		LIMIT $2 OFFSET $3
+	`, artistID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		return []RelatedArtist{}, nil
+	}
+
+	return items, nil
 }
 
 func (r *Repository) ReplaceRelated(ctx context.Context, artistID uuid.UUID, related []RelatedArtistRequest) ([]RelatedArtist, error) {
