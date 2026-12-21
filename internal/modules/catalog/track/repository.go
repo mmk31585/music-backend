@@ -674,12 +674,12 @@ func (r *Repository) Delete(ctx context.Context, id uuid.UUID) error {
 		return common.MapPGError(err)
 	}
 
-	_, err = tx.ExecContext(ctx, `DELETE FROM liked_tracks WHERE track_id = $1::text`, id)
+	_, err = tx.ExecContext(ctx, `DELETE FROM liked_tracks WHERE track_id = $1`, id)
 	if err != nil {
 		return common.MapPGError(err)
 	}
 
-	_, err = tx.ExecContext(ctx, `DELETE FROM listening_history WHERE track_id = $1::text`, id)
+	_, err = tx.ExecContext(ctx, `DELETE FROM listening_history WHERE track_id = $1`, id)
 	if err != nil {
 		return common.MapPGError(err)
 	}
