@@ -42,6 +42,7 @@ type Handler struct {
 	validator      *validator.Validator
 	logger         *zap.Logger
 	otpFlow        OTPFlowServiceInterface
+	lifecycle      LifecycleServiceInterface
 	trustedProxies []*net.IPNet
 }
 
@@ -67,6 +68,11 @@ func NewHandler(service ServiceInterface, validator *validator.Validator) *Handl
 func (h *Handler) WithOTPFlow(otpFlow OTPFlowServiceInterface, trustedProxies []*net.IPNet) *Handler {
 	h.otpFlow = otpFlow
 	h.trustedProxies = trustedProxies
+	return h
+}
+
+func (h *Handler) WithLifecycle(lifecycle LifecycleServiceInterface) *Handler {
+	h.lifecycle = lifecycle
 	return h
 }
 

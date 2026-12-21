@@ -32,8 +32,13 @@ const (
 	EventLogoutAll            = "LOGOUT_ALL"
 	EventAccountSuspended     = "ACCOUNT_SUSPENDED"
 	EventAccountReactivated   = "ACCOUNT_REACTIVATED"
-	EventRoleChanged          = "ROLE_CHANGED"
-	EventPhoneLinked          = "PHONE_LINKED"
+	EventRoleChanged               = "ROLE_CHANGED"
+	EventPhoneLinked               = "PHONE_LINKED"
+	EventPhoneChangeRequested      = "PHONE_CHANGE_REQUESTED"
+	EventPhoneChangeCompleted      = "PHONE_CHANGE_COMPLETED"
+	EventPhoneChangeCancelled      = "PHONE_CHANGE_CANCELLED"
+	EventAccountDeletionRequested  = "ACCOUNT_DELETION_REQUESTED"
+	EventAccountDeletionCancelled  = "ACCOUNT_DELETION_CANCELLED"
 )
 
 // MetadataKeyAllowlist is the only set of keys permitted in audit metadata.
@@ -52,9 +57,13 @@ var MetadataKeyAllowlist = map[string]struct{}{
 	"old_role":       {},
 	"new_status":     {},
 	"old_status":     {},
-	"phone_masked":   {},
-	"retry_after":    {},
-	"failure_reason": {},
+	"phone_masked":     {},
+	"old_phone_masked": {},
+	"new_phone_masked": {},
+	"request_id":       {},
+	"scheduled_at":     {},
+	"retry_after":      {},
+	"failure_reason":   {},
 }
 
 // SanitizeMetadata returns a copy of details containing only allowlisted keys.

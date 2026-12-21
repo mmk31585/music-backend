@@ -39,6 +39,20 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFun
 		sessions.DELETE("/:id", handler.DeleteSessionHandler)
 	}
 
+	// Account lifecycle (authenticated)
+	me := rg.Group("/me")
+	me.Use(authMW)
+	{
+		me.POST("/phone-change", middleware.RateLimitIP(rdb, 5, time.Minute), handler.RequestPhoneChangeHandler)
+		me.POST("/phone-change/verify-current", middleware.RateLimitIP(rdb, 10, time.Minute), handler.VerifyCurrentPhoneChangeHandler)
+		me.POST("/phone-change/verify-new", middleware.RateLimitIP(rdb, 10, time.Minute), handler.VerifyNewPhoneChangeHandler)
+		me.DELETE("/phone-change", handler.CancelPhoneChangeHandler)
+
+		me.POST("/deletion-request", handler.CreateDeletionRequestHandler)
+		me.GET("/deletion-request", handler.GetDeletionRequestHandler)
+		me.POST("/deletion-request/cancel", handler.CancelDeletionRequestHandler)
+	}
+
 	// Admin user management
 	admin := rg.Group("/admin/users")
 	admin.Use(authMW, adminMW)

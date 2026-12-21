@@ -715,3 +715,44 @@ func (s *OTPFlowService) LinkPhone(ctx context.Context, userID, phoneNumber, raw
 	})
 	return nil
 }
+
+// VerifyOTPCode verifies an OTP code for a specific request ID and expected
+// phone number without issuing a login session or tokens. Used by
+// authenticated multi-step account lifecycle flows (such as phone change).
+func (s *OTPFlowService) VerifyOTPCode(ctx context.Context, requestID, expectedPhone, rawCode string) error {
+	e164, _, err := phone.Normalize(expectedPhone)
+	if err != nil {
+		return auth.ErrInvalidPhone()
+	}
+	code := normalizeOTPCode(rawCode)
+	if code == "" {
+		return auth.ErrOTPInvalid()
+	}
+
+	req, err := s.otpSvc.FindRequest(ctx, requestID)
+	if err != nil {
+		return auth.ErrOTPNotFound()
+	}
+	if req.Phone != e164 {
+		return auth.ErrOTPNotFound()
+	}
+
+	vAllowed, lerr := s.limiter.CheckVerifyAllowed(ctx, e164)
+	if lerr != nil {
+		return auth.ErrSmsTemporarilyUnavailable()
+	}
+	if !vAllowed.Allowed {
+		return apperrors.New(http.StatusForbidden, string(auth.CodeOTPAttemptsExceeded), "verify attempts locked; try again later", nil)
+	}
+
+	verified, err := s.otpSvc.Verify(ctx, requestID, code)
+	if err != nil {
+		return mapOTPVerifyError(ctx, s.limiter, e164, err)
+	}
+	if !verified {
+		_ = s.limiter.RecordVerifyFailure(ctx, e164)
+		return auth.ErrOTPInvalid()
+	}
+
+	return nil
+}
