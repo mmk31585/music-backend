@@ -1,9 +1,13 @@
 package catalog
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
+	"math"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -15,6 +19,8 @@ import (
 	"github.com/mmk31585/music-backend/internal/modules/catalog/track"
 	"github.com/mmk31585/music-backend/internal/modules/ingestion/enrichment"
 	lyricsMod "github.com/mmk31585/music-backend/internal/modules/lyrics"
+	"github.com/mmk31585/music-backend/internal/pkg/audioinfo"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )
@@ -32,9 +38,15 @@ type EnrichHandler struct {
 	spotifyClient  enrichment.SpotifyClient
 	logger             *zap.Logger
 	rdb                *redis.Client
+	storage            platformstorage.Storage
 	trackBatchRunning  atomic.Bool
 	artistBatchRunning atomic.Bool
 	albumBatchRunning  atomic.Bool
+}
+
+// SetStorage attaches the storage provider so enrichment can extract missing audio durations directly.
+func (h *EnrichHandler) SetStorage(s platformstorage.Storage) {
+	h.storage = s
 }
 
 func NewEnrichHandler(
@@ -170,6 +182,21 @@ func (h *EnrichHandler) applyTrackEnrichment(
 				enriched["genres"] = genreNames
 				needsUpdate = true
 			}
+		}
+	}
+
+	if tr.DurationSeconds <= 0 {
+		var resolvedDur int
+		if tr.AudioURL != nil {
+			resolvedDur = h.extractTrackDuration(ctx, *tr.AudioURL)
+		}
+		if resolvedDur <= 0 {
+			resolvedDur = pickDurationSuggestion(result)
+		}
+		if resolvedDur > 0 {
+			updateReq.DurationSeconds = &resolvedDur
+			enriched["duration_seconds"] = resolvedDur
+			needsUpdate = true
 		}
 	}
 
@@ -403,13 +430,14 @@ func (h *EnrichHandler) EnrichAllBackground(ctx context.Context) {
 
 		hasCover := tr.CoverURL != nil && strings.TrimSpace(*tr.CoverURL) != ""
 		hasGenres := len(tr.Genres) > 0
+		hasDuration := tr.DurationSeconds > 0
 		hasLyrics := false
 		if h.lyricsService != nil {
 			_, lyricErr := h.lyricsService.GetLyricsByTrackAndLanguage(ctx, tr.ID.String(), lang)
 			hasLyrics = lyricErr == nil
 		}
 
-		if hasLyrics && hasCover && hasGenres {
+		if hasLyrics && hasCover && hasGenres && hasDuration {
 			skipCount++
 			continue
 		}
@@ -973,4 +1001,81 @@ func (h *EnrichHandler) enrichSingleAlbum(ctx context.Context, al *album.Album) 
 		return al
 	}
 	return updated
+}
+
+func (h *EnrichHandler) extractTrackDuration(ctx context.Context, audioURL string) int {
+	if h.storage == nil || strings.TrimSpace(audioURL) == "" {
+		return 0
+	}
+	key := resolveCatalogStorageKey(audioURL)
+	if key == "" {
+		return 0
+	}
+	rc, err := h.storage.GetObject(ctx, key)
+	if err != nil {
+		return 0
+	}
+	defer func() { _ = rc.Close() }()
+
+	if rs, ok := rc.(io.ReadSeeker); ok {
+		if info, err := audioinfo.Extract(rs); err == nil && info != nil && info.Duration > 0 {
+			return int(math.Round(info.Duration))
+		}
+		return 0
+	}
+	data, err := io.ReadAll(io.LimitReader(rc, 32*1024*1024))
+	if err != nil || len(data) == 0 {
+		return 0
+	}
+	if info, err := audioinfo.Extract(bytes.NewReader(data)); err == nil && info != nil && info.Duration > 0 {
+		return int(math.Round(info.Duration))
+	}
+	return 0
+}
+
+func resolveCatalogStorageKey(audioURL string) string {
+	raw := strings.TrimSpace(audioURL)
+	if parsed, err := url.Parse(raw); err == nil && parsed.Scheme != "" {
+		raw = parsed.Path
+	}
+	raw = strings.TrimPrefix(strings.ReplaceAll(raw, "\\", "/"), "/")
+	if strings.Contains("/"+raw+"/", "/../") {
+		return ""
+	}
+	for _, prefix := range []string{"catalog-audio/", "ingestion-audio/", "track-audio/", "seed-audio/"} {
+		if idx := strings.Index(raw, prefix); idx != -1 {
+			return raw[idx:]
+		}
+	}
+	if strings.HasPrefix(raw, "uploads/") {
+		return strings.TrimPrefix(raw, "uploads/")
+	}
+	return raw
+}
+
+func pickDurationSuggestion(result *enrichment.EnrichmentResult) int {
+	if result == nil {
+		return 0
+	}
+	for _, s := range result.Suggestions {
+		if s.Field != "duration" {
+			continue
+		}
+		switch v := s.Value.(type) {
+		case int:
+			if v > 0 {
+				return v
+			}
+		case float64:
+			if v > 0 {
+				return int(math.Round(v))
+			}
+		}
+	}
+	if result.LRCLib != nil {
+		if dur, err := result.LRCLib.Duration.Float64(); err == nil && dur > 0 {
+			return int(math.Round(dur))
+		}
+	}
+	return 0
 }

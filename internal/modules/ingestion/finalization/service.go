@@ -11,6 +11,7 @@ import (
 	"image/jpeg"
 	_ "image/png"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -24,6 +25,7 @@ import (
 	"golang.org/x/image/draw"
 
 	"github.com/mmk31585/music-backend/internal/modules/catalog/common"
+	"github.com/mmk31585/music-backend/internal/pkg/audioinfo"
 	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 )
 
@@ -130,7 +132,32 @@ func NewService(db *sqlx.DB, storage platformstorage.Storage, logger *zap.Logger
 }
 
 type extractedMeta struct {
-	Lyrics string `json:"lyrics"`
+	Lyrics   string  `json:"lyrics"`
+	Duration float64 `json:"duration"`
+}
+
+func extractDurationFromStorage(ctx context.Context, st platformstorage.Storage, key string) int {
+	rc, err := st.GetObject(ctx, key)
+	if err != nil {
+		return 0
+	}
+	defer func() { _ = rc.Close() }()
+
+	if rs, ok := rc.(io.ReadSeeker); ok {
+		if info, err := audioinfo.Extract(rs); err == nil && info != nil && info.Duration > 0 {
+			return int(math.Round(info.Duration))
+		}
+		return 0
+	}
+
+	data, err := io.ReadAll(io.LimitReader(rc, 32*1024*1024))
+	if err != nil || len(data) == 0 {
+		return 0
+	}
+	if info, err := audioinfo.Extract(bytes.NewReader(data)); err == nil && info != nil && info.Duration > 0 {
+		return int(math.Round(info.Duration))
+	}
+	return 0
 }
 
 func (s *Service) Finalize(ctx context.Context, draftID, draftStatus, draftFilepath, draftFormat, finalMetaJSON string, extractedMetaJSON ...string) (*FinalizeResult, error) {
@@ -146,13 +173,29 @@ func (s *Service) Finalize(ctx context.Context, draftID, draftStatus, draftFilep
 		return nil, fmt.Errorf("unmarshal final metadata: %w", err)
 	}
 
-	// Fall back to embedded lyrics from extracted metadata if none provided in final metadata
-	if final.Track.Lyrics == "" && len(extractedMetaJSON) > 0 && extractedMetaJSON[0] != "" {
+	// Fall back to embedded lyrics/duration from extracted metadata if missing in final metadata
+	if (final.Track.Lyrics == "" || final.Track.DurationSeconds <= 0) && len(extractedMetaJSON) > 0 && extractedMetaJSON[0] != "" {
 		var ext extractedMeta
-		if err := json.Unmarshal([]byte(extractedMetaJSON[0]), &ext); err == nil && ext.Lyrics != "" {
-			final.Track.Lyrics = ext.Lyrics
-			s.logger.Info("lyrics extracted from embedded metadata",
+		if err := json.Unmarshal([]byte(extractedMetaJSON[0]), &ext); err == nil {
+			if final.Track.Lyrics == "" && ext.Lyrics != "" {
+				final.Track.Lyrics = ext.Lyrics
+				s.logger.Info("lyrics extracted from embedded metadata",
+					zap.String("draft_id", draftID),
+				)
+			}
+			if final.Track.DurationSeconds <= 0 && ext.Duration > 0 {
+				final.Track.DurationSeconds = int(math.Round(ext.Duration))
+			}
+		}
+	}
+
+	// If duration is still 0, extract it directly from the uploaded audio file in storage.
+	if final.Track.DurationSeconds <= 0 && draftFilepath != "" && s.storage != nil {
+		if dur := extractDurationFromStorage(ctx, s.storage, draftFilepath); dur > 0 {
+			final.Track.DurationSeconds = dur
+			s.logger.Info("duration extracted from audio file during finalization",
 				zap.String("draft_id", draftID),
+				zap.Int("duration_seconds", dur),
 			)
 		}
 	}

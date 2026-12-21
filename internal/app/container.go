@@ -602,6 +602,7 @@ func (c *Container) buildEnrich() {
 		zap.L(),
 		c.RDB,
 	)
+	c.EnrichHandler.SetStorage(c.Storage)
 }
 
 func (c *Container) buildLyrics(a *App) {
