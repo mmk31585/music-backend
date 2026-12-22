@@ -36,11 +36,18 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFun
 	authGroup.Use(authMW)
 	{
 		authGroup.POST("", handler.CreateUserEdit)
-		authGroup.GET("", handler.GetUserVideos)
 		authGroup.DELETE("/:id", handler.DeleteOwnVideo)
+		authGroup.POST("/:id/like", handler.LikeVideo)
+		authGroup.DELETE("/:id/like", handler.UnlikeVideo)
+		authGroup.POST("/:id/view", handler.ViewVideo)
 	}
 
 	// --- Public routes ---
+	rg.GET("/videos/:id", handler.GetVideo)
+	rg.GET("/videos/:id/stream", handler.StreamVideo)
+	rg.GET("/explore/videos", handler.ListExplore)
+	rg.GET("/tracks/:trackId/videos", handler.ListByTrack)
+	rg.GET("/users/:id/videos", handler.GetUserVideos)
 	rg.GET("/music-video/:id", handler.GetVideo)
 	rg.GET("/music-video/:id/comments", handler.ListComments)
 	rg.GET("/music-videos/explore", handler.ListExplore)
