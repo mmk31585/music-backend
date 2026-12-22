@@ -186,7 +186,7 @@ func (r *Repository) SetLeaderboardOptOut(ctx context.Context, userID string, op
 func (r *Repository) GetUserBadges(ctx context.Context, userID string) ([]UserBadge, error) {
 	query := `
 		SELECT ub.user_id, ub.badge_id, ub.earned_at, ub.is_displayed,
-			b.id, b.name, b.description, b.icon_url, b.category, b.rarity, b.criteria, b.xp_reward, b.is_hidden
+			b.id, b.name, COALESCE(b.description, ''), COALESCE(b.icon_url, ''), b.category, b.rarity, b.criteria, b.xp_reward, b.is_hidden
 		FROM user_badges ub
 		JOIN badges b ON b.id = ub.badge_id
 		WHERE ub.user_id = $1

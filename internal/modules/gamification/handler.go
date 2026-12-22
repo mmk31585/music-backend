@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/mmk31585/music-backend/internal/platform/web"
+	"go.uber.org/zap"
 )
 
 type Handler struct {
@@ -224,6 +225,11 @@ func (h *Handler) handleError(c *gin.Context, err error) {
 	case errors.Is(err, ErrUserNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "user not found"})
 	default:
+		zap.L().Error("gamification handler error",
+			zap.String("method", c.Request.Method),
+			zap.String("path", c.Request.URL.Path),
+			zap.Error(err),
+		)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "internal server error"})
 	}
 }
