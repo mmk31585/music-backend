@@ -127,28 +127,36 @@ func (r *RangeReadSeeker) Read(p []byte) (int, error) {
 		return 0, io.EOF
 	}
 
-	if r.reader == nil {
-		remaining := r.size - r.offset
-		want := int64(len(p))
-		if want > remaining {
-			want = remaining
+	for {
+		if r.reader == nil {
+			remaining := r.size - r.offset
+			want := int64(len(p))
+			if want > remaining {
+				want = remaining
+			}
+			var err error
+			r.reader, err = r.storage.GetObjectRange(r.ctx, r.key, r.offset, want)
+			if err != nil {
+				return 0, err
+			}
 		}
-		var err error
-		r.reader, err = r.storage.GetObjectRange(r.ctx, r.key, r.offset, want)
-		if err != nil {
-			return 0, err
+
+		n, err := r.reader.Read(p)
+		r.offset += int64(n)
+
+		if err == io.EOF {
+			_ = r.reader.Close()
+			r.reader = nil
+			if r.offset < r.size {
+				if n > 0 {
+					return n, nil
+				}
+				continue
+			}
 		}
+
+		return n, err
 	}
-
-	n, err := r.reader.Read(p)
-	r.offset += int64(n)
-
-	if err == io.EOF {
-		_ = r.reader.Close()
-		r.reader = nil
-	}
-
-	return n, err
 }
 
 // Close releases any open ranged reader.
