@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 
 	"github.com/mmk31585/music-backend/internal/platform/web"
 )
@@ -316,6 +317,11 @@ func writeOnboardingError(c *gin.Context, err error, fallbackMessage string) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 		return
 	}
+	zap.L().Error("onboarding handler error",
+		zap.String("method", c.Request.Method),
+		zap.String("path", c.Request.URL.Path),
+		zap.Error(err),
+	)
 	c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": fallbackMessage})
 }
 

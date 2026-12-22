@@ -685,7 +685,7 @@ func (h *Handler) DeleteAllSessionsHandler(c *gin.Context) {
 
 // UpdateProfile godoc
 // @Summary Update current user's profile
-// @Description Updates profile fields (displayName, username, bio, location, website, preferences) for the authenticated user.
+// @Description Updates profile fields (displayName, username, bio, preferences) for the authenticated user.
 // @Tags users
 // @Accept json
 // @Produce json

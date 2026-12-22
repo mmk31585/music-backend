@@ -706,8 +706,6 @@ var allowedUserUpdateColumns = map[string]string{
 	"phone_verified_at": "phone_verified_at",
 	"avatar_url":        "avatar_url",
 	"bio":               "bio",
-	"location":          "location",
-	"website":           "website",
 	"preferences":       "preferences",
 }
 

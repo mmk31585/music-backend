@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 
 	"github.com/mmk31585/music-backend/internal/platform/web"
 )
@@ -686,6 +687,11 @@ func (h *Handler) handleError(c *gin.Context, err error) {
 	case errors.Is(err, ErrForbiddenPlaylistAccess):
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": err.Error()})
 	default:
+		zap.L().Error("playlist handler error",
+			zap.String("method", c.Request.Method),
+			zap.String("path", c.Request.URL.Path),
+			zap.Error(err),
+		)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "internal server error"})
 	}
 }

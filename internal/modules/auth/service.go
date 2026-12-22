@@ -760,12 +760,6 @@ func (s *Service) UpdateProfile(ctx context.Context, userID string, req UpdatePr
 	if req.Bio != nil {
 		updates["bio"] = *req.Bio
 	}
-	if req.Location != nil {
-		updates["location"] = *req.Location
-	}
-	if req.Website != nil {
-		updates["website"] = *req.Website
-	}
 	if req.Preferences != nil {
 		updates["preferences"] = *req.Preferences
 	}
