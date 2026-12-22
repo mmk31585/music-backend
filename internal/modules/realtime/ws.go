@@ -28,11 +28,52 @@ type WSHandler struct {
 	conns   map[string]*wsConn // ticket -> connection state
 }
 
-// wsConn holds per-connection metadata.
+// wsConn holds per-connection metadata for multi-device fan-out.
 type wsConn struct {
 	userID    string
 	sessionID string
 	deviceID  string
+	ticket    string
+	conn      *websocket.Conn
+	writeMu   sync.Mutex
+}
+
+func (wc *wsConn) writeJSON(msg ws.Message) error {
+	wc.writeMu.Lock()
+	defer wc.writeMu.Unlock()
+	if wc.conn == nil {
+		return nil
+	}
+	_ = wc.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	return wc.conn.WriteJSON(msg)
+}
+
+// relayToUserDevices sends a message to all active device connections of the same user.
+// When excludeTicket is non-empty, the sender connection is skipped.
+func (h *WSHandler) relayToUserDevices(userID, excludeTicket string, msg ws.Message) int {
+	h.connsMu.RLock()
+	targets := make([]*wsConn, 0, len(h.conns))
+	for t, wc := range h.conns {
+		if wc.userID == userID && (excludeTicket == "" || t != excludeTicket) {
+			targets = append(targets, wc)
+		}
+	}
+	h.connsMu.RUnlock()
+
+	delivered := 0
+	for _, wc := range targets {
+		if err := wc.writeJSON(msg); err != nil {
+			h.log.Warn("realtime ws: relay write failed",
+				zap.String("user_id", userID),
+				zap.String("device_id", wc.deviceID),
+				zap.String("type", msg.Type),
+				zap.Error(err),
+			)
+			continue
+		}
+		delivered++
+	}
+	return delivered
 }
 
 // NewWSHandler creates a WS handler for realtime connections.
@@ -102,14 +143,17 @@ func (h *WSHandler) HandleTicketWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// If a previous connection exists for this user, close it first.
-	h.closeExistingForUser(userUUID)
+	// Close only a stale connection for the same session/device,
+	// allowing multiple distinct devices (phone + laptop + tablet) to stay online together.
+	h.closeExistingForSession(sessionID)
 
 	// Register connection state.
 	wc := &wsConn{
 		userID:    userID,
 		sessionID: sessionID,
 		deviceID:  deviceID,
+		ticket:    ticket,
+		conn:      conn,
 	}
 	h.connsMu.Lock()
 	h.conns[ticket] = wc
@@ -136,15 +180,20 @@ func (h *WSHandler) HandleTicketWS(w http.ResponseWriter, r *http.Request) {
 	go h.heartbeatLoop(ctx, userID, deviceID)
 	go h.sessionRevalidateLoop(ctx, cancel, sessionID)
 
-	// Send connected message.
-	h.hub.SendToUser(userUUID, ws.Message{
+	// Send connected message to this device and announce presence to sibling devices.
+	_ = wc.writeJSON(ws.Message{
 		Type:      "connected",
 		Payload:   ConnectedPayload{SessionID: sessionID, DeviceID: deviceID, UserID: userID},
 		Timestamp: time.Now().UTC(),
 	})
+	h.relayToUserDevices(userID, ticket, ws.Message{
+		Type:      "device.connected",
+		Payload:   map[string]any{"deviceId": deviceID, "sessionId": sessionID},
+		Timestamp: time.Now().UTC(),
+	})
 
 	// readPump cancels ctx when it returns (connection closed).
-	h.readPump(client, cancel)
+	h.readPump(client, wc, cancel)
 
 	// Cleanup.
 	cancel()
@@ -154,11 +203,27 @@ func (h *WSHandler) HandleTicketWS(w http.ResponseWriter, r *http.Request) {
 	h.hub.UnregisterClient(client)
 	h.presence.Remove(context.Background(), userID, deviceID)
 	h.deviceRepo.SetDeviceOnline(context.Background(), deviceID, false)
+	h.relayToUserDevices(userID, ticket, ws.Message{
+		Type:      "device.disconnected",
+		Payload:   map[string]any{"deviceId": deviceID, "sessionId": sessionID},
+		Timestamp: time.Now().UTC(),
+	})
 }
 
-// closeExistingForUser closes any existing WS connection for the given user.
-func (h *WSHandler) closeExistingForUser(userID uuid.UUID) {
-	h.hub.CloseClientForUser(userID)
+// closeExistingForSession closes a previous connection for the exact same session ID.
+func (h *WSHandler) closeExistingForSession(sessionID string) {
+	h.connsMu.RLock()
+	var stale []*wsConn
+	for _, wc := range h.conns {
+		if wc.sessionID == sessionID && wc.conn != nil {
+			stale = append(stale, wc)
+		}
+	}
+	h.connsMu.RUnlock()
+
+	for _, wc := range stale {
+		_ = wc.conn.Close()
+	}
 }
 
 // heartbeatLoop monitors client heartbeats and marks offline on timeout.
@@ -213,7 +278,7 @@ func (h *WSHandler) sessionRevalidateLoop(ctx context.Context, cancel context.Ca
 // readPump reads messages from the WS connection.
 // Handles heartbeat messages from the client.
 // Cancels the context when the read loop ends.
-func (h *WSHandler) readPump(client *ws.Client, cancel context.CancelFunc) {
+func (h *WSHandler) readPump(client *ws.Client, wc *wsConn, cancel context.CancelFunc) {
 	defer cancel()
 
 	conn := client.Conn
@@ -247,15 +312,33 @@ func (h *WSHandler) readPump(client *ws.Client, cancel context.CancelFunc) {
 					h.presence.Heartbeat(context.Background(), client.UserID.String(), hp.DeviceID, 45*time.Second)
 					h.deviceRepo.UpdateLastSeen(context.Background(), hp.DeviceID)
 					h.deviceRepo.SetDeviceOnline(context.Background(), hp.DeviceID, true)
-					// Echo heartbeat_ack.
-					h.hub.SendToUser(client.UserID, ws.Message{
+					// Echo heartbeat_ack back to sender.
+					_ = wc.writeJSON(ws.Message{
 						Type:      "heartbeat_ack",
 						Timestamp: time.Now().UTC(),
 					})
 				}
 			}
 		case "ping":
-			h.hub.SendToUser(client.UserID, ws.Message{Type: "pong"})
+			_ = wc.writeJSON(ws.Message{Type: "pong", Timestamp: time.Now().UTC()})
+		case "device.transfer", "device.transfer_ack", "playback.command", "playback.state":
+			// Relay strictly to sibling devices of the same authenticated user.
+			// Never trust any userId supplied by the client payload.
+			delivered := h.relayToUserDevices(wc.userID, wc.ticket, ws.Message{
+				Type:      msg.Type,
+				Payload:   msg.Payload,
+				Timestamp: time.Now().UTC(),
+			})
+			if msg.Type == "device.transfer" && delivered == 0 {
+				_ = wc.writeJSON(ws.Message{
+					Type: "device.transfer_ack",
+					Payload: map[string]any{
+						"ok":    false,
+						"error": "NO_ONLINE_TARGET_DEVICE",
+					},
+					Timestamp: time.Now().UTC(),
+				})
+			}
 		}
 	}
 }
