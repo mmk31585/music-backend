@@ -117,9 +117,9 @@ func (p *Provider) sendOnce(ctx context.Context, phone, code, requestID string) 
 	q.Set("receptor", phone)
 	q.Set("template", p.template)
 	q.Set("token", code)
-	q.Set("token2", requestID)
-	q.Set("token3", "")
-	q.Set("sender", p.sender)
+	if p.sender != "" {
+		q.Set("sender", p.sender)
+	}
 	u.RawQuery = q.Encode()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
@@ -156,7 +156,7 @@ func (p *Provider) parseSuccess(body []byte) (sms.SendResult, error) {
 	if parsed.Return.Status == http.StatusOK {
 		msgID := ""
 		if len(parsed.Entries) > 0 {
-			msgID = parsed.Entries[0].MessageID
+			msgID = string(parsed.Entries[0].MessageID)
 		}
 		return sms.SendResult{ProviderMessageID: msgID, State: sms.SendStateSent}, nil
 	}
@@ -192,7 +192,29 @@ type kavenegarReturn struct {
 }
 
 type kavenegarEntry struct {
-	MessageID string `json:"messageid"`
+	MessageID flexString `json:"messageid"`
+}
+
+// flexString accepts both JSON strings ("msg-1001") and JSON numbers (123456789),
+// because Kavenegar's real API returns messageid as an integer.
+type flexString string
+
+func (f *flexString) UnmarshalJSON(data []byte) error {
+	s := strings.TrimSpace(string(data))
+	if s == "" || s == "null" {
+		*f = ""
+		return nil
+	}
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		var str string
+		if err := json.Unmarshal(data, &str); err != nil {
+			return err
+		}
+		*f = flexString(str)
+		return nil
+	}
+	*f = flexString(s)
+	return nil
 }
 
 // maskPhone returns phone with all but the last 4 digits replaced by *.

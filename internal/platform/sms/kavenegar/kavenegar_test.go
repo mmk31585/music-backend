@@ -117,6 +117,20 @@ func TestSendOTP_Success_ReturnsSent(t *testing.T) {
 	assert.Equal(t, 1, st.Hits())
 }
 
+func TestSendOTP_Success_NumericMessageID(t *testing.T) {
+	body := `{"return":{"status":200,"message":"تایید شد"},"entries":[{"messageid":1234567890}]}`
+	st := &fakeKavenegar{status: http.StatusOK, body: body}
+	srv := newServer(t, st)
+	p := newProvider(t, srv, circuitbreaker.New(circuitbreaker.Config{Threshold: 3}))
+
+	result, err := p.SendOTP(context.Background(), testPhone, testCode, testReqID)
+
+	require.NoError(t, err)
+	assert.Equal(t, sms.SendStateSent, result.State)
+	assert.Equal(t, "1234567890", result.ProviderMessageID)
+	assert.Equal(t, 1, st.Hits())
+}
+
 func TestSendOTP_ProviderErrorCode_Permanent(t *testing.T) {
 	st := &fakeKavenegar{status: http.StatusOK, body: providerErrorBody(400, "invalid receptor")}
 	srv := newServer(t, st)
