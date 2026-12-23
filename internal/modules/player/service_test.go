@@ -109,18 +109,19 @@ func TestGetAdminPlaybackTrack_AllowsPrivateTrack(t *testing.T) {
 }
 
 func TestBuildPlaybackResponse_Modes(t *testing.T) {
+	ctx := context.Background()
 	track := &PlaybackTrack{ID: "t1", AudioURL: "https://s3.example.com/bucket/catalog-audio/a.mp3"}
 
 	redirectOK := NewService(nil, &stubStorage{url: "https://presigned/a.mp3"}, nil, zap.NewNop(), "redirect")
-	assert.Equal(t, "https://presigned/a.mp3", redirectOK.BuildPlaybackResponse(track).StreamURL)
+	assert.Equal(t, "https://presigned/a.mp3", redirectOK.BuildPlaybackResponse(ctx, track).StreamURL)
 
 	redirectFail := NewService(nil, &stubStorage{statErr: platformstorage.ErrNotFound}, nil, zap.NewNop(), "redirect")
-	assert.Equal(t, "/api/v1/player/tracks/t1/stream", redirectFail.BuildPlaybackResponse(track).StreamURL)
+	assert.Equal(t, "/api/v1/player/tracks/t1/stream", redirectFail.BuildPlaybackResponse(ctx, track).StreamURL)
 
 	proxy := NewService(nil, &stubStorage{}, nil, zap.NewNop(), "proxy")
-	assert.Equal(t, "/api/v1/player/tracks/t1/stream", proxy.BuildPlaybackResponse(track).StreamURL)
-	assert.Equal(t, "/api/v1/player/tracks/t1/stream", proxy.BuildPlaybackResponse(&PlaybackTrack{ID: "t1", AudioURL: "catalog-audio/a.mp3"}).StreamURL)
-	assert.Equal(t, "/api/v1/public/media/audio/t1", proxy.BuildPlaybackResponse(&PlaybackTrack{ID: "t1", AudioURL: "/api/v1/public/media/audio/t1"}).StreamURL)
+	assert.Equal(t, "/api/v1/player/tracks/t1/stream", proxy.BuildPlaybackResponse(ctx, track).StreamURL)
+	assert.Equal(t, "/api/v1/player/tracks/t1/stream", proxy.BuildPlaybackResponse(ctx, &PlaybackTrack{ID: "t1", AudioURL: "catalog-audio/a.mp3"}).StreamURL)
+	assert.Equal(t, "/api/v1/public/media/audio/t1", proxy.BuildPlaybackResponse(ctx, &PlaybackTrack{ID: "t1", AudioURL: "/api/v1/public/media/audio/t1"}).StreamURL)
 }
 
 func TestRecordPlay_SkipsHistoryInsertForInvalidUserUUID(t *testing.T) {

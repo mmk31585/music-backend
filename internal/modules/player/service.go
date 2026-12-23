@@ -132,14 +132,14 @@ func (s *Service) getPlaybackTrack(ctx context.Context, id string, userID string
 	return track, nil
 }
 
-func (s *Service) BuildPlaybackResponse(track *PlaybackTrack) PlaybackTrackResponse {
+func (s *Service) BuildPlaybackResponse(ctx context.Context, track *PlaybackTrack) PlaybackTrackResponse {
 	streamURL := strings.TrimSpace(track.AudioURL)
 	if streamURL == "" {
 		streamURL = "/api/v1/public/media/audio/" + track.ID
 	} else if s.streamMode == "redirect" {
 		// Resolve the presigned URL directly so the frontend can play it
 		// without needing to send auth cookies to a /stream endpoint.
-		if url, err := s.RedirectStreamTrack(context.Background(), track.AudioURL); err == nil {
+		if url, err := s.RedirectStreamTrack(ctx, track.AudioURL); err == nil {
 			streamURL = url
 		} else {
 			if s.logger != nil {
@@ -155,7 +155,7 @@ func (s *Service) BuildPlaybackResponse(track *PlaybackTrack) PlaybackTrackRespo
 		streamURL = "/api/v1/player/tracks/" + track.ID + "/stream"
 	}
 
-	coverURL := platformstorage.ResolveCoverURLPtr(context.Background(), s.storage, track.CoverKey, track.CoverURL)
+	coverURL := platformstorage.ResolveCoverURLPtr(ctx, s.storage, track.CoverKey, track.CoverURL)
 
 	return PlaybackTrackResponse{
 		ID:              track.ID,
@@ -171,10 +171,10 @@ func (s *Service) BuildPlaybackResponse(track *PlaybackTrack) PlaybackTrackRespo
 	}
 }
 
-func (s *Service) BuildAdminPlaybackResponse(track *PlaybackTrack) PlaybackTrackResponse {
+func (s *Service) BuildAdminPlaybackResponse(ctx context.Context, track *PlaybackTrack) PlaybackTrackResponse {
 	streamURL := "/api/v1/admin/player/tracks/" + track.ID + "/stream"
 
-	coverURL := platformstorage.ResolveCoverURLPtr(context.Background(), s.storage, track.CoverKey, track.CoverURL)
+	coverURL := platformstorage.ResolveCoverURLPtr(ctx, s.storage, track.CoverKey, track.CoverURL)
 
 	return PlaybackTrackResponse{
 		ID:              track.ID,

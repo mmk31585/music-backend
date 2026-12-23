@@ -51,7 +51,7 @@ func (h *Handler) GetPlaybackTrack(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, http.StatusOK, "track", h.service.BuildPlaybackResponse(track))
+	response.Success(c, http.StatusOK, "track", h.service.BuildPlaybackResponse(c.Request.Context(), track))
 }
 
 // GetAdminPlaybackTrack godoc
@@ -74,7 +74,7 @@ func (h *Handler) GetAdminPlaybackTrack(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, http.StatusOK, "track", h.service.BuildAdminPlaybackResponse(track))
+	response.Success(c, http.StatusOK, "track", h.service.BuildAdminPlaybackResponse(c.Request.Context(), track))
 }
 
 // StreamTrack godoc
