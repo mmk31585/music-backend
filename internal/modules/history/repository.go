@@ -43,7 +43,7 @@ func (r *Repository) ListByUser(
 			COALESCE(t.audio_url, '') AS track_audio_url,
 			COALESCE(a.name, ar_direct.name, '') AS artist_name
 		FROM listening_history lh
-		LEFT JOIN tracks t ON t.id = lh.track_id
+		INNER JOIN tracks t ON t.id = lh.track_id
 		LEFT JOIN track_artists ta ON ta.track_id = t.id AND ta.role = 'primary'
 		LEFT JOIN artists a ON a.id = ta.artist_id
 		LEFT JOIN artists ar_direct ON ar_direct.id = t.artist_id
