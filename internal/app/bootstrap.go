@@ -35,9 +35,12 @@ func Bootstrap(ctx context.Context) (*App, error) {
 	// (enrichment, import, etc.) get the configured logger instead of the nop default.
 	_ = zap.ReplaceGlobals(log)
 
-	// NOTE: Migrations must NOT run at server startup in serverless environments.
-	// Run them separately via `make migrate-up` before deploying, or as a CI step.
-	// Use POSTGRES_URL_NON_POOLING (direct connection, no pgbouncer) for migrations.
+	if cfg.Postgres.AutoMigrate && cfg.Postgres.UnpooledURL != "" {
+		if err := database.RunMigrations(cfg.Postgres.UnpooledURL); err != nil {
+			return nil, fmt.Errorf("run migrations: %w", err)
+		}
+		log.Info("database migrations up to date")
+	}
 
 	db, err := database.NewPostgres(ctx, cfg.Postgres.URL)
 	if err != nil {
@@ -47,8 +50,10 @@ func Bootstrap(ctx context.Context) (*App, error) {
 	var redisClient *redis.Client
 	redisClient, err = cache.NewRedis(ctx, cache.RedisConfig{
 		Addr:         cfg.Redis.Addr,
+		Username:     cfg.Redis.Username,
 		Password:     cfg.Redis.Password,
 		DB:           cfg.Redis.DB,
+		TLSConfig:    cfg.Redis.TLSConfig,
 		DialTimeout:  cfg.Redis.DialTimeout,
 		MaxRetries:   cfg.Redis.MaxRetries,
 		MinIdleConns: 0,

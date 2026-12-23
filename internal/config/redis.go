@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/tls"
 	"os"
 	"strconv"
 	"time"
@@ -9,11 +10,13 @@ import (
 )
 
 type RedisConfig struct {
-	// Addr, Password, DB are populated when a Redis URL is configured.
+	// Addr, Username, Password, DB, TLSConfig are populated when a Redis URL is configured.
 	// All zero values mean Redis is not configured and should be skipped.
-	Addr     string
-	Password string
-	DB       int
+	Addr      string
+	Username  string
+	Password  string
+	DB        int
+	TLSConfig *tls.Config
 
 	// DialTimeout limits how long we wait for the first connection.
 	// MaxRetries limits reconnect attempts so startup is not blocked.
@@ -40,9 +43,11 @@ func loadRedisConfig() RedisConfig {
 		}
 		return RedisConfig{
 			Addr:        opts.Addr,
+			Username:    opts.Username,
 			Password:    opts.Password,
 			DB:          opts.DB,
-			DialTimeout: 1 * time.Second,
+			TLSConfig:   opts.TLSConfig,
+			DialTimeout: 3 * time.Second,
 			MaxRetries:  1,
 		}
 	}

@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"time"
 
@@ -11,8 +12,10 @@ import (
 
 type RedisConfig struct {
 	Addr         string
+	Username     string
 	Password     string
 	DB           int
+	TLSConfig    *tls.Config
 	DialTimeout  time.Duration
 	MaxRetries   int
 	MinIdleConns int
@@ -28,8 +31,10 @@ func NewRedis(ctx context.Context, cfg RedisConfig) (*redis.Client, error) {
 
 	client := redis.NewClient(&redis.Options{
 		Addr:         cfg.Addr,
+		Username:     cfg.Username,
 		Password:     cfg.Password,
 		DB:           cfg.DB,
+		TLSConfig:    cfg.TLSConfig,
 		DialTimeout:  cfg.DialTimeout,
 		MaxRetries:   cfg.MaxRetries,
 		MinIdleConns: cfg.MinIdleConns,

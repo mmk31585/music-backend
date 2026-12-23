@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"strconv"
 )
 
 type PostgresConfig struct {
@@ -13,6 +14,11 @@ type PostgresConfig struct {
 	// migrations and operations that can't go through a connection pooler.
 	// Falls back to URL if not set.
 	UnpooledURL string
+
+	// AutoMigrate runs embedded Goose migrations on startup using UnpooledURL
+	// (serialized with a Postgres advisory lock). Defaults to true; set
+	// AUTO_MIGRATE=false to disable.
+	AutoMigrate bool
 }
 
 func loadPostgresConfig() PostgresConfig {
@@ -31,8 +37,16 @@ func loadPostgresConfig() PostgresConfig {
 		unpooledURL = url
 	}
 
+	autoMigrate := true
+	if v := os.Getenv("AUTO_MIGRATE"); v != "" {
+		if parsed, err := strconv.ParseBool(v); err == nil {
+			autoMigrate = parsed
+		}
+	}
+
 	return PostgresConfig{
 		URL:         url,
 		UnpooledURL: unpooledURL,
+		AutoMigrate: autoMigrate,
 	}
 }
