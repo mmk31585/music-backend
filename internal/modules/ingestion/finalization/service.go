@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/gif"
@@ -82,6 +83,7 @@ type ArtistMeta struct {
 	Name            string `json:"name"`
 	Bio             string `json:"bio,omitempty"`
 	ImageURL        string `json:"imageUrl,omitempty"`
+	ImageKey        string `json:"imageKey,omitempty"`
 	Country         string `json:"country,omitempty"`
 	MusicBrainzMBID string `json:"musicbrainzMbid,omitempty"`
 }
@@ -93,6 +95,7 @@ type AlbumMeta struct {
 	ReleaseYear          int    `json:"releaseYear,omitempty"`
 	Genre                string `json:"genre,omitempty"`
 	CoverURL             string `json:"coverUrl,omitempty"`
+	CoverKey             string `json:"coverKey,omitempty"`
 	MusicBrainzReleaseID string `json:"musicbrainzReleaseId,omitempty"`
 }
 
@@ -219,11 +222,18 @@ func (s *Service) Finalize(ctx context.Context, draftID, draftStatus, draftFilep
 		if i == 0 && allArtists[i].ImageURL == "" && assetArtistImage != "" {
 			allArtists[i].ImageURL = assetArtistImage
 		}
+		if allArtists[i].ImageKey == "" && allArtists[i].ImageURL != "" {
+			if key := platformstorage.ExtractCoverObjectKey(allArtists[i].ImageURL); key != "" {
+				allArtists[i].ImageKey = key
+				allArtists[i].ImageURL = ""
+			}
+		}
 		if allArtists[i].ImageURL != "" && s.isExternalURL(allArtists[i].ImageURL) {
-			if localURL, err := s.rehostExternalImage(ctx, allArtists[i].ImageURL, draftID, fmt.Sprintf("artist_%d", i)); err != nil {
+			if rehostedKey, err := s.rehostExternalImage(ctx, allArtists[i].ImageURL, draftID, fmt.Sprintf("artist_%d", i)); err != nil {
 				s.logger.Warn("failed to re-host artist image", zap.Int("index", i), zap.Error(err))
 			} else {
-				allArtists[i].ImageURL = localURL
+				allArtists[i].ImageKey = rehostedKey
+				allArtists[i].ImageURL = ""
 			}
 		}
 	}
@@ -235,27 +245,32 @@ func (s *Service) Finalize(ctx context.Context, draftID, draftStatus, draftFilep
 		final.Track.CoverURL = assetTrackCover
 	}
 
-	// Re-host external images for album and track
-	if final.Album.CoverURL != "" && s.isExternalURL(final.Album.CoverURL) {
-		if localURL, err := s.rehostExternalImage(ctx, final.Album.CoverURL, draftID, "album"); err != nil {
-			s.logger.Warn("failed to re-host album cover", zap.Error(err))
-		} else {
-			final.Album.CoverURL = localURL
+	// Re-host external images for album and track (storing stable object keys, never presigned URLs)
+	if final.Album.CoverKey == "" && final.Album.CoverURL != "" {
+		if key := platformstorage.ExtractCoverObjectKey(final.Album.CoverURL); key != "" {
+			final.Album.CoverKey = key
+			final.Album.CoverURL = ""
 		}
 	}
+	if final.Album.CoverURL != "" && s.isExternalURL(final.Album.CoverURL) {
+		if rehostedKey, err := s.rehostExternalImage(ctx, final.Album.CoverURL, draftID, "album"); err != nil {
+			s.logger.Warn("failed to re-host album cover", zap.Error(err))
+		} else {
+			final.Album.CoverKey = rehostedKey
+			final.Album.CoverURL = ""
+		}
+	}
+
+	trackCoverKey := platformstorage.ExtractCoverObjectKey(final.Track.CoverURL)
+	if trackCoverKey != "" {
+		final.Track.CoverURL = ""
+	}
 	if final.Track.CoverURL != "" && s.isExternalURL(final.Track.CoverURL) {
-		if localURL, err := s.rehostExternalImage(ctx, final.Track.CoverURL, draftID, "track"); err != nil {
+		if rehostedKey, err := s.rehostExternalImage(ctx, final.Track.CoverURL, draftID, "track"); err != nil {
 			s.logger.Warn("failed to re-host track cover", zap.Error(err))
 		} else {
-			final.Track.CoverURL = localURL
-		}
-	} else if final.Track.CoverURL != "" && !strings.HasPrefix(final.Track.CoverURL, "http://") && !strings.HasPrefix(final.Track.CoverURL, "https://") {
-		// Raw storage key (e.g. "track-covers/xxx-cover.jpg") — convert to an
-		// accessible URL via storage.GetURL so the frontend can fetch it.
-		if localURL, err := s.storage.GetURL(ctx, final.Track.CoverURL); err == nil {
-			final.Track.CoverURL = localURL
-		} else {
-			s.logger.Warn("failed to resolve track cover URL", zap.String("key", final.Track.CoverURL), zap.Error(err))
+			trackCoverKey = rehostedKey
+			final.Track.CoverURL = ""
 		}
 	}
 
@@ -328,7 +343,9 @@ func (s *Service) Finalize(ctx context.Context, draftID, draftStatus, draftFilep
 		result.AlbumID = albumID.String()
 	}
 
-	// Copy and resize track cover from the first matching asset
+	// Copy and resize track cover from the first matching asset.
+	// Store the object key (dstCoverKey), never a presigned URL.
+	// Missing cover sources (NoSuchKey / ErrNotFound) are treated as a normal fallback.
 	for _, asset := range assets {
 		if asset.AssetType != "cover" && asset.AssetType != "track_cover" {
 			continue
@@ -340,12 +357,18 @@ func (s *Service) Finalize(ctx context.Context, draftID, draftStatus, draftFilep
 
 			dstCoverKey := baseCoverKey + ext
 			if err := s.storage.Copy(ctx, coverKey, dstCoverKey); err != nil {
-				s.logger.Warn("failed to copy cover art", zap.String("src", coverKey), zap.Error(err))
+				if isNotFoundStorageErr(err) {
+					s.logger.Info("cover art source missing; using fallback cover",
+						zap.String("src", coverKey),
+						zap.String("fallback_key", trackCoverKey),
+					)
+				} else {
+					s.logger.Warn("failed to copy cover art", zap.String("src", coverKey), zap.Error(err))
+				}
 			} else {
 				copiedKeys = append(copiedKeys, dstCoverKey)
-				if cvURL, cvErr := s.storage.GetURL(ctx, dstCoverKey); cvErr == nil {
-					trackCoverURL = cvURL
-				}
+				trackCoverKey = dstCoverKey
+				trackCoverURL = ""
 			}
 
 			coverData, err := s.storage.Get(ctx, coverKey)
@@ -370,17 +393,31 @@ func (s *Service) Finalize(ctx context.Context, draftID, draftStatus, draftFilep
 			srcCoverKey := coverKey
 			dstCoverKey := fmt.Sprintf("%s/%s/cover.jpg", CatalogCoverDir, albumID.String())
 			if srcCoverKey == "" || srcCoverKey == dstCoverKey {
-				s.logger.Warn("skipping cover art copy: invalid or identical source/destination key", zap.String("src", srcCoverKey))
+				s.logger.Info("skipping cover art copy: invalid or identical source/destination key", zap.String("src", srcCoverKey))
 			} else if err := s.storage.Copy(ctx, srcCoverKey, dstCoverKey); err != nil {
-				s.logger.Warn("failed to copy cover art", zap.String("src", srcCoverKey), zap.Error(err))
+				if isNotFoundStorageErr(err) {
+					s.logger.Info("cover art source missing; using fallback cover",
+						zap.String("src", srcCoverKey),
+						zap.String("fallback_key", trackCoverKey),
+					)
+				} else {
+					s.logger.Warn("failed to copy cover art", zap.String("src", srcCoverKey), zap.Error(err))
+				}
 			} else {
 				copiedKeys = append(copiedKeys, dstCoverKey)
-				if cvURL, cvErr := s.storage.GetURL(ctx, dstCoverKey); cvErr == nil {
-					trackCoverURL = cvURL
-				}
+				trackCoverKey = dstCoverKey
+				trackCoverURL = ""
 			}
 		}
 		break
+	}
+
+	// Never persist expiring presigned URLs into tracks.cover_url.
+	if platformstorage.IsPresignedURL(trackCoverURL) {
+		if trackCoverKey == "" {
+			trackCoverKey = platformstorage.ExtractCoverObjectKey(trackCoverURL)
+		}
+		trackCoverURL = ""
 	}
 
 	explicit := final.Track.Explicit
@@ -410,6 +447,7 @@ func (s *Service) Finalize(ctx context.Context, draftID, draftStatus, draftFilep
 		Explicit:        explicit,
 		AudioURL:        audioURL,
 		CoverURL:        trackCoverURL,
+		CoverKey:        trackCoverKey,
 		GenreIDs:        genreIDs,
 	})
 	if err != nil {
@@ -449,7 +487,7 @@ func (s *Service) Finalize(ctx context.Context, draftID, draftStatus, draftFilep
 	}
 
 	result.AudioURL = audioURL
-	result.CoverURL = trackCoverURL
+	result.CoverURL = platformstorage.ResolveCoverURL(ctx, s.storage, trackCoverKey, trackCoverURL)
 	result.TrackID = trackID.String()
 
 	return result, nil
@@ -465,6 +503,7 @@ type insertTrackParams struct {
 	Explicit        bool
 	AudioURL        string
 	CoverURL        string
+	CoverKey        string
 	GenreIDs        []uuid.UUID
 }
 
@@ -513,9 +552,9 @@ func (s *Service) insertTrackTx(ctx context.Context, tx *sqlx.Tx, p insertTrackP
 		INSERT INTO tracks (
 			artist_id, album_id, title, slug,
 			duration_seconds, track_number, explicit,
-			audio_url, cover_url, is_public, status, published_at
+			audio_url, cover_url, cover_key, is_public, status, published_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, TRUE, 'published', NOW())
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, TRUE, 'published', NOW())
 		RETURNING id
 	`,
 		p.ArtistID,
@@ -526,7 +565,8 @@ func (s *Service) insertTrackTx(ctx context.Context, tx *sqlx.Tx, p insertTrackP
 		p.TrackNumber,
 		p.Explicit,
 		p.AudioURL,
-		p.CoverURL,
+		strPtr(p.CoverURL),
+		strPtr(p.CoverKey),
 	)
 	if err != nil {
 		return uuid.Nil, common.MapPGError(err)
@@ -582,18 +622,30 @@ func (s *Service) upsertArtistTx(ctx context.Context, tx *sqlx.Tx, meta *ArtistM
 		return uid, nil
 	}
 
+	imageKey := meta.ImageKey
+	imageURL := meta.ImageURL
+	if imageKey == "" && platformstorage.IsPresignedURL(imageURL) {
+		imageKey = platformstorage.ExtractCoverObjectKey(imageURL)
+	}
+	if platformstorage.IsPresignedURL(imageURL) {
+		imageURL = ""
+	}
+
 	slug := common.Slugify(meta.Name)
 	var artistID uuid.UUID
 	err := tx.GetContext(ctx, &artistID, `
-		INSERT INTO artists (name, slug, bio, image_url, country)
-		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name
+		INSERT INTO artists (name, slug, bio, image_url, image_key, country)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (slug) DO UPDATE SET
+			name = EXCLUDED.name,
+			image_key = COALESCE(EXCLUDED.image_key, artists.image_key)
 		RETURNING id
 	`,
 		meta.Name,
 		slug,
 		strPtr(meta.Bio),
-		strPtr(meta.ImageURL),
+		strPtr(imageURL),
+		strPtr(imageKey),
 		strPtr(meta.Country),
 	)
 	if err != nil {
@@ -620,20 +672,31 @@ func (s *Service) upsertAlbumTx(ctx context.Context, tx *sqlx.Tx, meta *AlbumMet
 		releaseDate = &rd
 	}
 
+	coverKey := meta.CoverKey
+	coverURL := meta.CoverURL
+	if coverKey == "" && platformstorage.IsPresignedURL(coverURL) {
+		coverKey = platformstorage.ExtractCoverObjectKey(coverURL)
+	}
+	if platformstorage.IsPresignedURL(coverURL) {
+		coverURL = ""
+	}
+
 	var albumID uuid.UUID
 	err := tx.GetContext(ctx, &albumID, `
-		INSERT INTO albums (artist_id, title, slug, cover_url, release_date, album_type)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO albums (artist_id, title, slug, cover_url, cover_key, release_date, album_type)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT (artist_id, slug) DO UPDATE SET
 			title = EXCLUDED.title,
 			cover_url = COALESCE(EXCLUDED.cover_url, albums.cover_url),
+			cover_key = COALESCE(EXCLUDED.cover_key, albums.cover_key),
 			release_date = COALESCE(EXCLUDED.release_date, albums.release_date)
 		RETURNING id
 	`,
 		artistID,
 		meta.Title,
 		slug,
-		strPtr(meta.CoverURL),
+		strPtr(coverURL),
+		strPtr(coverKey),
 		releaseDate,
 		albumType,
 	)
@@ -1038,19 +1101,30 @@ func (s *Service) rehostExternalImage(ctx context.Context, imageURL, draftID, en
 		return "", fmt.Errorf("store: %w", err)
 	}
 
-	localURL, err := s.storage.GetURL(ctx, key)
-	if err != nil {
-		return "", fmt.Errorf("get url: %w", err)
-	}
-
-	if err := s.recordMedia(ctx, key, localURL, contentType, int64(len(data))); err != nil {
+	if err := s.recordMedia(ctx, key, "", contentType, int64(len(data))); err != nil {
 		s.logger.Warn("failed to record media in db", zap.Error(err))
 	}
 
-	return localURL, nil
+	return key, nil
+}
+
+func isNotFoundStorageErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, platformstorage.ErrNotFound) {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "NoSuchKey") ||
+		strings.Contains(msg, "NotFound") ||
+		strings.Contains(msg, "status code: 404")
 }
 
 func (s *Service) recordMedia(ctx context.Context, objectKey, publicURL, mimeType string, fileSize int64) error {
+	if platformstorage.IsPresignedURL(publicURL) {
+		publicURL = ""
+	}
 	mediaType := "image"
 	if strings.HasPrefix(mimeType, "audio/") {
 		mediaType = "audio"
@@ -1059,6 +1133,6 @@ func (s *Service) recordMedia(ctx context.Context, objectKey, publicURL, mimeTyp
 		INSERT INTO media (media_type, storage_provider, object_key, public_url, mime_type, file_size, metadata)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT DO NOTHING
-	`, mediaType, "minio", objectKey, publicURL, mimeType, fileSize, `{"source": "ingestion-rehost"}`)
+	`, mediaType, "minio", objectKey, strPtr(publicURL), mimeType, fileSize, `{"source": "ingestion-rehost"}`)
 	return err
 }

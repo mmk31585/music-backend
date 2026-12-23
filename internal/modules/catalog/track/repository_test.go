@@ -28,11 +28,11 @@ func TestRepository_GetByID(t *testing.T) {
 
 	rows := sqlmock.NewRows([]string{
 		"id", "artist_id", "album_id", "title", "slug", "duration_seconds", "track_number",
-		"explicit", "audio_url", "cover_url", "audio_media_id", "cover_media_id",
+		"explicit", "audio_url", "cover_url", "cover_key", "audio_media_id", "cover_media_id",
 		"play_count", "is_public", "status", "published_at", "created_at", "updated_at",
 	}).AddRow(
 		trackID, artistID, &albumID, "Test Track", "test-track", 240, 1,
-		false, nil, nil, nil, nil,
+		false, nil, nil, nil, nil, nil,
 		int64(0), true, StatusPublished, &now, now, nil,
 	)
 
@@ -69,15 +69,15 @@ func TestRepository_ListPublic(t *testing.T) {
 
 	rows := sqlmock.NewRows([]string{
 		"id", "artist_id", "album_id", "title", "slug", "duration_seconds", "track_number",
-		"explicit", "audio_url", "cover_url", "audio_media_id", "cover_media_id",
+		"explicit", "audio_url", "cover_url", "cover_key", "audio_media_id", "cover_media_id",
 		"play_count", "is_public", "status", "published_at", "created_at", "updated_at",
 	}).AddRow(
 		track1ID, artistID, nil, "Track 1", "track-1", 200, 1,
-		false, nil, nil, nil, nil,
+		false, nil, nil, nil, nil, nil,
 		int64(100), true, StatusPublished, &now, now, nil,
 	).AddRow(
 		track2ID, artistID, nil, "Track 2", "track-2", 180, 1,
-		true, nil, nil, nil, nil,
+		true, nil, nil, nil, nil, nil,
 		int64(50), true, StatusPublished, &now, now, nil,
 	)
 
@@ -127,15 +127,15 @@ func TestRepository_Create(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO tracks`)).
 		WithArgs(
 			artistID, &albumID, "New Track", "new-track", 240, &trackNum,
-			false, nil, nil, nil, nil, true, StatusPublished,
+			false, nil, nil, nil, nil, nil, true, StatusPublished,
 		).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "artist_id", "album_id", "title", "slug", "duration_seconds", "track_number",
-			"explicit", "audio_url", "cover_url", "audio_media_id", "cover_media_id",
+			"explicit", "audio_url", "cover_url", "cover_key", "audio_media_id", "cover_media_id",
 			"play_count", "is_public", "status", "published_at", "created_at", "updated_at",
 		}).AddRow(
 			trackID, artistID, &albumID, "New Track", "new-track", 240, 1,
-			false, nil, nil, nil, nil,
+			false, nil, nil, nil, nil, nil,
 			int64(0), true, StatusPublished, &now, now, nil,
 		))
 
@@ -159,11 +159,11 @@ func TestRepository_Create(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`FROM tracks WHERE id = $1`)).WithArgs(trackID).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "artist_id", "album_id", "title", "slug", "duration_seconds", "track_number",
-			"explicit", "audio_url", "cover_url", "audio_media_id", "cover_media_id",
+			"explicit", "audio_url", "cover_url", "cover_key", "audio_media_id", "cover_media_id",
 			"play_count", "is_public", "status", "published_at", "created_at", "updated_at",
 		}).AddRow(
 			trackID, artistID, &albumID, "New Track", "new-track", 240, 1,
-			false, nil, nil, nil, nil,
+			false, nil, nil, nil, nil, nil,
 			int64(0), true, StatusPublished, &now, now, nil,
 		))
 
@@ -209,10 +209,10 @@ func TestRepository_Update(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "artist_id", "album_id", "title", "slug",
 			"duration_seconds", "track_number", "explicit",
-			"audio_url", "cover_url", "audio_media_id", "cover_media_id",
+			"audio_url", "cover_url", "cover_key", "audio_media_id", "cover_media_id",
 			"play_count", "is_public", "status", "published_at", "created_at", "updated_at",
 		}).AddRow(trackID, nil, nil, "Original Title", "original-title",
-			240, 1, false, nil, nil, nil, nil,
+			240, 1, false, nil, nil, nil, nil, nil,
 			0, true, StatusPublished, &now, now, now))
 
 	// hydrate: listArtistsByTrack
@@ -241,10 +241,10 @@ func TestRepository_Update(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "artist_id", "album_id", "title", "slug",
 			"duration_seconds", "track_number", "explicit",
-			"audio_url", "cover_url", "audio_media_id", "cover_media_id",
+			"audio_url", "cover_url", "cover_key", "audio_media_id", "cover_media_id",
 			"play_count", "is_public", "status", "published_at", "created_at", "updated_at",
 		}).AddRow(trackID, nil, nil, title, "updated-title",
-			240, 1, explicit, nil, nil, nil, nil,
+			240, 1, explicit, nil, nil, nil, nil, nil,
 			0, true, StatusPublished, &now, now, now))
 
 	// Commit
@@ -256,10 +256,10 @@ func TestRepository_Update(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "artist_id", "album_id", "title", "slug",
 			"duration_seconds", "track_number", "explicit",
-			"audio_url", "cover_url", "audio_media_id", "cover_media_id",
+			"audio_url", "cover_url", "cover_key", "audio_media_id", "cover_media_id",
 			"play_count", "is_public", "status", "published_at", "created_at", "updated_at",
 		}).AddRow(trackID, nil, nil, title, "updated-title",
-			240, 1, explicit, nil, nil, nil, nil,
+			240, 1, explicit, nil, nil, nil, nil, nil,
 			0, true, StatusPublished, &now, now, now))
 
 	// hydrate: listArtistsByTrack
@@ -329,10 +329,10 @@ func TestRepository_Publish(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "artist_id", "album_id", "title", "slug",
 			"duration_seconds", "track_number", "explicit",
-			"audio_url", "cover_url", "audio_media_id", "cover_media_id",
+			"audio_url", "cover_url", "cover_key", "audio_media_id", "cover_media_id",
 			"play_count", "is_public", "status", "published_at", "created_at", "updated_at",
 		}).AddRow(trackID, artistID, nil, "Draft Track", "draft-track",
-			180, 1, false, nil, nil, nil, nil,
+			180, 1, false, nil, nil, nil, nil, nil,
 			int64(0), true, StatusPublished, &now, now, &now))
 
 	mock.ExpectQuery(regexp.QuoteMeta(`FROM track_artists ta`)).WithArgs(trackID).

@@ -57,6 +57,7 @@ type Track struct {
 
 	AudioURL *string `db:"audio_url"`
 	CoverURL *string `db:"cover_url"`
+	CoverKey *string `db:"cover_key"`
 
 	AudioMediaID *uuid.UUID `db:"audio_media_id"`
 	CoverMediaID *uuid.UUID `db:"cover_media_id"`

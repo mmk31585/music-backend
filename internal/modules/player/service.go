@@ -155,6 +155,8 @@ func (s *Service) BuildPlaybackResponse(track *PlaybackTrack) PlaybackTrackRespo
 		streamURL = "/api/v1/player/tracks/" + track.ID + "/stream"
 	}
 
+	coverURL := platformstorage.ResolveCoverURLPtr(context.Background(), s.storage, track.CoverKey, track.CoverURL)
+
 	return PlaybackTrackResponse{
 		ID:              track.ID,
 		Title:           track.Title,
@@ -162,7 +164,7 @@ func (s *Service) BuildPlaybackResponse(track *PlaybackTrack) PlaybackTrackRespo
 		ArtistName:      track.ArtistName,
 		AlbumID:         track.AlbumID,
 		AlbumTitle:      track.AlbumTitle,
-		CoverURL:        track.CoverURL,
+		CoverURL:        coverURL,
 		DurationSeconds: track.DurationSeconds,
 
 		StreamURL: streamURL,
@@ -172,6 +174,8 @@ func (s *Service) BuildPlaybackResponse(track *PlaybackTrack) PlaybackTrackRespo
 func (s *Service) BuildAdminPlaybackResponse(track *PlaybackTrack) PlaybackTrackResponse {
 	streamURL := "/api/v1/admin/player/tracks/" + track.ID + "/stream"
 
+	coverURL := platformstorage.ResolveCoverURLPtr(context.Background(), s.storage, track.CoverKey, track.CoverURL)
+
 	return PlaybackTrackResponse{
 		ID:              track.ID,
 		Title:           track.Title,
@@ -179,7 +183,7 @@ func (s *Service) BuildAdminPlaybackResponse(track *PlaybackTrack) PlaybackTrack
 		ArtistName:      track.ArtistName,
 		AlbumID:         track.AlbumID,
 		AlbumTitle:      track.AlbumTitle,
-		CoverURL:        track.CoverURL,
+		CoverURL:        coverURL,
 		DurationSeconds: track.DurationSeconds,
 
 		StreamURL: streamURL,

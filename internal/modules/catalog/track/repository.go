@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/mmk31585/music-backend/internal/modules/catalog/common"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -202,13 +203,14 @@ func (r *Repository) Create(ctx context.Context, req CreateRequest) (*Track, err
 			explicit,
 			audio_url,
 			cover_url,
+			cover_key,
 			audio_media_id,
 			cover_media_id,
 			is_public,
 			status,
 			published_at
 		)
-		VALUES (gen_random_uuid(),$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, CASE WHEN $13 = 'published' THEN NOW() ELSE NULL END)
+		VALUES (gen_random_uuid(),$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14, CASE WHEN $14 = 'published' THEN NOW() ELSE NULL END)
 		RETURNING
 			id,
 			artist_id,
@@ -220,6 +222,7 @@ func (r *Repository) Create(ctx context.Context, req CreateRequest) (*Track, err
 			explicit,
 			audio_url,
 			cover_url,
+			cover_key,
 			audio_media_id,
 			cover_media_id,
 			play_count,
@@ -237,7 +240,8 @@ func (r *Repository) Create(ctx context.Context, req CreateRequest) (*Track, err
 		req.TrackNumber,
 		explicit,
 		req.AudioURL,
-		req.CoverURL,
+		sanitizeCoverURLForDB(req.CoverURL),
+		extractCoverKeyForDB(req.CoverURL),
 		req.AudioMediaID,
 		req.CoverMediaID,
 		isPublic,
@@ -325,6 +329,7 @@ func (r *Repository) GetByID(ctx context.Context, id uuid.UUID) (*Track, error) 
 			explicit,
 			audio_url,
 			cover_url,
+			cover_key,
 			audio_media_id,
 			cover_media_id,
 			play_count,
@@ -364,6 +369,7 @@ func (r *Repository) Random(ctx context.Context, limit int) ([]Track, error) {
 			explicit,
 			audio_url,
 			cover_url,
+			cover_key,
 			audio_media_id,
 			cover_media_id,
 			play_count,
@@ -407,6 +413,7 @@ func (r *Repository) List(ctx context.Context, limit, offset int, publicOnly boo
 			t.explicit,
 			t.audio_url,
 			t.cover_url,
+			t.cover_key,
 			t.audio_media_id,
 			t.cover_media_id,
 			t.play_count,
@@ -559,7 +566,18 @@ func (r *Repository) Update(ctx context.Context, id uuid.UUID, req UpdateRequest
 		addNullable("audio_url", *req.AudioURL)
 	}
 	if req.CoverURL != nil {
-		addNullable("cover_url", *req.CoverURL)
+		raw := ""
+		if *req.CoverURL != nil {
+			raw = **req.CoverURL
+		}
+		if k := platformstorage.ExtractCoverObjectKey(raw); k != "" {
+			addNullable("cover_key", k)
+			addNullable("cover_url", "")
+		} else if platformstorage.IsPresignedURL(raw) {
+			addNullable("cover_url", "")
+		} else {
+			addNullable("cover_url", raw)
+		}
 	}
 	if req.AudioMediaID != nil {
 		addNullable("audio_media_id", *req.AudioMediaID)
@@ -607,6 +625,7 @@ func (r *Repository) Update(ctx context.Context, id uuid.UUID, req UpdateRequest
 			explicit,
 			audio_url,
 			cover_url,
+			cover_key,
 			audio_media_id,
 			cover_media_id,
 			play_count,
@@ -1004,6 +1023,7 @@ func (r *Repository) Publish(ctx context.Context, id uuid.UUID) (*Track, error) 
 			explicit,
 			audio_url,
 			cover_url,
+			cover_key,
 			audio_media_id,
 			cover_media_id,
 			play_count,
@@ -1076,4 +1096,24 @@ func (r *Repository) FindOrCreateGenreIDsByNames(ctx context.Context, names []st
 	}
 
 	return ids, nil
+}
+
+func extractCoverKeyForDB(raw *string) *string {
+	if raw == nil || *raw == "" {
+		return nil
+	}
+	if key := platformstorage.ExtractCoverObjectKey(*raw); key != "" {
+		return &key
+	}
+	return nil
+}
+
+func sanitizeCoverURLForDB(raw *string) *string {
+	if raw == nil || *raw == "" {
+		return nil
+	}
+	if platformstorage.ExtractCoverObjectKey(*raw) != "" || platformstorage.IsPresignedURL(*raw) {
+		return nil
+	}
+	return raw
 }

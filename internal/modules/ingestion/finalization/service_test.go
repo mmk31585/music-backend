@@ -167,7 +167,7 @@ func TestFinalize_ArtistLink(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"slug"}))
 
 	mock.ExpectQuery(`INSERT INTO tracks`).
-		WithArgs("550e8400-e29b-41d4-a716-446655440000", nil, "Test Track", "test-track", 180, 1, false, "/storage/catalog-audio/550e8400-e29b-41d4-a716-446655440000/draft-1-file.mp3", "").
+		WithArgs("550e8400-e29b-41d4-a716-446655440000", nil, "Test Track", "test-track", 180, 1, false, "/storage/catalog-audio/550e8400-e29b-41d4-a716-446655440000/draft-1-file.mp3", nil, nil).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("660e8400-e29b-41d4-a716-446655440001"))
 
 	mock.ExpectExec(`INSERT INTO track_artists`).
@@ -216,11 +216,11 @@ func TestFinalize_CreateArtistAndAlbum(t *testing.T) {
 	mock.ExpectBegin()
 
 	mock.ExpectQuery(`INSERT INTO artists`).
-		WithArgs("New Artist", "new-artist", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WithArgs("New Artist", "new-artist", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("aa0e8400-e29b-41d4-a716-446655440000"))
 
 	mock.ExpectQuery(`INSERT INTO albums`).
-		WithArgs("aa0e8400-e29b-41d4-a716-446655440000", "New Album", "new-album", sqlmock.AnyArg(), sqlmock.AnyArg(), "album").
+		WithArgs("aa0e8400-e29b-41d4-a716-446655440000", "New Album", "new-album", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "album").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("bb0e8400-e29b-41d4-a716-446655440001"))
 
 	mock.ExpectExec(`INSERT INTO album_artists`).
@@ -236,7 +236,7 @@ func TestFinalize_CreateArtistAndAlbum(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"slug"}))
 
 	mock.ExpectQuery(`INSERT INTO tracks`).
-		WithArgs("aa0e8400-e29b-41d4-a716-446655440000", sqlmock.AnyArg(), "New Track", "new-track", 240, 1, true, "/storage/catalog-audio/aa0e8400-e29b-41d4-a716-446655440000/draft-2-file.mp3", "").
+		WithArgs("aa0e8400-e29b-41d4-a716-446655440000", sqlmock.AnyArg(), "New Track", "new-track", 240, 1, true, "/storage/catalog-audio/aa0e8400-e29b-41d4-a716-446655440000/draft-2-file.mp3", nil, nil).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("ee0e8400-e29b-41d4-a716-446655440004"))
 
 	mock.ExpectExec(`INSERT INTO track_artists`).
@@ -456,7 +456,7 @@ func TestFinalize_SlugCollisionAndPersianLyricsAndCoverNoSelfCopy(t *testing.T) 
 		WillReturnRows(sqlmock.NewRows([]string{"slug"}).AddRow("test-track"))
 
 	mock.ExpectQuery(`INSERT INTO tracks \(.*status, published_at.*\) VALUES \(.*, TRUE, 'published', NOW\(\)\)`).
-		WithArgs("550e8400-e29b-41d4-a716-446655440000", nil, "Test Track", "test-track-2", 180, 1, false, sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WithArgs("550e8400-e29b-41d4-a716-446655440000", nil, "Test Track", "test-track-2", 180, 1, false, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("660e8400-e29b-41d4-a716-446655440001"))
 
 	mock.ExpectExec(`INSERT INTO track_artists`).

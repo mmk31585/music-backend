@@ -555,6 +555,7 @@ func (c *Container) buildCatalog() {
 
 	trackRepo := track.NewRepository(c.SQLX)
 	c.TrackService = track.NewService(trackRepo)
+	c.TrackService.SetStorage(c.Storage)
 	c.TrackHandler = track.NewHandler(c.TrackService)
 
 	statsRepo := stats.NewRepository(c.SQLX)

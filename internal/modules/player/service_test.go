@@ -99,8 +99,8 @@ func TestGetAdminPlaybackTrack_AllowsPrivateTrack(t *testing.T) {
 		WithArgs(trackID).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "title", "artist_id", "artist_name", "album_id", "album_title",
-			"audio_url", "cover_url", "duration_seconds", "is_public", "created_at",
-		}).AddRow(trackID, "Private Song", "", "", "", nil, "catalog-audio/a.mp3", "", nil, false, now))
+			"audio_url", "cover_url", "cover_key", "duration_seconds", "is_public", "created_at",
+		}).AddRow(trackID, "Private Song", "", "", "", nil, "catalog-audio/a.mp3", "", "", nil, false, now))
 
 	track, err := svc.GetAdminPlaybackTrack(context.Background(), trackID)
 	require.NoError(t, err)
@@ -148,8 +148,8 @@ func TestStreamTrack_RedirectModeReturns302(t *testing.T) {
 		WithArgs(trackID).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "title", "artist_id", "artist_name", "album_id", "album_title",
-			"audio_url", "cover_url", "duration_seconds", "is_public", "created_at",
-		}).AddRow(trackID, "Public Song", "", "", "", nil, "catalog-audio/a.mp3", "", nil, true, now))
+			"audio_url", "cover_url", "cover_key", "duration_seconds", "is_public", "created_at",
+		}).AddRow(trackID, "Public Song", "", "", "", nil, "catalog-audio/a.mp3", "", "", nil, true, now))
 
 	repo := NewRepository(sqlx.NewDb(db, "pgx"))
 	svc := NewService(repo, &stubStorage{url: "https://presigned.example.com/a.mp3"}, nil, zap.NewNop(), "redirect")

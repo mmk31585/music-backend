@@ -33,7 +33,8 @@ func (r *Repository) GetTrackForPlayback(ctx context.Context, id string) (*Playb
 		       COALESCE(t.album_id::text, '') AS album_id,
 		       al.title AS album_title,
 		       COALESCE(t.audio_url, '') AS audio_url,  
-		       COALESCE(t.cover_url, '') AS cover_url,   
+		       COALESCE(t.cover_url, '') AS cover_url,
+		       COALESCE(t.cover_key, al.cover_key, '') AS cover_key,
 		       t.duration_seconds,
 		       COALESCE(t.is_public, true) AS is_public,
 		       t.created_at
@@ -55,6 +56,7 @@ func (r *Repository) GetTrackForPlayback(ctx context.Context, id string) (*Playb
 		&track.AlbumTitle,
 		&track.AudioURL,
 		&track.CoverURL,
+		&track.CoverKey,
 		&track.DurationSeconds,
 		&track.IsPublic,
 		&track.CreatedAt,

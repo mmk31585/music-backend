@@ -11,6 +11,7 @@ type PlaybackTrack struct {
 	AlbumTitle      *string    `json:"albumTitle,omitempty" db:"album_title"`
 	AudioURL        string     `json:"audioUrl" db:"audio_url"`
 	CoverURL        *string    `json:"coverUrl,omitempty" db:"cover_url"`
+	CoverKey        *string    `json:"-" db:"cover_key"`
 	DurationSeconds *int       `json:"durationSeconds,omitempty" db:"duration_seconds"`
 	IsPublic        bool       `json:"isPublic" db:"is_public"`
 	CreatedAt       *time.Time `json:"createdAt,omitempty" db:"created_at"`
