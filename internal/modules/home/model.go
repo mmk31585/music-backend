@@ -61,6 +61,7 @@ type TrackCard struct {
 	CoverSmall  *string    `json:"cover_small,omitempty" db:"cover_small"`
 	CoverMedium *string    `json:"cover_medium,omitempty" db:"cover_medium"`
 	CoverLarge  *string    `json:"cover_large,omitempty" db:"cover_large"`
+	CoverKey    *string    `json:"-" db:"cover_key"`
 	DurationMs  *int       `json:"duration_ms,omitempty" db:"duration_ms"`
 	PublishedAt *time.Time `json:"published_at,omitempty" db:"published_at"`
 	Playable    bool       `json:"playable" db:"-"`

@@ -80,6 +80,7 @@ func (r *Repository) Discoverable(ctx context.Context, limit, offset int) ([]Tra
 			t.album_id,
 			al.title AS album_title,
 			COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url) AS cover_small,
+			COALESCE(NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')) AS cover_key,
 			t.duration_seconds * 1000 AS duration_ms,
 			t.published_at
 		FROM tracks t
@@ -129,6 +130,7 @@ func (r *Repository) PlayableBy(ctx context.Context, userID string, limit, offse
 			t.album_id,
 			al.title AS album_title,
 			COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url) AS cover_small,
+			COALESCE(NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')) AS cover_key,
 			t.duration_seconds * 1000 AS duration_ms,
 			t.published_at
 		FROM tracks t
@@ -202,6 +204,7 @@ func (r *Repository) BatchLookup(ctx context.Context, ids []string) ([]LookupRes
 			t.album_id,
 			al.title AS album_title,
 			COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url) AS cover_small,
+			COALESCE(NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')) AS cover_key,
 			t.duration_seconds * 1000 AS duration_ms,
 			t.published_at,
 			t.status,
@@ -279,6 +282,7 @@ const newReleasesQuery = `
 		t.album_id,
 		al.title AS album_title,
 		COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url) AS cover_small,
+		COALESCE(NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')) AS cover_key,
 		t.duration_seconds * 1000 AS duration_ms,
 		t.published_at
 	FROM tracks t
@@ -372,6 +376,7 @@ func (r *Repository) Popular(ctx context.Context, limit int) ([]TrackCard, error
 			t.album_id,
 			al.title AS album_title,
 			COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url) AS cover_small,
+			COALESCE(NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')) AS cover_key,
 			t.duration_seconds * 1000 AS duration_ms,
 			t.published_at
 		FROM tracks t
@@ -773,6 +778,7 @@ func (r *Repository) GetUserRecentTracks(
 			t.album_id,
 			al.title AS album_title,
 			COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url) AS cover_small,
+			COALESCE(NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')) AS cover_key,
 			t.duration_seconds * 1000 AS duration_ms,
 			t.published_at
 		FROM user_recent_tracks urt

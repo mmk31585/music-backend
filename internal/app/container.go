@@ -570,19 +570,19 @@ func (c *Container) buildBrowse() {
 
 func (c *Container) buildHome(a *App) {
 	homeRepo := home.NewRepository(c.SQLX)
-	c.HomeService = home.NewService(homeRepo, a.Config.Auth.HomeNewReleasesWindowDays, a.Config.Auth.HomeFeaturedLiveCap, c.Bus, a.Logger)
+	c.HomeService = home.NewService(homeRepo, a.Config.Auth.HomeNewReleasesWindowDays, a.Config.Auth.HomeFeaturedLiveCap, c.Bus, a.Logger).WithStorage(c.Storage)
 	c.HomeHandler = home.NewHandler(c.HomeService, a.Validator)
 }
 
 func (c *Container) buildFeatured(a *App) {
 	featuredRepo := home.NewRepository(c.SQLX)
-	c.FeaturedService = home.NewService(featuredRepo, a.Config.Auth.HomeNewReleasesWindowDays, a.Config.Auth.HomeFeaturedLiveCap, c.Bus, a.Logger)
+	c.FeaturedService = home.NewService(featuredRepo, a.Config.Auth.HomeNewReleasesWindowDays, a.Config.Auth.HomeFeaturedLiveCap, c.Bus, a.Logger).WithStorage(c.Storage)
 	c.FeaturedHandler = home.NewHandler(c.FeaturedService, a.Validator)
 }
 
 func (c *Container) buildPlayback(a *App) {
 	playbackRepo := home.NewRepository(c.SQLX)
-	c.PlaybackService = home.NewService(playbackRepo, a.Config.Auth.HomeNewReleasesWindowDays, a.Config.Auth.HomeFeaturedLiveCap, c.Bus, a.Logger)
+	c.PlaybackService = home.NewService(playbackRepo, a.Config.Auth.HomeNewReleasesWindowDays, a.Config.Auth.HomeFeaturedLiveCap, c.Bus, a.Logger).WithStorage(c.Storage)
 	c.PlaybackHandler = home.NewHandler(c.PlaybackService, a.Validator)
 }
 

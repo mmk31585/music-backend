@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
 	"github.com/mmk31585/music-backend/internal/platform/events"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 	"go.uber.org/zap"
 )
 
@@ -39,6 +40,7 @@ type Service struct {
 	liveCap    int
 	publisher  events.Publisher
 	log        *zap.Logger
+	storage    platformstorage.Storage
 
 	playbackCfg PlaybackEventConfig
 	rateLimiter *rateLimiter
@@ -57,6 +59,35 @@ func NewService(repo RepositoryInterface, windowDays int, liveCap int, publisher
 	}
 }
 
+// WithStorage attaches a storage provider so home track cards re-sign cover_key
+// on every read instead of returning expiring presigned URLs from the DB.
+func (s *Service) WithStorage(st platformstorage.Storage) *Service {
+	s.storage = st
+	return s
+}
+
+func (s *Service) resolveCardCover(ctx context.Context, card *TrackCard) {
+	if s.storage == nil || card == nil {
+		return
+	}
+	card.CoverSmall = platformstorage.ResolveCoverURLPtr(ctx, s.storage, card.CoverKey, card.CoverSmall)
+	if card.CoverMedium != nil {
+		card.CoverMedium = platformstorage.ResolveCoverURLPtr(ctx, s.storage, card.CoverKey, card.CoverMedium)
+	}
+	if card.CoverLarge != nil {
+		card.CoverLarge = platformstorage.ResolveCoverURLPtr(ctx, s.storage, card.CoverKey, card.CoverLarge)
+	}
+}
+
+func (s *Service) resolveCards(ctx context.Context, cards []TrackCard) {
+	if s.storage == nil {
+		return
+	}
+	for i := range cards {
+		s.resolveCardCover(ctx, &cards[i])
+	}
+}
+
 var _ ServiceInterface = (*Service)(nil)
 
 func (s *Service) Discoverable(ctx context.Context, limit, offset int) ([]TrackCard, error) {
@@ -64,6 +95,7 @@ func (s *Service) Discoverable(ctx context.Context, limit, offset int) ([]TrackC
 	if err != nil {
 		return nil, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not list tracks", nil)
 	}
+	s.resolveCards(ctx, cards)
 	return cards, nil
 }
 
@@ -72,6 +104,7 @@ func (s *Service) PlayableBy(ctx context.Context, userID string, limit, offset i
 	if err != nil {
 		return nil, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not list tracks", nil)
 	}
+	s.resolveCards(ctx, cards)
 	return cards, nil
 }
 
@@ -82,7 +115,16 @@ func (s *Service) BatchLookup(ctx context.Context, ids []string) ([]LookupResult
 	if len(ids) > MaxIDs {
 		return nil, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "too many track IDs (max 50)", nil)
 	}
-	return s.repo.BatchLookup(ctx, ids)
+	results, err := s.repo.BatchLookup(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range results {
+		if results[i].Card != nil {
+			s.resolveCardCover(ctx, results[i].Card)
+		}
+	}
+	return results, nil
 }
 
 func (s *Service) NewReleases(ctx context.Context, limit int, cursor string, scope string) ([]TrackCardResponse, bool, string, error) {
@@ -127,8 +169,9 @@ func (s *Service) NewReleases(ctx context.Context, limit int, cursor string, sco
 	}
 
 	responses := make([]TrackCardResponse, 0, len(cards))
-	for _, c := range cards {
-		responses = append(responses, toCardResponse(&c))
+	for i := range cards {
+		s.resolveCardCover(ctx, &cards[i])
+		responses = append(responses, toCardResponse(&cards[i]))
 	}
 
 	return responses, hasMore, nextCursor, nil
@@ -446,9 +489,10 @@ func (s *Service) GetPopular(ctx context.Context, limit int) ([]TrackCardRespons
 	}
 
 	responses := make([]TrackCardResponse, 0, len(cards))
-	for _, c := range cards {
-		c.Playable = true
-		responses = append(responses, toCardResponse(&c))
+	for i := range cards {
+		cards[i].Playable = true
+		s.resolveCardCover(ctx, &cards[i])
+		responses = append(responses, toCardResponse(&cards[i]))
 	}
 
 	return responses, nil
@@ -484,8 +528,9 @@ func (s *Service) GetRecentlyPlayed(ctx context.Context, userID string, limit in
 	}
 
 	responses := make([]TrackCardResponse, 0, len(cards))
-	for _, c := range cards {
-		responses = append(responses, toCardResponse(&c))
+	for i := range cards {
+		s.resolveCardCover(ctx, &cards[i])
+		responses = append(responses, toCardResponse(&cards[i]))
 	}
 
 	return responses, hasMore, nextCursor, nil
@@ -513,6 +558,7 @@ func (s *Service) trackCardByID(ctx context.Context, trackID string) (*TrackCard
 	if len(results) == 0 || results[0].Card == nil {
 		return nil, errors.New("track not found")
 	}
+	s.resolveCardCover(ctx, results[0].Card)
 	return results[0].Card, nil
 }
 
