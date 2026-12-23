@@ -61,6 +61,7 @@ type AlbumItem struct {
 	Title       string     `db:"title" json:"title"`
 	Slug        string     `db:"slug" json:"slug"`
 	CoverURL    *string    `db:"cover_url" json:"cover_url"`
+	CoverKey    *string    `db:"cover_key" json:"-"`
 	ReleaseDate *time.Time `db:"release_date" json:"release_date"`
 	AlbumType   string     `db:"album_type" json:"album_type"`
 	TrackCount  int64      `db:"track_count" json:"track_count"`
@@ -74,6 +75,7 @@ type ArtistItem struct {
 	Name             string    `db:"name" json:"name"`
 	Slug             string    `db:"slug" json:"slug"`
 	ImageURL         *string   `db:"image_url" json:"image_url"`
+	ImageKey         *string   `db:"image_key" json:"-"`
 	Country          *string   `db:"country" json:"country"`
 	IsVerified       bool      `db:"is_verified" json:"is_verified"`
 	MonthlyListeners int64     `db:"monthly_listeners" json:"monthly_listeners"`

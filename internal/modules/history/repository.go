@@ -40,10 +40,12 @@ func (r *Repository) ListByUser(
 			COALESCE(t.title, '') AS track_title,
 			t.duration_seconds AS track_duration,
 			COALESCE(t.cover_url, '') AS track_cover_url,
+			COALESCE(NULLIF(t.cover_key, ''), NULLIF(al.cover_key, ''), '') AS track_cover_key,
 			COALESCE(t.audio_url, '') AS track_audio_url,
 			COALESCE(a.name, ar_direct.name, '') AS artist_name
 		FROM listening_history lh
 		INNER JOIN tracks t ON t.id = lh.track_id
+		LEFT JOIN albums al ON al.id = t.album_id
 		LEFT JOIN track_artists ta ON ta.track_id = t.id AND ta.role = 'primary'
 		LEFT JOIN artists a ON a.id = ta.artist_id
 		LEFT JOIN artists ar_direct ON ar_direct.id = t.artist_id

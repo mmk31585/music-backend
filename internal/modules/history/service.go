@@ -38,6 +38,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/mmk31585/music-backend/internal/platform/events"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 )
 
 var (
@@ -54,10 +55,16 @@ const (
 type Service struct {
 	repo      *Repository
 	publisher events.Publisher
+	storage   platformstorage.Storage
 }
 
 func NewService(repo *Repository) *Service {
 	return &Service{repo: repo}
+}
+
+// SetStorage wires object storage so track_cover_key values are signed at read time.
+func (s *Service) SetStorage(st platformstorage.Storage) {
+	s.storage = st
 }
 
 func NewServiceWithPublisher(repo *Repository, publisher events.Publisher) *Service {
@@ -86,6 +93,10 @@ func (s *Service) GetHistory(
 	hasMore := len(items) > limit
 	if hasMore {
 		items = items[:limit]
+	}
+
+	for i := range items {
+		items[i].TrackCoverURL = platformstorage.ResolveCoverURL(ctx, s.storage, items[i].TrackCoverKey, items[i].TrackCoverURL)
 	}
 
 	pagination := PaginationResponse{

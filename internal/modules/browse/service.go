@@ -9,16 +9,38 @@ import (
 
 	"github.com/google/uuid"
 	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 )
 
 // Service orchestrates browse and exploration use cases.
 type Service struct {
-	repo RepositoryInterface
+	repo    RepositoryInterface
+	storage platformstorage.Storage
 }
 
 // NewService creates a new browse Service.
 func NewService(repo RepositoryInterface) *Service {
 	return &Service{repo: repo}
+}
+
+// SetStorage wires object storage so album cover_key and artist image_key
+// are signed into fresh URLs at read time.
+func (s *Service) SetStorage(st platformstorage.Storage) {
+	s.storage = st
+}
+
+func (s *Service) resolveAlbums(ctx context.Context, items []AlbumItem) []AlbumItem {
+	for i := range items {
+		items[i].CoverURL = platformstorage.ResolveCoverURLPtr(ctx, s.storage, items[i].CoverKey, items[i].CoverURL)
+	}
+	return items
+}
+
+func (s *Service) resolveArtists(ctx context.Context, items []ArtistItem) []ArtistItem {
+	for i := range items {
+		items[i].ImageURL = platformstorage.ResolveCoverURLPtr(ctx, s.storage, items[i].ImageKey, items[i].ImageURL)
+	}
+	return items
 }
 
 // GetOverview returns the browse overview payload.
@@ -64,9 +86,9 @@ func (s *Service) GetOverview(ctx context.Context) (*OverviewResponse, error) {
 		Genres:         genres,
 		Decades:        buildDecades(years),
 		Years:          years,
-		PopularAlbums:  popularAlbums,
-		NewReleases:    newReleases,
-		PopularArtists: popularArtists,
+		PopularAlbums:  s.resolveAlbums(ctx, popularAlbums),
+		NewReleases:    s.resolveAlbums(ctx, newReleases),
+		PopularArtists: s.resolveArtists(ctx, popularArtists),
 	}, nil
 }
 
@@ -114,7 +136,7 @@ func (s *Service) ListAlbums(ctx context.Context, filter AlbumFilter) (*PageResp
 	}
 
 	return &PageResponse[AlbumItem]{
-		Items:   items,
+		Items:   s.resolveAlbums(ctx, items),
 		Total:   total,
 		Limit:   filter.Limit,
 		Offset:  filter.Offset,
@@ -141,7 +163,7 @@ func (s *Service) ListArtists(ctx context.Context, filter ArtistFilter) (*PageRe
 	}
 
 	return &PageResponse[ArtistItem]{
-		Items:   items,
+		Items:   s.resolveArtists(ctx, items),
 		Total:   total,
 		Limit:   filter.Limit,
 		Offset:  filter.Offset,

@@ -566,6 +566,7 @@ func (c *Container) buildBrowse() {
 	browseRepo := browse.NewRepository(c.SQLX)
 	c.BrowseService = browse.NewService(browseRepo)
 	c.BrowseHandler = browse.NewHandler(c.BrowseService)
+	c.BrowseService.SetStorage(c.Storage)
 }
 
 func (c *Container) buildHome(a *App) {
@@ -666,6 +667,7 @@ func (c *Container) buildHistory() {
 	historyRepo := history.NewRepository(c.SQLX)
 	c.HistoryService = history.NewServiceWithPublisher(historyRepo, c.Bus)
 	c.HistoryHandler = history.NewHandler(c.HistoryService)
+	c.HistoryService.SetStorage(c.Storage)
 }
 
 func (c *Container) buildTasteProfile(a *App) {
