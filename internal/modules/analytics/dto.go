@@ -62,11 +62,27 @@ type HomeAnalyticsBatchResponse struct {
 }
 
 
+type TopTrackStat struct {
+	TrackID         string `json:"track_id" db:"track_id"`
+	Title           string `json:"title" db:"title"`
+	ArtistName      string `json:"artist_name" db:"artist_name"`
+	DurationSeconds int    `json:"duration_seconds" db:"duration_seconds"`
+	PlayCount       int    `json:"play_count" db:"play_count"`
+	UniqueListeners int    `json:"unique_listeners" db:"unique_listeners"`
+	CompletedCount  int    `json:"completed_count" db:"completed_count"`
+}
+
 type OverviewResponse struct {
-	TotalTracks    int     `json:"total_tracks"`
-	TotalUsers     int     `json:"total_users"`
-	TotalAlbums    int     `json:"total_albums"`
-	TotalPlays     int     `json:"total_plays"`
-	ActiveUsers24h int     `json:"active_users_last_24h"`
-	StorageUsedMB  float64 `json:"storage_used_mb"`
+	TotalTracks     int            `json:"total_tracks"`
+	TotalUsers      int            `json:"total_users"`
+	TotalAlbums     int            `json:"total_albums"`
+	TotalPlays      int            `json:"total_plays"`
+	CompletedPlays  int            `json:"completed_plays"`
+	TotalLikes      int            `json:"total_likes"`
+	TotalPlaylists  int            `json:"total_playlists"`
+	ActiveUsers24h  int            `json:"active_users_last_24h"`
+	ActiveUsers7d   int            `json:"active_users_last_7d"`
+	ActiveUsers30d  int            `json:"active_users_last_30d"`
+	StorageUsedMB   float64        `json:"storage_used_mb"`
+	TopTracks       []TopTrackStat `json:"top_tracks"`
 }

@@ -315,23 +315,39 @@ func rollback(tx *sqlx.Tx) {
 }
 
 type Overview struct {
-	TotalTracks    int     `db:"total_tracks"`
-	TotalUsers     int     `db:"total_users"`
-	TotalAlbums    int     `db:"total_albums"`
-	TotalPlays     int     `db:"total_plays"`
-	ActiveUsers24h int     `db:"active_users_last_24h"`
-	StorageUsedMB  float64 `db:"storage_used_mb"`
+	TotalTracks    int            `db:"total_tracks"`
+	TotalUsers     int            `db:"total_users"`
+	TotalAlbums    int            `db:"total_albums"`
+	TotalPlays     int            `db:"total_plays"`
+	CompletedPlays int            `db:"completed_plays"`
+	TotalLikes     int            `db:"total_likes"`
+	TotalPlaylists int            `db:"total_playlists"`
+	ActiveUsers24h int            `db:"active_users_last_24h"`
+	ActiveUsers7d  int            `db:"active_users_last_7d"`
+	ActiveUsers30d int            `db:"active_users_last_30d"`
+	StorageUsedMB  float64        `db:"storage_used_mb"`
+	TopTracks      []TopTrackStat `db:"-"`
 }
 
 // ToOverviewResponse converts this DB overview to the response DTO.
 func (ov Overview) ToOverviewResponse() OverviewResponse {
+	top := ov.TopTracks
+	if top == nil {
+		top = []TopTrackStat{}
+	}
 	return OverviewResponse{
 		TotalTracks:    ov.TotalTracks,
 		TotalUsers:     ov.TotalUsers,
 		TotalAlbums:    ov.TotalAlbums,
 		TotalPlays:     ov.TotalPlays,
+		CompletedPlays: ov.CompletedPlays,
+		TotalLikes:     ov.TotalLikes,
+		TotalPlaylists: ov.TotalPlaylists,
 		ActiveUsers24h: ov.ActiveUsers24h,
+		ActiveUsers7d:  ov.ActiveUsers7d,
+		ActiveUsers30d: ov.ActiveUsers30d,
 		StorageUsedMB:  ov.StorageUsedMB,
+		TopTracks:      top,
 	}
 }
 
@@ -342,11 +358,23 @@ func (r *Repository) GetOverview(ctx context.Context) (Overview, error) {
 			(SELECT COUNT(*) FROM tracks) AS total_tracks,
 			(SELECT COUNT(*) FROM users) AS total_users,
 			(SELECT COUNT(*) FROM albums) AS total_albums,
+			(SELECT COUNT(*) FROM liked_tracks) AS total_likes,
+			(SELECT COUNT(*) FROM playlists) AS total_playlists,
 			COALESCE((
 				SELECT COUNT(DISTINCT user_id)
 				FROM listening_history
 				WHERE played_at >= NOW() - INTERVAL '24 hours'
 			), 0) AS active_users_last_24h,
+			COALESCE((
+				SELECT COUNT(DISTINCT user_id)
+				FROM listening_history
+				WHERE played_at >= NOW() - INTERVAL '7 days'
+			), 0) AS active_users_last_7d,
+			COALESCE((
+				SELECT COUNT(DISTINCT user_id)
+				FROM listening_history
+				WHERE played_at >= NOW() - INTERVAL '30 days'
+			), 0) AS active_users_last_30d,
 			COALESCE((
 				SELECT SUM(file_size)::numeric / 1048576.0
 				FROM media_assets
@@ -357,10 +385,32 @@ func (r *Repository) GetOverview(ctx context.Context) (Overview, error) {
 		return Overview{}, err
 	}
 
-	// TotalPlays — get count from the partitioned listening_history table
+	// Total & completed plays from listening_history (single source of truth).
 	err = r.db.GetContext(ctx, &ov.TotalPlays, `SELECT COUNT(*) FROM listening_history`)
 	if err != nil {
 		return Overview{}, err
+	}
+	_ = r.db.GetContext(ctx, &ov.CompletedPlays, `SELECT COUNT(*) FROM listening_history WHERE completed = TRUE`)
+
+	// Top tracks aggregated directly from listening_history so play_count matches overview.total_plays.
+	var top []TopTrackStat
+	if err := r.db.SelectContext(ctx, &top, `
+		SELECT
+			t.id::text AS track_id,
+			t.title,
+			COALESCE(a.name, '') AS artist_name,
+			COALESCE(t.duration_seconds, 0) AS duration_seconds,
+			COUNT(lh.id)::int AS play_count,
+			COUNT(DISTINCT lh.user_id)::int AS unique_listeners,
+			COUNT(lh.id) FILTER (WHERE lh.completed = TRUE)::int AS completed_count
+		FROM tracks t
+		LEFT JOIN artists a ON a.id = t.artist_id
+		LEFT JOIN listening_history lh ON lh.track_id = t.id
+		GROUP BY t.id, t.title, a.name, t.duration_seconds
+		ORDER BY play_count DESC, unique_listeners DESC, t.title ASC
+		LIMIT 10
+	`); err == nil {
+		ov.TopTracks = top
 	}
 
 	return ov, nil
