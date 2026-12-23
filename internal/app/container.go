@@ -789,7 +789,7 @@ func (c *Container) buildSearch(a *App) {
 	}
 
 	searchRepo := search.NewRepository(c.SQLX)
-	c.SearchService = search.NewService(osClient, searchRepo)
+	c.SearchService = search.NewService(osClient, searchRepo).WithStorage(c.Storage)
 	c.SearchHandler = search.NewHandler(c.SearchService)
 }
 

@@ -9,15 +9,42 @@ import (
 	"strings"
 
 	opensearch "github.com/opensearch-project/opensearch-go"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 )
 
 type Service struct {
-	client *opensearch.Client
-	repo   *Repository
+	client  *opensearch.Client
+	repo    *Repository
+	storage platformstorage.Storage
 }
 
 func NewService(client *opensearch.Client, repo *Repository) *Service {
 	return &Service{client: client, repo: repo}
+}
+
+// WithStorage attaches a storage provider so search results re-sign cover_key/
+// image_key at read time instead of returning expired presigned S3 URLs.
+func (s *Service) WithStorage(st platformstorage.Storage) *Service {
+	s.storage = st
+	return s
+}
+
+func (s *Service) resolveResponseCovers(ctx context.Context, resp *SearchResponse) {
+	if s.storage == nil || resp == nil {
+		return
+	}
+	for i := range resp.Tracks {
+		resp.Tracks[i].CoverURL = platformstorage.ResolveCoverURLPtr(ctx, s.storage, resp.Tracks[i].CoverKey, resp.Tracks[i].CoverURL)
+	}
+	for i := range resp.Albums {
+		resp.Albums[i].CoverURL = platformstorage.ResolveCoverURLPtr(ctx, s.storage, resp.Albums[i].CoverKey, resp.Albums[i].CoverURL)
+	}
+	for i := range resp.Artists {
+		resp.Artists[i].CoverURL = platformstorage.ResolveCoverURLPtr(ctx, s.storage, resp.Artists[i].ImageKey, resp.Artists[i].CoverURL)
+	}
+	for i := range resp.Playlists {
+		resp.Playlists[i].CoverURL = platformstorage.ResolveCoverURLPtr(ctx, s.storage, nil, resp.Playlists[i].CoverURL)
+	}
 }
 
 func (s *Service) Search(ctx context.Context, query string, limit int, genre string) (*SearchResponse, error) {
@@ -77,6 +104,8 @@ func (s *Service) Search(ctx context.Context, query string, limit int, genre str
 	if resp.Playlists == nil {
 		resp.Playlists = []PlaylistResult{}
 	}
+
+	s.resolveResponseCovers(ctx, resp)
 
 	return resp, nil
 }

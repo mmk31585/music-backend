@@ -23,6 +23,7 @@ type trackScanRow struct {
 	ArtistID        *string         `db:"artist_id"`
 	AlbumID         *string         `db:"album_id"`
 	CoverURL        *string         `db:"cover_url"`
+	CoverKey        *string         `db:"cover_key"`
 	AudioURL        *string         `db:"audio_url"`
 	DurationSeconds int             `db:"duration_seconds"`
 	TrackNumber     *int            `db:"track_number"`
@@ -40,6 +41,7 @@ type albumScanRow struct {
 	Slug        string          `db:"slug"`
 	ArtistID    *string         `db:"artist_id"`
 	CoverURL    *string         `db:"cover_url"`
+	CoverKey    *string         `db:"cover_key"`
 	ReleaseDate *string         `db:"release_date"`
 	ArtistsJSON json.RawMessage `db:"artists"`
 }
@@ -50,6 +52,7 @@ type artistScanRow struct {
 	Slug             string  `db:"slug"`
 	Bio              *string `db:"bio"`
 	ImageURL         *string `db:"image_url"`
+	ImageKey         *string `db:"image_key"`
 	IsVerified       bool    `db:"is_verified"`
 	MonthlyListeners int     `db:"monthly_listeners"`
 }
@@ -72,6 +75,7 @@ func (r *Repository) SearchTracks(ctx context.Context, query string, limit int) 
 			t.artist_id::text AS artist_id,
 			t.album_id::text AS album_id,
 			t.cover_url,
+			t.cover_key,
 			t.audio_url,
 			t.duration_seconds,
 			t.track_number,
@@ -127,6 +131,7 @@ func (r *Repository) SearchAlbums(ctx context.Context, query string, limit int) 
 			al.slug,
 			al.artist_id::text AS artist_id,
 			al.cover_url,
+			al.cover_key,
 			al.release_date::text AS release_date,
 			COALESCE(
 				(SELECT json_agg(jsonb_build_object(
@@ -164,6 +169,7 @@ func (r *Repository) SearchArtists(ctx context.Context, query string, limit int)
 			slug,
 			bio,
 			image_url,
+			image_key,
 			is_verified,
 			monthly_listeners
 		FROM artists
@@ -215,6 +221,7 @@ func (r *Repository) SearchTracksByIDs(ctx context.Context, ids []string) ([]Tra
 			t.artist_id::text AS artist_id,
 			t.album_id::text AS album_id,
 			t.cover_url,
+			t.cover_key,
 			t.audio_url,
 			t.duration_seconds,
 			t.track_number,
@@ -273,6 +280,7 @@ func (r *Repository) SearchAlbumsByIDs(ctx context.Context, ids []string) ([]Alb
 			al.slug,
 			al.artist_id::text AS artist_id,
 			al.cover_url,
+			al.cover_key,
 			al.release_date::text AS release_date,
 			COALESCE(
 				(SELECT json_agg(jsonb_build_object(
@@ -314,6 +322,7 @@ func (r *Repository) SearchArtistsByIDs(ctx context.Context, ids []string) ([]Ar
 			slug,
 			bio,
 			image_url,
+			image_key,
 			is_verified,
 			monthly_listeners
 		FROM artists
@@ -371,6 +380,7 @@ func toTrackResults(rows []trackScanRow) []TrackResult {
 			ArtistID:        row.ArtistID,
 			AlbumID:         row.AlbumID,
 			CoverURL:        row.CoverURL,
+			CoverKey:        row.CoverKey,
 			AudioURL:        row.AudioURL,
 			DurationSeconds: row.DurationSeconds,
 			TrackNumber:     row.TrackNumber,
@@ -405,6 +415,7 @@ func toAlbumResults(rows []albumScanRow) []AlbumResult {
 			Slug:        row.Slug,
 			ArtistID:    row.ArtistID,
 			CoverURL:    row.CoverURL,
+			CoverKey:    row.CoverKey,
 			ReleaseDate: row.ReleaseDate,
 		}
 		if len(row.ArtistsJSON) > 0 {
@@ -427,6 +438,7 @@ func toArtistResults(rows []artistScanRow) []ArtistResult {
 			Slug:             row.Slug,
 			Bio:              row.Bio,
 			CoverURL:         row.ImageURL,
+			ImageKey:         row.ImageKey,
 			IsVerified:       row.IsVerified,
 			MonthlyListeners: row.MonthlyListeners,
 		}

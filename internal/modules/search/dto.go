@@ -29,6 +29,7 @@ type TrackResult struct {
 	ArtistID        *string             `json:"artistId,omitempty" db:"artist_id"`
 	AlbumID         *string             `json:"albumId,omitempty" db:"album_id"`
 	CoverURL        *string             `json:"coverUrl,omitempty" db:"cover_url"`
+	CoverKey        *string             `json:"-" db:"cover_key"`
 	AudioURL        *string             `json:"audioUrl,omitempty" db:"audio_url"`
 	DurationSeconds int                 `json:"durationSeconds" db:"duration_seconds"`
 	TrackNumber     *int                `json:"trackNumber,omitempty" db:"track_number"`
@@ -46,6 +47,7 @@ type AlbumResult struct {
 	Slug        string              `json:"slug" db:"slug"`
 	ArtistID    *string             `json:"artistId,omitempty" db:"artist_id"`
 	CoverURL    *string             `json:"coverUrl,omitempty" db:"cover_url"`
+	CoverKey    *string             `json:"-" db:"cover_key"`
 	ReleaseDate *string             `json:"releaseDate,omitempty" db:"release_date"`
 	Artists     []TrackArtistResult `json:"artists,omitempty"`
 }
@@ -56,6 +58,7 @@ type ArtistResult struct {
 	Slug             string  `json:"slug" db:"slug"`
 	Bio              *string `json:"bio,omitempty" db:"bio"`
 	CoverURL         *string `json:"imageUrl,omitempty" db:"image_url"`
+	ImageKey         *string `json:"-" db:"image_key"`
 	IsVerified       bool    `json:"isVerified" db:"is_verified"`
 	MonthlyListeners int     `json:"monthlyListeners" db:"monthly_listeners"`
 }
