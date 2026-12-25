@@ -225,6 +225,9 @@ func (s *Service) searchSource(ctx context.Context, searchPrefix, source, query 
 }
 
 func (s *Service) Download(ctx context.Context, url, dir string) (*YtDlpEntry, string, error) {
+	if err := ValidateExternalURL(url); err != nil {
+		return nil, "", err
+	}
 	timestamp := strconv.FormatInt(time.Now().UnixMilli(), 36)
 
 	infoArgs := []string{
