@@ -46,7 +46,7 @@ func CORS(allowedOrigins []string, logger *zap.Logger) gin.HandlerFunc {
 				}
 			}
 			if logger != nil {
-				logger.Info("CORS preflight",
+				logger.Debug("CORS preflight",
 					zap.String("origin", origin),
 					zap.Bool("matched", matched),
 					zap.String("requested_headers", requestedHeaders),
