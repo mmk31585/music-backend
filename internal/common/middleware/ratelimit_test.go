@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -226,4 +228,45 @@ func TestRateLimitIP_GracefulDegradationOnRedisError(t *testing.T) {
 		w := makeRequest(r, "GET", "/test", "")
 		assert.Equal(t, http.StatusOK, w.Code, "request %d should pass despite Redis error", i+1)
 	}
+}
+
+func TestRateLimitIP_ConcurrentBurstAtomic(t *testing.T) {
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	gin.SetMode(gin.TestMode)
+
+	const limit = 5
+	const totalRequests = 40
+
+	r := gin.New()
+	r.Use(RateLimitIP(rdb, limit, time.Minute))
+	r.GET("/burst", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+	})
+
+	var okCount atomic.Int64
+	var blockedCount atomic.Int64
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+
+	for range totalRequests {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			w := makeRequest(r, "GET", "/burst", "203.0.113.10")
+			switch w.Code {
+			case http.StatusOK:
+				okCount.Add(1)
+			case http.StatusTooManyRequests:
+				blockedCount.Add(1)
+			}
+		}()
+	}
+
+	close(start)
+	wg.Wait()
+
+	assert.Equal(t, int64(limit), okCount.Load(), "exactly limit requests must succeed under concurrent burst")
+	assert.Equal(t, int64(totalRequests-limit), blockedCount.Load(), "remaining requests must be blocked with 429")
 }

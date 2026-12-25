@@ -18,7 +18,51 @@ import (
 
 const maxRateLimitBodyBytes = 64 * 1024 // 64 KiB cap for JSON body inspection
 
-// RateLimitIP applies a rate limit per client IP address.
+// atomicIncrScript atomically increments a rate-limit counter, sets its TTL on
+// first hit, and returns {current_count, pttl_ms}.
+// Using a single Lua script eliminates the GET/SET/INCR TOCTOU race and
+// reduces Redis round-trips from 3 to 1.
+var atomicIncrScript = redis.NewScript(`
+local current = redis.call('INCR', KEYS[1])
+if current == 1 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+end
+local pttl = redis.call('PTTL', KEYS[1])
+return {current, pttl}
+`)
+
+func checkAtomicRateLimit(c *gin.Context, rdb *redis.Client, key string, limit int, window time.Duration, setRetryAfter bool) bool {
+	res, err := atomicIncrScript.Run(c.Request.Context(), rdb, []string{key}, window.Milliseconds()).Int64Slice()
+	if err != nil || len(res) < 2 {
+		// On unexpected Redis error, allow request to avoid taking down API.
+		return true
+	}
+
+	count := int(res[0])
+	pttlMs := res[1]
+
+	if count > limit {
+		if setRetryAfter {
+			seconds := int((pttlMs + 999) / 1000)
+			if seconds <= 0 {
+				seconds = int(window.Seconds())
+			}
+			if seconds > 0 {
+				c.Header("Retry-After", strconv.Itoa(seconds))
+			}
+		}
+		c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
+			"success": false,
+			"code":    "RATE_LIMITED",
+			"message": "too many requests, try again later",
+		})
+		return false
+	}
+
+	return true
+}
+
+// RateLimitIP applies an atomic rate limit per client IP address.
 func RateLimitIP(rdb *redis.Client, requests int, window time.Duration) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if rdb == nil {
@@ -29,42 +73,14 @@ func RateLimitIP(rdb *redis.Client, requests int, window time.Duration) gin.Hand
 		// Use c.FullPath() to prevent bypass via varying :id values in routes
 		// that share the same route pattern (e.g., /api/v1/catalog/tracks/:id).
 		key := fmt.Sprintf("ratelimit:ip:%s:%s:%s", c.ClientIP(), c.Request.Method, c.FullPath())
-		count, err := rdb.Get(c.Request.Context(), key).Int()
-		if err == redis.Nil {
-			rdb.Set(c.Request.Context(), key, 1, window)
-			c.Next()
+		if !checkAtomicRateLimit(c, rdb, key, requests, window, true) {
 			return
 		}
-		if err != nil {
-			c.Next()
-			return
-		}
-
-		if count >= requests {
-			ttl, ttlErr := rdb.TTL(c.Request.Context(), key).Result()
-			if ttlErr == nil {
-				seconds := int(ttl.Seconds())
-				if seconds < 0 {
-					seconds = int(window.Seconds())
-				}
-				if seconds > 0 {
-					c.Header("Retry-After", strconv.Itoa(seconds))
-				}
-			}
-			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
-				"success": false,
-				"code":    "RATE_LIMITED",
-				"message": "too many requests, try again later",
-			})
-			return
-		}
-
-		rdb.Incr(c.Request.Context(), key)
 		c.Next()
 	}
 }
 
-// RateLimitOptional applies a rate limit per user ID when available,
+// RateLimitOptional applies an atomic rate limit per user ID when available,
 // falling back to IP address for unauthenticated callers. This is designed
 // for routes using OptionalAuth to prevent abuse by anonymous users.
 // Uses c.FullPath() for consistent routing-level limits.
@@ -75,8 +91,6 @@ func RateLimitOptional(rdb *redis.Client, requestsPerMinute int) gin.HandlerFunc
 			return
 		}
 
-		// Key includes user ID when available, IP otherwise.
-		// Route normalization via c.FullPath() ensures consistent rate limits.
 		var key string
 		userIDRaw, exists := c.Get("auth_user_id")
 		if exists {
@@ -90,27 +104,9 @@ func RateLimitOptional(rdb *redis.Client, requestsPerMinute int) gin.HandlerFunc
 			key = fmt.Sprintf("ratelimit:ip:%s:%s:%s", c.ClientIP(), c.Request.Method, c.FullPath())
 		}
 
-		count, err := rdb.Get(c.Request.Context(), key).Int()
-		if err == redis.Nil {
-			rdb.Set(c.Request.Context(), key, 1, time.Minute)
-			c.Next()
+		if !checkAtomicRateLimit(c, rdb, key, requestsPerMinute, time.Minute, true) {
 			return
 		}
-		if err != nil {
-			c.Next()
-			return
-		}
-
-		if count >= requestsPerMinute {
-			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
-				"success": false,
-				"code":    "RATE_LIMITED",
-				"message": "too many requests, try again later",
-			})
-			return
-		}
-
-		rdb.Incr(c.Request.Context(), key)
 		c.Next()
 	}
 }
@@ -178,37 +174,9 @@ func RateLimitPhone(rdb *redis.Client, requests int, window time.Duration) gin.H
 			return
 		}
 
-		count, err := rdb.Get(c.Request.Context(), subjectKey).Int()
-		if err == redis.Nil {
-			rdb.Set(c.Request.Context(), subjectKey, 1, window)
-			c.Next()
+		if !checkAtomicRateLimit(c, rdb, subjectKey, requests, window, true) {
 			return
 		}
-		if err != nil {
-			c.Next()
-			return
-		}
-
-		if count >= requests {
-			ttl, ttlErr := rdb.TTL(c.Request.Context(), subjectKey).Result()
-			if ttlErr == nil {
-				seconds := int(ttl.Seconds())
-				if seconds < 0 {
-					seconds = int(window.Seconds())
-				}
-				if seconds > 0 {
-					c.Header("Retry-After", strconv.Itoa(seconds))
-				}
-			}
-			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
-				"success": false,
-				"code":    "RATE_LIMITED",
-				"message": "too many requests, try again later",
-			})
-			return
-		}
-
-		rdb.Incr(c.Request.Context(), subjectKey)
 		c.Next()
 	}
 }
