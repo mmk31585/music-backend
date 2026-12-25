@@ -5,20 +5,23 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 )
 
-func TestTicketServiceIssueAndConsume(t *testing.T) {
-	rdb := redis.NewClient(&redis.Options{
-		Addr: "127.0.0.1:6379",
-		DB:   15, // test database
-	})
-	defer rdb.Close()
-	defer rdb.FlushDB(context.Background())
+func newTestTicketRedis(t *testing.T) (*miniredis.Miniredis, *redis.Client) {
+	t.Helper()
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	return mr, rdb
+}
 
+func TestTicketServiceIssueAndConsume(t *testing.T) {
+	_, rdb := newTestTicketRedis(t)
 	svc := NewTicketService(rdb, 30*time.Second, zap.NewNop())
 
 	ticket, ttl, err := svc.Issue(context.Background(), "user-1", "session-1")
@@ -33,13 +36,7 @@ func TestTicketServiceIssueAndConsume(t *testing.T) {
 }
 
 func TestTicketServiceSingleUse(t *testing.T) {
-	rdb := redis.NewClient(&redis.Options{
-		Addr: "127.0.0.1:6379",
-		DB:   15,
-	})
-	defer rdb.Close()
-	defer rdb.FlushDB(context.Background())
-
+	_, rdb := newTestTicketRedis(t)
 	svc := NewTicketService(rdb, 30*time.Second, zap.NewNop())
 
 	ticket, _, err := svc.Issue(context.Background(), "user-1", "session-1")
@@ -56,20 +53,13 @@ func TestTicketServiceSingleUse(t *testing.T) {
 }
 
 func TestTicketServiceExpired(t *testing.T) {
-	rdb := redis.NewClient(&redis.Options{
-		Addr: "127.0.0.1:6379",
-		DB:   15,
-	})
-	defer rdb.Close()
-	defer rdb.FlushDB(context.Background())
-
-	svc := NewTicketService(rdb, 1*time.Nanosecond, zap.NewNop())
+	mr, rdb := newTestTicketRedis(t)
+	svc := NewTicketService(rdb, 1*time.Second, zap.NewNop())
 
 	ticket, _, err := svc.Issue(context.Background(), "user-1", "session-1")
 	require.NoError(t, err)
 
-	// Wait for expiration.
-	time.Sleep(50 * time.Millisecond)
+	mr.FastForward(2 * time.Second)
 
 	_, _, err = svc.Consume(context.Background(), ticket)
 	assert.Error(t, err)
@@ -77,13 +67,7 @@ func TestTicketServiceExpired(t *testing.T) {
 }
 
 func TestTicketServiceMalformed(t *testing.T) {
-	rdb := redis.NewClient(&redis.Options{
-		Addr: "127.0.0.1:6379",
-		DB:   15,
-	})
-	defer rdb.Close()
-	defer rdb.FlushDB(context.Background())
-
+	_, rdb := newTestTicketRedis(t)
 	svc := NewTicketService(rdb, 30*time.Second, zap.NewNop())
 
 	// Manually insert a malformed ticket value.
@@ -92,8 +76,7 @@ func TestTicketServiceMalformed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var consumeErr error
-	_, _, consumeErr = svc.Consume(context.Background(), "malformed-ticket")
+	_, _, consumeErr := svc.Consume(context.Background(), "malformed-ticket")
 	assert.Error(t, consumeErr)
 	assert.Contains(t, consumeErr.Error(), "invalid ticket payload")
 }

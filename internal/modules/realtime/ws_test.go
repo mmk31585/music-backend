@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/jackc/pgx/v5"
@@ -235,13 +236,12 @@ type wsTestEnv struct {
 func newWSTestEnv(t *testing.T) *wsTestEnv {
 	t.Helper()
 
+	mr := miniredis.RunT(t)
 	rdb := redis.NewClient(&redis.Options{
-		Addr: "127.0.0.1:6379",
-		DB:   14,
+		Addr: mr.Addr(),
 	})
 	t.Cleanup(func() {
-		rdb.Close()
-		rdb.FlushDB(context.Background())
+		_ = rdb.Close()
 	})
 
 	hub := ws.NewHub(zap.NewNop(), nil)
@@ -287,19 +287,18 @@ func TestWSTicketReuseFails(t *testing.T) {
 }
 
 func TestWSTicketExpired(t *testing.T) {
+	mr := miniredis.RunT(t)
 	rdb := redis.NewClient(&redis.Options{
-		Addr: "127.0.0.1:6379",
-		DB:   14,
+		Addr: mr.Addr(),
 	})
-	defer rdb.Close()
-	defer rdb.FlushDB(context.Background())
+	defer func() { _ = rdb.Close() }()
 
-	svc := NewTicketService(rdb, 1*time.Nanosecond, zap.NewNop())
+	svc := NewTicketService(rdb, 1*time.Second, zap.NewNop())
 
 	ticket, _, err := svc.Issue(context.Background(), testUserA.String(), testSession.String())
 	require.NoError(t, err)
 
-	time.Sleep(50 * time.Millisecond)
+	mr.FastForward(2 * time.Second)
 
 	_, _, err = svc.Consume(context.Background(), ticket)
 	assert.Error(t, err)
@@ -343,6 +342,12 @@ func TestWSRevokedDuringConnection(t *testing.T) {
 	// Wait for connection to be established.
 	time.Sleep(100 * time.Millisecond)
 
+	// Drain initial "connected" welcome frame before checking revocation close.
+	client.setReadDeadline(time.Now().Add(1 * time.Second))
+	var welcome map[string]interface{}
+	require.NoError(t, client.readJSON(&welcome))
+	assert.Equal(t, "connected", welcome["type"])
+
 	// Revoke session.
 	env.sessionRevoked.Revoke(testSession.String())
 
@@ -353,7 +358,7 @@ func TestWSRevokedDuringConnection(t *testing.T) {
 	client.setReadDeadline(time.Now().Add(1 * time.Second))
 	var msg map[string]interface{}
 	err = client.readJSON(&msg)
-	assert.Error(t, err) // Connection should be closed
+	assert.Error(t, err, "expected closed connection, got msg=%v", msg) // Connection should be closed
 }
 
 func TestWSUserIsolation(t *testing.T) {
@@ -421,11 +426,17 @@ func TestWSUserIsolation(t *testing.T) {
 
 	time.Sleep(100 * time.Millisecond)
 
+	// Drain initial "connected" welcome frame for user A.
+	clientA.setReadDeadline(time.Now().Add(1 * time.Second))
+	var welcomeA map[string]interface{}
+	require.NoError(t, clientA.readJSON(&welcomeA))
+	assert.Equal(t, "connected", welcomeA["type"])
+
 	// User A should not receive user B's message (read should timeout).
 	clientA.setReadDeadline(time.Now().Add(100 * time.Millisecond))
 	var msgA map[string]interface{}
 	err = clientA.readJSON(&msgA)
-	assert.Error(t, err) // Should timeout - user A should not receive user B's events
+	assert.Error(t, err, "user A should not receive user B's events, got msg=%v", msgA) // Should timeout - user A should not receive user B's events
 }
 
 func TestWSSlowConsumer(t *testing.T) {
