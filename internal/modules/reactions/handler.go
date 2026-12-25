@@ -36,7 +36,7 @@ func (h *Handler) React(c *gin.Context) {
 		return
 	}
 	if err := h.service.React(c.Request.Context(), userID, req.TargetID, req.TargetType, req.Type); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to submit reaction"})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true})
