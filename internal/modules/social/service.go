@@ -3,12 +3,20 @@ package social
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
+)
+
+var (
+	ErrInvalidPartyID     = errors.New("invalid party id")
+	ErrPartyNotFound      = errors.New("party not found")
+	ErrNotPartyHost       = errors.New("only the host can update the party status")
+	ErrInvalidPartyStatus = errors.New("invalid party status")
 )
 
 type Service struct {
@@ -160,21 +168,26 @@ func (s *Service) ListActiveParties(ctx context.Context, limit, offset int) ([]L
 }
 
 func (s *Service) UpdatePartyStatus(ctx context.Context, id, status, userID string, trackID *string) error {
+	switch status {
+	case "active", "paused", "ended":
+	default:
+		return fmt.Errorf("%w: %s", ErrInvalidPartyStatus, status)
+	}
 	uid, err := uuid.Parse(id)
 	if err != nil {
-		return fmt.Errorf("invalid party id: %w", err)
+		return fmt.Errorf("%w: %w", ErrInvalidPartyID, err)
 	}
 	// Ownership check: only the host can update the party status
 	hostID, err := s.repo.GetPartyHost(ctx, uid)
 	if err != nil {
-		return fmt.Errorf("party not found: %w", err)
+		return fmt.Errorf("%w: %w", ErrPartyNotFound, err)
 	}
 	callerID, err := uuid.Parse(userID)
 	if err != nil {
 		return fmt.Errorf("invalid user id: %w", err)
 	}
 	if hostID != callerID {
-		return fmt.Errorf("only the host can update the party status")
+		return ErrNotPartyHost
 	}
 	var tid *uuid.UUID
 	if trackID != nil && *trackID != "" {
@@ -190,6 +203,9 @@ func (s *Service) UpdatePartyStatus(ctx context.Context, id, status, userID stri
 		switch status {
 		case "active", "paused":
 			s.partyBroadcaster.PartyStatusChanged(uid, status)
+			if tid != nil {
+				s.partyBroadcaster.TrackChanged(uid, *tid, 0)
+			}
 		case "ended":
 			s.partyBroadcaster.PartyEnded(uid)
 		}

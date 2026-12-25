@@ -1,6 +1,7 @@
 package social
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -105,8 +106,17 @@ func (h *Handler) UpdatePartyStatus(c *gin.Context) {
 		return
 	}
 	if err := h.service.UpdatePartyStatus(c.Request.Context(), id, req.Status, userID, req.TrackID); err != nil {
-		h.logger.Error("update party status failed", zap.String("party_id", id), zap.String("status", req.Status), zap.Error(err))
-		response.Error(c, appErr.New(http.StatusInternalServerError, appErr.CodeInternal, "failed to update party", err))
+		switch {
+		case errors.Is(err, ErrNotPartyHost):
+			response.Error(c, appErr.New(http.StatusForbidden, appErr.CodeForbidden, "only the host can update the party status", nil))
+		case errors.Is(err, ErrPartyNotFound):
+			response.Error(c, appErr.New(http.StatusNotFound, appErr.CodeNotFound, "party not found", nil))
+		case errors.Is(err, ErrInvalidPartyID), errors.Is(err, ErrInvalidPartyStatus):
+			response.Error(c, appErr.New(http.StatusBadRequest, appErr.CodeBadRequest, err.Error(), nil))
+		default:
+			h.logger.Error("update party status failed", zap.String("party_id", id), zap.String("status", req.Status), zap.Error(err))
+			response.Error(c, appErr.New(http.StatusInternalServerError, appErr.CodeInternal, "failed to update party", err))
+		}
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true})
