@@ -35,23 +35,15 @@ func NewService(repo RepositoryInterface, bus *events.Bus) *Service {
 }
 
 func (s *Service) CreateDraft(ctx context.Context, userID string, req CreateUploadRequest) (Draft, error) {
-	// Check upload slots
-	slots, err := s.repo.GetUploadSlots(ctx, userID)
-	if err != nil {
+	// Atomically reserve an upload slot first so concurrent uploads cannot
+	// bypass MaxSlots (guarded by WHERE used_slots < max_slots).
+	if err := s.repo.IncrementSlots(ctx, userID); err != nil {
 		return Draft{}, err
 	}
 
-	if slots.UsedSlots >= slots.MaxSlots {
-		return Draft{}, apperrors.New(http.StatusTooManyRequests, apperrors.CodeTooManyRequests,
-			"upload slot limit reached", map[string]any{
-				"used": slots.UsedSlots,
-				"max":  slots.MaxSlots,
-			})
-	}
-
-	// Create the draft
+	// Create the draft with a collision-free UUID primary key.
 	draft := Draft{
-		ID:                fmt.Sprintf("draft_%s_%d", userID, slots.UsedSlots+1),
+		ID:                fmt.Sprintf("draft_%s", uuid.NewString()),
 		UploadedBy:        userID,
 		OriginalFilename:  req.Filename,
 		FilePath:          "",
@@ -65,11 +57,8 @@ func (s *Service) CreateDraft(ctx context.Context, userID string, req CreateUplo
 
 	created, err := s.repo.CreateDraft(ctx, draft)
 	if err != nil {
-		return Draft{}, err
-	}
-
-	// Increment slots
-	if err := s.repo.IncrementSlots(ctx, userID); err != nil {
+		// Release the reserved slot if draft creation fails.
+		_ = s.repo.DecrementSlots(ctx, userID)
 		return Draft{}, err
 	}
 

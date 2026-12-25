@@ -358,10 +358,20 @@ func (r *Repository) IncrementSlots(ctx context.Context, userID string) error {
 	query := `
 		UPDATE upload_slots
 		SET used_slots = used_slots + 1, last_upload_at = NOW(), updated_at = NOW()
-		WHERE user_id = $1
+		WHERE user_id = $1 AND used_slots < max_slots
 	`
-	_, err := r.db.ExecContext(ctx, query, userID)
-	return err
+	res, err := r.db.ExecContext(ctx, query, userID)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return apperrors.New(http.StatusTooManyRequests, apperrors.CodeTooManyRequests, "upload slot limit reached", nil)
+	}
+	return nil
 }
 
 func (r *Repository) DecrementSlots(ctx context.Context, userID string) error {
