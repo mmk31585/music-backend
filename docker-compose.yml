@@ -12,7 +12,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
     # Loopback only — not exposed off the host in a real deployment.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-muse} -d ${POSTGRES_DB:-muse}"]
       interval: 5s
@@ -28,9 +28,9 @@ services:
     volumes:
       - redis_data:/data
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a ping | grep PONG"]
+      test: ["CMD-SHELL", "redis-cli ping | grep PONG"]
       interval: 5s
       timeout: 3s
       retries: 12
@@ -96,7 +96,9 @@ services:
   worker:
     build:
       context: .
-      dockerfile: Dockerfile.worker
+      dockerfile: Dockerfile
+      args:
+        CMD_DIR: worker
     image: muse-worker:local
     container_name: muse_worker
     restart: unless-stopped
