@@ -127,13 +127,14 @@ SELECT
 	t.album_id,
 	al.title AS album_title,
 	(SELECT g.name FROM track_genres tg JOIN genres g ON g.id = tg.genre_id WHERE tg.track_id = t.id LIMIT 1) AS genre,
-	COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, '')) AS cover_url,
+	COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url) AS cover_url,
 	t.audio_url,
 	t.duration_seconds,
 	(COALESCE(lt.like_count, 0) * 3 + COALESCE(ph.play_count, 0))::float AS score
 FROM tracks t
 LEFT JOIN artists a ON a.id = t.artist_id
 LEFT JOIN albums al ON al.id = t.album_id
+LEFT JOIN media_assets m_cover ON m_cover.id = t.cover_asset_id
 LEFT JOIN (
 	SELECT track_id, COUNT(*) AS like_count
 	FROM liked_tracks
@@ -212,7 +213,7 @@ FROM (
 		t.album_id,
 		al.title AS album_title,
 		(SELECT g.name FROM track_genres tg JOIN genres g ON g.id = tg.genre_id WHERE tg.track_id = t.id LIMIT 1) AS genre,
-		COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, '')) AS cover_url,
+		COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url) AS cover_url,
 		t.audio_url,
 		t.duration_seconds,
 		ph.played_at
@@ -220,6 +221,7 @@ FROM (
 	JOIN tracks t ON t.id = ph.track_id
 	LEFT JOIN artists a ON a.id = t.artist_id
 	LEFT JOIN albums al ON al.id = t.album_id
+	LEFT JOIN media_assets m_cover ON m_cover.id = t.cover_asset_id
 	WHERE ph.user_id = $1
 	ORDER BY t.id, ph.played_at DESC
 ) x
@@ -252,32 +254,71 @@ LIMIT 1
 }
 
 func (r *repository) GetSimilarTracksByMeta(ctx context.Context, trackID string, artistID, albumID, genre *string, limit int) ([]TrackItem, error) {
-	scoreParts := make([]string, 0, 3)
+	scoreParts := make([]string, 0, 4)
 	args := []any{trackID}
 	argPos := 2
 
+	// Shared artist via primary artist_id OR track_artists collaborations (feat.).
+	collabSubq := `EXISTS (
+		SELECT 1 FROM track_artists ta1
+		JOIN track_artists ta2 ON ta2.artist_id = ta1.artist_id
+		WHERE ta1.track_id = $1 AND ta2.track_id = t.id
+	)`
 	if artistID != nil && *artistID != "" {
-		scoreParts = append(scoreParts, fmt.Sprintf("CASE WHEN t.artist_id = $%d THEN 5 ELSE 0 END", argPos))
+		scoreParts = append(scoreParts, fmt.Sprintf("CASE WHEN (t.artist_id = $%d OR %s) THEN 5.0 ELSE 0.0 END", argPos, collabSubq))
 		args = append(args, *artistID)
 		argPos++
+	} else {
+		scoreParts = append(scoreParts, fmt.Sprintf("CASE WHEN %s THEN 5.0 ELSE 0.0 END", collabSubq))
 	}
+
 	if albumID != nil && *albumID != "" {
-		scoreParts = append(scoreParts, fmt.Sprintf("CASE WHEN t.album_id = $%d THEN 3 ELSE 0 END", argPos))
+		scoreParts = append(scoreParts, fmt.Sprintf("CASE WHEN t.album_id = $%d THEN 2.5 ELSE 0.0 END", argPos))
 		args = append(args, *albumID)
 		argPos++
 	}
-	if genre != nil && *genre != "" {
-		subq := fmt.Sprintf("SELECT 1 FROM track_genres tg_%[1]d JOIN genres g_%[1]d ON g_%[1]d.id = tg_%[1]d.genre_id WHERE tg_%[1]d.track_id = t.id AND g_%[1]d.name = $%[1]d", argPos)
-		scoreParts = append(scoreParts, fmt.Sprintf("CASE WHEN EXISTS (%s) THEN 4 ELSE 0 END", subq))
-		args = append(args, *genre)
+
+	if genre != nil && strings.TrimSpace(*genre) != "" {
+		exactPos := argPos
+		args = append(args, strings.ToLower(strings.TrimSpace(*genre)))
 		argPos++
+
+		exactSubq := fmt.Sprintf("SELECT 1 FROM track_genres tg_%[1]d JOIN genres g_%[1]d ON g_%[1]d.id = tg_%[1]d.genre_id WHERE tg_%[1]d.track_id = t.id AND LOWER(g_%[1]d.name) = $%[1]d", exactPos)
+		scoreParts = append(scoreParts, fmt.Sprintf("CASE WHEN EXISTS (%s) THEN 4.0 ELSE 0.0 END", exactSubq))
+
+		expanded := ExpandGenreSynonyms([]string{*genre})
+		if len(expanded) > 0 {
+			inClause, synArgs := buildInClause(argPos, expanded)
+			args = append(args, synArgs...)
+			argPos += len(synArgs)
+
+			directSynSubq := fmt.Sprintf(
+				"SELECT 1 FROM track_genres tg_syn JOIN genres g_syn ON g_syn.id = tg_syn.genre_id WHERE tg_syn.track_id = t.id AND LOWER(g_syn.name) IN (%s)",
+				inClause,
+			)
+			inferredSynSubq := fmt.Sprintf(
+				`(NOT EXISTS (SELECT 1 FROM track_genres tg_none WHERE tg_none.track_id = t.id) AND EXISTS (
+					SELECT 1 FROM tracks t_sib
+					JOIN track_genres tg_sib ON tg_sib.track_id = t_sib.id
+					JOIN genres g_sib ON g_sib.id = tg_sib.genre_id
+					WHERE (t_sib.artist_id = t.artist_id OR EXISTS (
+						SELECT 1 FROM track_artists ta_c JOIN track_artists ta_s ON ta_s.artist_id = ta_c.artist_id
+						WHERE ta_c.track_id = t.id AND ta_s.track_id = t_sib.id
+					))
+					AND LOWER(g_sib.name) IN (%s)
+				))`,
+				inClause,
+			)
+			scoreParts = append(scoreParts, fmt.Sprintf("CASE WHEN (EXISTS (%s) OR %s) THEN 2.5 ELSE 0.0 END", directSynSubq, inferredSynSubq))
+		}
 	}
 
 	if len(scoreParts) == 0 {
 		return []TrackItem{}, nil
 	}
 
-	scoreExpr := strings.Join(scoreParts, " + ")
+	metaScoreExpr := strings.Join(scoreParts, " + ")
+	engagementExpr := "0.5 * LN(1 + COALESCE(lt.like_count, 0) * 3 + COALESCE(ph.play_count, 0))"
 	query := fmt.Sprintf(`
 SELECT
 	t.id,
@@ -287,17 +328,28 @@ SELECT
 	t.album_id,
 	al.title AS album_title,
 	(SELECT g.name FROM track_genres tg JOIN genres g ON g.id = tg.genre_id WHERE tg.track_id = t.id LIMIT 1) AS genre,
-	COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, '')) AS cover_url,
+	COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url) AS cover_url,
 	t.audio_url,
 	t.duration_seconds,
-	(%s)::float AS score
+	((%s) + %s)::float AS score
 FROM tracks t
 LEFT JOIN artists a ON a.id = t.artist_id
 LEFT JOIN albums al ON al.id = t.album_id
+LEFT JOIN media_assets m_cover ON m_cover.id = t.cover_asset_id
+LEFT JOIN (
+	SELECT track_id, COUNT(*) AS like_count
+	FROM liked_tracks
+	GROUP BY track_id
+) lt ON lt.track_id = t.id
+LEFT JOIN (
+	SELECT track_id, COUNT(*) AS play_count
+	FROM listening_history
+	GROUP BY track_id
+) ph ON ph.track_id = t.id
 WHERE t.id <> $1
-ORDER BY score DESC, t.title ASC
+ORDER BY (CASE WHEN (%s) > 0 THEN 1 ELSE 0 END) DESC, ((%s) + %s) DESC, t.title ASC
 LIMIT $%d
-`, scoreExpr, argPos)
+`, metaScoreExpr, engagementExpr, metaScoreExpr, metaScoreExpr, engagementExpr, argPos)
 
 	args = append(args, limit)
 
@@ -357,13 +409,20 @@ LIMIT $2
 }
 
 func (r *repository) GetTracksByGenre(ctx context.Context, genre string, limit int) ([]TrackItem, error) {
-	query := baseTrackSelect() + `
-WHERE EXISTS (SELECT 1 FROM track_genres tg JOIN genres g ON g.id = tg.genre_id WHERE tg.track_id = t.id AND g.name = $1)
+	expanded := ExpandGenreSynonyms([]string{genre})
+	if len(expanded) == 0 {
+		return []TrackItem{}, nil
+	}
+	inClause, args := buildInClause(1, expanded)
+	query := baseTrackSelect() + fmt.Sprintf(`
+WHERE EXISTS (SELECT 1 FROM track_genres tg JOIN genres g ON g.id = tg.genre_id WHERE tg.track_id = t.id AND LOWER(g.name) IN (%s))
 ORDER BY t.title ASC
-LIMIT $2
-`
+LIMIT $%d
+`, inClause, len(args)+1)
+	args = append(args, limit)
+
 	items := make([]TrackItem, 0)
-	if err := r.db.SelectContext(ctx, &items, query, genre, limit); err != nil {
+	if err := r.db.SelectContext(ctx, &items, query, args...); err != nil {
 		return nil, err
 	}
 	return items, nil
@@ -470,11 +529,12 @@ LIMIT $%d
 }
 
 func (r *repository) GetTracksFromGenres(ctx context.Context, genres []string, limit int) ([]TrackItem, error) {
-	if len(genres) == 0 {
+	expanded := ExpandGenreSynonyms(genres)
+	if len(expanded) == 0 {
 		return []TrackItem{}, nil
 	}
 
-	inClause, args := buildInClause(1, genres)
+	inClause, args := buildInClause(1, expanded)
 	query := fmt.Sprintf(`
 SELECT
 	t.id,
@@ -491,7 +551,7 @@ FROM tracks t
 LEFT JOIN artists a ON a.id = t.artist_id
 LEFT JOIN albums al ON al.id = t.album_id
 LEFT JOIN media_assets m_cover ON m_cover.id = t.cover_asset_id
-WHERE EXISTS (SELECT 1 FROM track_genres tg_2 JOIN genres g_2 ON g_2.id = tg_2.genre_id WHERE tg_2.track_id = t.id AND g_2.name IN (%s))
+WHERE EXISTS (SELECT 1 FROM track_genres tg_2 JOIN genres g_2 ON g_2.id = tg_2.genre_id WHERE tg_2.track_id = t.id AND LOWER(g_2.name) IN (%s))
 ORDER BY t.title ASC
 LIMIT $%d
 `, inClause, len(args)+1)

@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	debounceDuration  = 1 * time.Hour
-	debounceBatchSize = 10
+	debounceDuration  = 2 * time.Minute
+	debounceBatchSize = 2
 )
 
 type TasteProfileService struct {
@@ -34,8 +34,8 @@ func NewTasteProfileService(repo TasteProfileRepository, historyRepo *history.Re
 // RecomputeProfile rebuilds the user's taste profile from recent signal
 // history using exponential decay weighting.
 //
-// Debouncing: skips recompute if profile was computed less than 1 hour ago
-// AND fewer than 10 new signals have accumulated.
+// Debouncing: skips recompute if profile was computed less than 2 minutes ago
+// AND fewer than 2 new signals have accumulated.
 func (s *TasteProfileService) RecomputeProfile(ctx context.Context, userID string) error {
 	parsedUserID, err := uuid.Parse(userID)
 	if err != nil {

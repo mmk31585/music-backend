@@ -268,6 +268,8 @@ func TestForYou_Basic(t *testing.T) {
 	m.On("GetLikedTrackIDs", mock.Anything, "user-1", 10).Return([]string{}, nil)
 	m.On("GetPopularTrackIDs", mock.Anything, 20).Return([]string{"t1", "t2"}, nil)
 	m.On("GetTracksByIDs", mock.Anything, []string{"t1", "t2"}).Return(tracks, nil)
+	m.On("GetBestTracks", mock.Anything, 20).Return([]TrackItem{}, nil)
+	m.On("GetRecentTracks", mock.Anything, "user-1", 5).Return([]TrackItem{}, nil)
 
 	items, err := svc.ForYou(context.Background(), "user-1", 10)
 
@@ -295,12 +297,45 @@ func TestForYou_WithExclusions(t *testing.T) {
 		Return([]TrackItem{}, nil)
 	m.On("GetPopularTrackIDs", mock.Anything, 20).Return([]string{"t1", "t2"}, nil)
 	m.On("GetTracksByIDs", mock.Anything, []string{"t1", "t2"}).Return(tracks, nil)
+	m.On("GetBestTracks", mock.Anything, 20).Return([]TrackItem{}, nil)
+	m.On("GetRecentTracks", mock.Anything, "user-1", 5).Return([]TrackItem{}, nil)
 
 	items, err := svc.ForYou(context.Background(), "user-1", 10)
 
 	assert.NoError(t, err)
 	assert.Len(t, items, 1)
 	assert.Equal(t, "t2", items[0].ID)
+	m.AssertExpectations(t)
+}
+
+func TestForYou_RecencyPenaltyAndBestBackfill(t *testing.T) {
+	m := new(mockRepo)
+	svc := NewService(m)
+
+	m.On("GetFollowedArtistIDs", mock.Anything, "user-1", 10).Return([]string{}, nil)
+	m.On("GetTopArtistIDs", mock.Anything, "user-1", 10).Return([]string{}, nil)
+	m.On("GetTopGenres", mock.Anything, "user-1", 10).Return([]string{}, nil)
+	m.On("GetLikedTrackIDs", mock.Anything, "user-1", 10).Return([]string{}, nil)
+	m.On("GetPopularTrackIDs", mock.Anything, 20).Return([]string{"t-recent", "t-fresh"}, nil)
+	m.On("GetTracksByIDs", mock.Anything, []string{"t-recent", "t-fresh"}).Return([]TrackItem{
+		{ID: "t-recent", Title: "Recently Played", ArtistID: ptr("a1")},
+		{ID: "t-fresh", Title: "Fresh Track", ArtistID: ptr("a2")},
+	}, nil)
+	m.On("GetBestTracks", mock.Anything, 10).Return([]TrackItem{
+		{ID: "t-backfill", Title: "Best Backfill", ArtistID: ptr("a3")},
+	}, nil)
+	m.On("GetRecentTracks", mock.Anything, "user-1", 5).Return([]TrackItem{
+		{ID: "t-recent", Title: "Recently Played", ArtistID: ptr("a1")},
+	}, nil)
+
+	items, err := svc.ForYou(context.Background(), "user-1", 5)
+
+	assert.NoError(t, err)
+	assert.Len(t, items, 3)
+	// t-fresh (1.0) > t-backfill (0.5) > t-recent (1.0 * 0.35 = 0.35)
+	assert.Equal(t, "t-fresh", items[0].ID)
+	assert.Equal(t, "t-backfill", items[1].ID)
+	assert.Equal(t, "t-recent", items[2].ID)
 	m.AssertExpectations(t)
 }
 

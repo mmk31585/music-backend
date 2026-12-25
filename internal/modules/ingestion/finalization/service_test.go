@@ -464,7 +464,7 @@ func TestFinalize_SlugCollisionAndPersianLyricsAndCoverNoSelfCopy(t *testing.T) 
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	mock.ExpectExec(`INSERT INTO lyrics`).
-		WithArgs("660e8400-e29b-41d4-a716-446655440001", "fa", "lrc", sqlmock.AnyArg()).
+		WithArgs("660e8400-e29b-41d4-a716-446655440001", "fa", "plain", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	mock.ExpectExec(`UPDATE ingestion_drafts`).

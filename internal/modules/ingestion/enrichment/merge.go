@@ -233,8 +233,6 @@ func mergeLyrics(lrc *LRCLibResult) []EnrichedSuggestion {
 	lyricsType := "plain"
 	if looksLikeLRC(content) {
 		lyricsType = "lrc"
-	} else if lrc.Synced {
-		lyricsType = "lrc"
 	}
 	return []EnrichedSuggestion{{
 		Field:      "lyrics",

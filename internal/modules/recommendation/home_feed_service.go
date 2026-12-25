@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"time"
 )
 
 type HomeFeedService struct {
@@ -18,7 +19,17 @@ func NewHomeFeedService(repo Repository, profileSvc *TasteProfileService, mlClie
 }
 
 func (h *HomeFeedService) BuildFeed(ctx context.Context, userID string) (*HomeFeedResponse, error) {
-	profile, _ := h.profileSvc.GetOrInitProfile(ctx, userID)
+	var profile *TasteProfile
+	if h.profileSvc != nil {
+		profile, _ = h.profileSvc.GetOrInitProfile(ctx, userID)
+		if profile == nil || profile.LastComputedAt.IsZero() || time.Since(profile.LastComputedAt) > 5*time.Minute {
+			if err := h.profileSvc.RecomputeProfile(ctx, userID); err == nil {
+				if refreshed, refErr := h.profileSvc.GetOrInitProfile(ctx, userID); refErr == nil && refreshed != nil {
+					profile = refreshed
+				}
+			}
+		}
+	}
 	if profile == nil {
 		profile = &TasteProfile{}
 	}
@@ -26,7 +37,8 @@ func (h *HomeFeedService) BuildFeed(ctx context.Context, userID string) (*HomeFe
 	var sections []HomeFeedSection
 
 	// 1. Recently played
-	if recent, err := h.repo.GetRecentTracks(ctx, userID, 10); err == nil && len(recent) > 0 {
+	recent, recentErr := h.repo.GetRecentTracks(ctx, userID, 10)
+	if recentErr == nil && len(recent) > 0 {
 		sections = append(sections, HomeFeedSection{
 			ID: "recently_played", Title: "Recently Played", Subtitle: "Continue where you left off",
 			Type: "track", Items: recent,
@@ -43,6 +55,7 @@ func (h *HomeFeedService) BuildFeed(ctx context.Context, userID string) (*HomeFe
 
 	// 3. For You
 	if forYou, err := h.svc.ForYou(ctx, userID, 10); err == nil && len(forYou) > 0 {
+		forYou = DiversifyByArtist(forYou, 2, 10)
 		sections = append(sections, HomeFeedSection{
 			ID: "for_you", Title: "For You", Subtitle: "Personalized picks",
 			Type: "track", Items: forYou,
@@ -60,8 +73,19 @@ func (h *HomeFeedService) BuildFeed(ctx context.Context, userID string) (*HomeFe
 	}
 
 	// 5. Because you listened to X (seed track similarity)
+	seedIDs := profile.SeedTrackIDs
+	if len(seedIDs) == 0 {
+		if likedIDs, err := h.repo.GetLikedTrackIDs(ctx, userID, 3); err == nil && len(likedIDs) > 0 {
+			seedIDs = likedIDs
+		} else if len(recent) > 0 {
+			for i := 0; i < len(recent) && i < 3; i++ {
+				seedIDs = append(seedIDs, recent[i].ID)
+			}
+		}
+	}
+
 	maxSeeds := 2
-	for i, seedID := range profile.SeedTrackIDs {
+	for i, seedID := range seedIDs {
 		if i >= maxSeeds {
 			break
 		}
@@ -101,6 +125,7 @@ func (h *HomeFeedService) BuildFeed(ctx context.Context, userID string) (*HomeFe
 		}
 
 		if len(similar) > 0 {
+			similar = DiversifyByArtist(similar, 2, 10)
 			shortID := seedID
 			if len(shortID) > 8 {
 				shortID = shortID[:8]
@@ -118,6 +143,7 @@ func (h *HomeFeedService) BuildFeed(ctx context.Context, userID string) (*HomeFe
 	// 6. Popular in your genres
 	if genres, err := h.repo.GetTopGenres(ctx, userID, 5); err == nil && len(genres) > 0 {
 		if genreTracks, err := h.repo.GetTracksFromGenres(ctx, genres, 10); err == nil && len(genreTracks) > 0 {
+			genreTracks = DiversifyByArtist(genreTracks, 2, 10)
 			sections = append(sections, HomeFeedSection{
 				ID: "your_genres", Title: "Popular in your genres",
 				Type: "track", Items: genreTracks,

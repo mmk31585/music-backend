@@ -70,7 +70,11 @@ func (s *service) SimilarTracks(ctx context.Context, trackID string, limit int) 
 		return nil, err
 	}
 
-	return s.repo.GetSimilarTracksByMeta(ctx, trackID, meta.ArtistID, meta.AlbumID, meta.Genre, limit)
+	items, err := s.repo.GetSimilarTracksByMeta(ctx, trackID, meta.ArtistID, meta.AlbumID, meta.Genre, limit)
+	if err != nil {
+		return nil, err
+	}
+	return DiversifyByArtist(items, 2, limit), nil
 }
 
 func (s *service) TracksByArtist(ctx context.Context, artistID string, limit int) ([]TrackItem, error) {
@@ -184,47 +188,50 @@ func (s *service) ForYou(ctx context.Context, userID string, limit int) ([]Track
 		addItems(items, 1)
 	}
 
+	// 6. Cold-start backfill with best tracks if candidate pool is smaller than limit
+	if len(candidates) < limit {
+		if best, bestErr := s.repo.GetBestTracks(ctx, limit*2); bestErr == nil {
+			for _, item := range best {
+				if _, exists := candidates[item.ID]; !exists {
+					candidates[item.ID] = &scoredTrack{
+						Item:  item,
+						Score: 0.5,
+					}
+				}
+			}
+		}
+	}
+
 	if len(candidates) == 0 {
 		return s.PopularTracks(ctx, limit)
 	}
 
-	// Optionally exclude already liked tracks from results
+	// Penalize (0.35x, do NOT hard-delete) the user's 5 most recent played tracks
+	// so ForYou surfaces fresh/unheard tracks first while still filling limit.
+	if recentTracks, recErr := s.repo.GetRecentTracks(ctx, userID, 5); recErr == nil && len(recentTracks) > 0 {
+		for _, rt := range recentTracks {
+			if entry, exists := candidates[rt.ID]; exists {
+				entry.Score *= 0.35
+			}
+		}
+	}
+
+	// Exclude already liked tracks from results
 	likedSet := map[string]struct{}{}
 	for _, id := range likedTrackIDs {
 		likedSet[id] = struct{}{}
 	}
 
 	scored := sortScoredTracks(candidates)
-
-	const maxPerArtist = 2
-	artistCounts := make(map[string]int)
-	result := make([]TrackItem, 0, limit)
-	var overflow []TrackItem
-
+	filtered := make([]TrackItem, 0, len(scored))
 	for _, item := range scored {
 		if _, exists := likedSet[item.ID]; exists {
 			continue
 		}
-		if item.ArtistID != nil && *item.ArtistID != "" {
-			if artistCounts[*item.ArtistID] >= maxPerArtist {
-				overflow = append(overflow, item)
-				continue
-			}
-			artistCounts[*item.ArtistID]++
-		}
-		result = append(result, item)
-		if len(result) >= limit {
-			break
-		}
+		filtered = append(filtered, item)
 	}
 
-	for _, item := range overflow {
-		if len(result) >= limit {
-			break
-		}
-		result = append(result, item)
-	}
-
+	result := DiversifyByArtist(filtered, 2, limit)
 	if len(result) == 0 {
 		return s.PopularTracks(ctx, limit)
 	}

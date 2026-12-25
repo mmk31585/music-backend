@@ -186,6 +186,7 @@ func TestHomeFeedService_BuildFeed_NilProfile(t *testing.T) {
 	mRepo.On("GetRecentTracks", mock.Anything, userID, 10).Return([]TrackItem{}, nil)
 	mRepo.On("GetPopularTracks", mock.Anything, 10).Return([]TrackItem{{ID: "p1", Title: "Pop"}}, nil)
 	mSvc.On("ForYou", mock.Anything, userID, 10).Return([]TrackItem{}, nil)
+	mRepo.On("GetLikedTrackIDs", mock.Anything, userID, 3).Return([]string{}, nil)
 	mRepo.On("GetTopGenres", mock.Anything, userID, 5).Return([]string{}, nil)
 
 	resp, err := feedSvc.BuildFeed(context.Background(), userID)

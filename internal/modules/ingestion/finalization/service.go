@@ -456,17 +456,8 @@ func (s *Service) Finalize(ctx context.Context, draftID, draftStatus, draftFilep
 	s.logger.Info("track created", zap.String("track_id", trackID.String()))
 
 	if final.Track.Lyrics != "" {
-		// Convert plain lyrics to approximate LRC when we have duration
-		if !looksLikeLRC(final.Track.Lyrics) && final.Track.DurationSeconds > 0 {
-			lrc := plainToApproximateLRC(final.Track.Lyrics, final.Track.DurationSeconds)
-			if lrc != "" {
-				final.Track.Lyrics = lrc
-				s.logger.Info("converted plain lyrics to approximate LRC",
-					zap.String("track_id", trackID.String()),
-					zap.Int("duration", final.Track.DurationSeconds))
-			}
-		}
-
+		// Preserve real LRC lyrics only when actual timestamps are present;
+		// never fabricate approximate timestamps from plain text lyrics.
 		lyricsType := "plain"
 		if looksLikeLRC(final.Track.Lyrics) {
 			lyricsType = "lrc"
