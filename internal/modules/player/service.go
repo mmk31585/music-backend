@@ -224,9 +224,12 @@ func (s *Service) ResolveAudioStorageKey(audioURL string) (string, error) {
 		keyPrefixes := []string{
 			"catalog-audio/",
 			"catalog-covers/",
+			"catalog-external-images/",
 			"ingestion-audio/",
 			"track-covers/",
 			"track-audio/",
+			"album-covers/",
+			"artist-images/",
 		}
 		wrapperPrefixes := []string{
 			"uploads/",
