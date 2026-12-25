@@ -64,7 +64,7 @@ SELECT
 	t.album_id,
 	al.title AS album_title,
 	(SELECT g.name FROM track_genres tg JOIN genres g ON g.id = tg.genre_id WHERE tg.track_id = t.id LIMIT 1) AS genre,
-	COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url) AS cover_url,
+	COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url, NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')) AS cover_url,
 	t.audio_url,
 	t.duration_seconds
 FROM tracks t
@@ -85,7 +85,7 @@ SELECT
 	t.album_id,
 	al.title AS album_title,
 	(SELECT g.name FROM track_genres tg JOIN genres g ON g.id = tg.genre_id WHERE tg.track_id = t.id LIMIT 1) AS genre,
-	COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url) AS cover_url,
+	COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url, NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')) AS cover_url,
 	t.audio_url,
 	t.duration_seconds
 FROM tracks t
@@ -127,7 +127,7 @@ SELECT
 	t.album_id,
 	al.title AS album_title,
 	(SELECT g.name FROM track_genres tg JOIN genres g ON g.id = tg.genre_id WHERE tg.track_id = t.id LIMIT 1) AS genre,
-	COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url) AS cover_url,
+	COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url, NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')) AS cover_url,
 	t.audio_url,
 	t.duration_seconds,
 	(COALESCE(lt.like_count, 0) * 3 + COALESCE(ph.play_count, 0))::float AS score
@@ -213,7 +213,7 @@ FROM (
 		t.album_id,
 		al.title AS album_title,
 		(SELECT g.name FROM track_genres tg JOIN genres g ON g.id = tg.genre_id WHERE tg.track_id = t.id LIMIT 1) AS genre,
-		COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url) AS cover_url,
+		COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url, NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')) AS cover_url,
 		t.audio_url,
 		t.duration_seconds,
 		ph.played_at
@@ -328,7 +328,7 @@ SELECT
 	t.album_id,
 	al.title AS album_title,
 	(SELECT g.name FROM track_genres tg JOIN genres g ON g.id = tg.genre_id WHERE tg.track_id = t.id LIMIT 1) AS genre,
-	COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url) AS cover_url,
+	COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url, NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')) AS cover_url,
 	t.audio_url,
 	t.duration_seconds,
 	((%s) + %s)::float AS score
@@ -544,7 +544,7 @@ SELECT
 	t.album_id,
 	al.title AS album_title,
 	(SELECT g.name FROM track_genres tg JOIN genres g ON g.id = tg.genre_id WHERE tg.track_id = t.id LIMIT 1) AS genre,
-	COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url) AS cover_url,
+	COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url, NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')) AS cover_url,
 	t.audio_url,
 	t.duration_seconds
 FROM tracks t
