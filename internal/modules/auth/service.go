@@ -760,6 +760,17 @@ func (s *Service) UpdateProfile(ctx context.Context, userID string, req UpdatePr
 	if req.Bio != nil {
 		updates["bio"] = *req.Bio
 	}
+	if req.AvatarURL != nil {
+		avatar := strings.TrimSpace(*req.AvatarURL)
+		if avatar != "" {
+			isPreset := strings.HasPrefix(avatar, "/assets/avatars/") && !strings.Contains(avatar, "..")
+			isHTTP := strings.HasPrefix(avatar, "https://") || strings.HasPrefix(avatar, "http://")
+			if !isPreset && !isHTTP {
+				return apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid avatar url", nil)
+			}
+		}
+		updates["avatar_url"] = avatar
+	}
 	if req.Preferences != nil {
 		updates["preferences"] = *req.Preferences
 	}

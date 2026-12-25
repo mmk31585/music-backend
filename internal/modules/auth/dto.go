@@ -127,6 +127,7 @@ type UpdateProfileRequest struct {
 	DisplayName *string `json:"displayName"`
 	Username    *string `json:"username"`
 	Bio         *string `json:"bio"`
+	AvatarURL   *string `json:"avatarUrl"`
 	Preferences *string `json:"preferences"`
 }
 
