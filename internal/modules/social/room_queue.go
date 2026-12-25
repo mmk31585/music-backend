@@ -44,6 +44,7 @@ type nowPlayingTrackRow struct {
 	Title           string     `db:"title"`
 	DurationSeconds int        `db:"duration_seconds"`
 	CoverURL        *string    `db:"cover_url"`
+	CoverKey        *string    `db:"cover_key"`
 	ArtistName      string     `db:"artist_name"`
 	AlbumTitle      *string    `db:"album_title"`
 	Username        *string    `db:"username"`
@@ -62,6 +63,7 @@ type candidateTrackRow struct {
 	Title           string    `db:"title"`
 	DurationSeconds int       `db:"duration_seconds"`
 	CoverURL        *string   `db:"cover_url"`
+	CoverKey        *string   `db:"cover_key"`
 	ArtistName      string    `db:"artist_name"`
 	AlbumTitle      *string   `db:"album_title"`
 	Username        string    `db:"username"`

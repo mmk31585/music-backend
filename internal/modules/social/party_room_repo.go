@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 )
 
 // --- Listening Parties ---
@@ -20,14 +21,23 @@ func (r *repository) CreateParty(ctx context.Context, p *ListeningParty) error {
 func (r *repository) GetParty(ctx context.Context, id uuid.UUID) (*ListeningParty, error) {
 	var p ListeningParty
 	err := r.db.GetContext(ctx, &p, `
-		SELECT lp.*, COUNT(lpp.id) AS participant_count
+		SELECT lp.*,
+		       t.cover_url AS current_track_cover,
+		       t.cover_key AS current_track_cover_key,
+		       COUNT(lpp.id) AS participant_count
 		FROM listening_parties lp
+		LEFT JOIN room_now_playing rnp ON rnp.room_id = lp.id
+		LEFT JOIN tracks t ON t.id = COALESCE(rnp.track_id, lp.current_track_id)
 		LEFT JOIN listening_party_participants lpp ON lpp.party_id = lp.id AND lpp.is_active = true
 		WHERE lp.id = $1
-		GROUP BY lp.id
+		GROUP BY lp.id, t.cover_url, t.cover_key
 	`, id)
 	if err != nil {
 		return nil, err
+	}
+	p.CurrentTrackCover = platformstorage.ResolveCoverURLPtr(ctx, r.storage, p.CurrentTrackCoverKey, p.CurrentTrackCover)
+	if p.CoverURL == nil && p.CurrentTrackCover != nil {
+		p.CoverURL = p.CurrentTrackCover
 	}
 	return &p, nil
 }
@@ -35,15 +45,29 @@ func (r *repository) GetParty(ctx context.Context, id uuid.UUID) (*ListeningPart
 func (r *repository) ListActiveParties(ctx context.Context, limit, offset int) ([]ListeningParty, error) {
 	var items []ListeningParty
 	err := r.db.SelectContext(ctx, &items, `
-		SELECT lp.*, COUNT(lpp.id) AS participant_count
+		SELECT lp.*,
+		       t.cover_url AS current_track_cover,
+		       t.cover_key AS current_track_cover_key,
+		       COUNT(lpp.id) AS participant_count
 		FROM listening_parties lp
+		LEFT JOIN room_now_playing rnp ON rnp.room_id = lp.id
+		LEFT JOIN tracks t ON t.id = COALESCE(rnp.track_id, lp.current_track_id)
 		LEFT JOIN listening_party_participants lpp ON lpp.party_id = lp.id AND lpp.is_active = true
 		WHERE lp.status IN ('active', 'paused') AND lp.is_public = true
-		GROUP BY lp.id
+		GROUP BY lp.id, t.cover_url, t.cover_key
 		ORDER BY lp.created_at DESC
 		LIMIT $1 OFFSET $2
 	`, limit, offset)
-	return items, err
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		items[i].CurrentTrackCover = platformstorage.ResolveCoverURLPtr(ctx, r.storage, items[i].CurrentTrackCoverKey, items[i].CurrentTrackCover)
+		if items[i].CoverURL == nil && items[i].CurrentTrackCover != nil {
+			items[i].CoverURL = items[i].CurrentTrackCover
+		}
+	}
+	return items, nil
 }
 
 func (r *repository) GetPartyHost(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {

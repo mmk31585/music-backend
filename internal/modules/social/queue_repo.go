@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 )
 
 // --- Room Queue Voting ---
@@ -134,7 +135,7 @@ func (r *repository) GetNowPlayingWithTrack(ctx context.Context, roomID uuid.UUI
 	err := r.db.GetContext(ctx, &row, `
 		SELECT
 			np.room_id, np.track_id, np.started_at, np.suggested_by, np.source,
-			t.title, t.duration_seconds, t.cover_url,
+			t.title, t.duration_seconds, t.cover_url, t.cover_key,
 			a.name AS artist_name,
 			al.title AS album_title,
 			u.username, u.avatar_url AS user_avatar_url
@@ -156,7 +157,7 @@ func (r *repository) GetNowPlayingWithTrack(ctx context.Context, roomID uuid.UUI
 			Title:           row.Title,
 			ArtistName:      row.ArtistName,
 			AlbumTitle:      row.AlbumTitle,
-			CoverURL:        row.CoverURL,
+			CoverURL:        platformstorage.ResolveCoverURLPtr(ctx, r.storage, row.CoverKey, row.CoverURL),
 			DurationSeconds: &duration,
 		},
 		StartedAt: row.StartedAt,
@@ -181,7 +182,7 @@ func (r *repository) GetCandidatesWithTrackAndUser(ctx context.Context, roomID, 
 		SELECT
 			c.id, c.room_id, c.track_id, c.suggested_by, c.vote_count, c.created_at,
 			CASE WHEN v.id IS NOT NULL THEN true ELSE false END AS has_voted,
-			t.title, t.duration_seconds, t.cover_url,
+			t.title, t.duration_seconds, t.cover_url, t.cover_key,
 			a.name AS artist_name,
 			al.title AS album_title,
 			u.username, u.avatar_url AS user_avatar_url
@@ -209,7 +210,7 @@ func (r *repository) GetCandidatesWithTrackAndUser(ctx context.Context, roomID, 
 				Title:           row.Title,
 				ArtistName:      row.ArtistName,
 				AlbumTitle:      row.AlbumTitle,
-				CoverURL:        row.CoverURL,
+				CoverURL:        platformstorage.ResolveCoverURLPtr(ctx, r.storage, row.CoverKey, row.CoverURL),
 				DurationSeconds: &duration,
 			},
 			SuggestedBy: UserSummaryResponse{

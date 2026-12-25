@@ -833,7 +833,7 @@ func (c *Container) buildSocial(a *App) {
 		presenceManager.StartPresenceCleanup(presenceCtx, 5*time.Minute)
 	}()
 
-	socialRepo := social.NewRepository(c.SQLX)
+	socialRepo := social.NewRepositoryWithStorage(c.SQLX, c.Storage)
 	partyBroadcaster := social.NewPartyBroadcaster(c.WSHub)
 	roomBroadcaster := social.NewRoomBroadcaster(c.WSHub)
 	c.SocialService = social.NewServiceWithPlaylist(socialRepo, partyBroadcaster, roomBroadcaster, c.PlaylistService)

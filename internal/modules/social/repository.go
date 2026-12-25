@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 )
 
 type Repository interface {
@@ -103,9 +104,18 @@ type Repository interface {
 }
 
 type repository struct {
-	db *sqlx.DB
+	db      *sqlx.DB
+	storage platformstorage.Storage
 }
 
 func NewRepository(db *sqlx.DB) Repository {
 	return &repository{db: db}
+}
+
+func NewRepositoryWithStorage(db *sqlx.DB, st platformstorage.Storage) Repository {
+	return &repository{db: db, storage: st}
+}
+
+func (r *repository) SetStorage(st platformstorage.Storage) {
+	r.storage = st
 }
