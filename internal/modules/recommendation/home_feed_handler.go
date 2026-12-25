@@ -20,6 +20,17 @@ func (h *Handler) HomeFeed(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "failed to build home feed"})
 		return
 	}
+	if feed != nil && h.storage != nil {
+		ctx := c.Request.Context()
+		for i := range feed.Sections {
+			h.resolveItems(ctx, feed.Sections[i].Items)
+			if feed.Sections[i].SeedTrack != nil {
+				tmp := []TrackItem{*feed.Sections[i].SeedTrack}
+				h.resolveItems(ctx, tmp)
+				feed.Sections[i].SeedTrack = &tmp[0]
+			}
+		}
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,

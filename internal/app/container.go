@@ -654,6 +654,7 @@ func (c *Container) buildRecommendation() {
 	recommendationRepo := recommendation.NewRepository(c.SQLX)
 	c.RecommendationService = recommendation.NewService(recommendationRepo)
 	c.RecommendationHandler = recommendation.NewHandler(c.RecommendationService)
+	c.RecommendationHandler.SetStorage(c.Storage)
 }
 
 func (c *Container) buildRadio(a *App) {

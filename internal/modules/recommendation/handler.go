@@ -1,12 +1,14 @@
 package recommendation
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
 
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 	"github.com/mmk31585/music-backend/internal/platform/web"
 )
 
@@ -17,10 +19,26 @@ type Handler struct {
 	homeRecSvc            *HomeRecommendationService
 	discoverWeeklyService *DiscoverWeeklyService
 	listeningStatsService *ListeningStatsService
+	storage               platformstorage.Storage
 }
 
 func NewHandler(service Service) *Handler {
 	return &Handler{service: service}
+}
+
+func (h *Handler) SetStorage(st platformstorage.Storage) {
+	h.storage = st
+}
+
+// resolveItems re-signs legacy expiring presigned S3 cover URLs on read so
+// recommendation shelves never serve dead 403 URLs.
+func (h *Handler) resolveItems(ctx context.Context, items []TrackItem) {
+	if h.storage == nil {
+		return
+	}
+	for i := range items {
+		items[i].CoverURL = platformstorage.ResolveCoverURLPtr(ctx, h.storage, nil, items[i].CoverURL)
+	}
 }
 
 func (h *Handler) SetRadioService(rs *RadioService) {
@@ -76,6 +94,7 @@ func (h *Handler) PopularTracks(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "failed to fetch popular tracks"})
 		return
 	}
+	h.resolveItems(c.Request.Context(), items)
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -111,6 +130,7 @@ func (h *Handler) BestTracks(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "failed to fetch best tracks"})
 		return
 	}
+	h.resolveItems(c.Request.Context(), items)
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -154,6 +174,7 @@ func (h *Handler) RecentTracks(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "failed to fetch recent tracks"})
 		return
 	}
+	h.resolveItems(c.Request.Context(), items)
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -201,6 +222,7 @@ func (h *Handler) SimilarTracks(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "failed to fetch similar tracks"})
 		return
 	}
+	h.resolveItems(c.Request.Context(), items)
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -243,6 +265,7 @@ func (h *Handler) TracksByArtist(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "failed to fetch artist tracks"})
 		return
 	}
+	h.resolveItems(c.Request.Context(), items)
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -285,6 +308,7 @@ func (h *Handler) TracksByGenre(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "failed to fetch genre tracks"})
 		return
 	}
+	h.resolveItems(c.Request.Context(), items)
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -328,6 +352,7 @@ func (h *Handler) ForYou(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "failed to fetch recommendations"})
 		return
 	}
+	h.resolveItems(c.Request.Context(), items)
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,

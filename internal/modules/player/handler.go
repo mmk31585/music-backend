@@ -94,6 +94,7 @@ func (h *Handler) GetAdminPlaybackTrack(c *gin.Context) {
 //	@Failure		500	{object}	ErrorResponse	"Internal server error"
 //	@Router			/player/tracks/{id}/stream [get]
 func (h *Handler) StreamTrack(c *gin.Context) {
+	c.Header("Cross-Origin-Resource-Policy", "cross-origin")
 	trackID := c.Param("id")
 	userID := auth.UserIDFromContext(c)
 
@@ -172,6 +173,7 @@ func (h *Handler) StreamTrack(c *gin.Context) {
 //	@Failure		500	{object}	ErrorResponse	"Internal server error"
 //	@Router			/admin/player/tracks/{id}/stream [get]
 func (h *Handler) StreamAdminTrack(c *gin.Context) {
+	c.Header("Cross-Origin-Resource-Policy", "cross-origin")
 	trackID := c.Param("id")
 	log := zap.L().With(
 		zap.String("step", "stream_admin_track"),
@@ -235,6 +237,7 @@ func (h *Handler) StreamAdminTrack(c *gin.Context) {
 // redirectStream replies with a 302 redirect to a presigned storage URL and records
 // a play event so play counting does not depend on byte proxying.
 func (h *Handler) redirectStream(c *gin.Context, track *PlaybackTrack) {
+	c.Header("Cross-Origin-Resource-Policy", "cross-origin")
 	url, err := h.service.RedirectStreamTrack(c.Request.Context(), track.AudioURL)
 	if err != nil {
 		response.Error(c, err)
