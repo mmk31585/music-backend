@@ -720,20 +720,25 @@ func (s *Service) ensureGenresTx(ctx context.Context, tx *sqlx.Tx, names []strin
 		return nil, nil
 	}
 	seenSlugs := make(map[string]bool, len(names))
+	seenNames := make(map[string]bool, len(names))
 	values := make([]string, 0, len(names))
 	slugArgs := make([]any, 0, len(names)*3)
+	namePlaceholders := make([]string, 0, len(names))
 	slugPlaceholders := make([]string, 0, len(names))
 	idx := 0
-	for _, name := range names {
-		slug := common.Slugify(name)
-		if slug == "" || seenSlugs[slug] {
+	for _, rawName := range names {
+		name := strings.TrimSpace(rawName)
+		slug := genreSlug(name)
+		if name == "" || slug == "" || seenSlugs[slug] || seenNames[strings.ToLower(name)] {
 			continue
 		}
 		seenSlugs[slug] = true
+		seenNames[strings.ToLower(name)] = true
 		pID := idx*3 + 1
 		pName := idx*3 + 2
 		pSlug := idx*3 + 3
 		values = append(values, fmt.Sprintf("($%d, $%d, $%d)", pID, pName, pSlug))
+		namePlaceholders = append(namePlaceholders, fmt.Sprintf("$%d", pName))
 		slugPlaceholders = append(slugPlaceholders, fmt.Sprintf("$%d", pSlug))
 		slugArgs = append(slugArgs, uuid.New(), name, slug)
 		idx++
@@ -742,31 +747,34 @@ func (s *Service) ensureGenresTx(ctx context.Context, tx *sqlx.Tx, names []strin
 		return nil, nil
 	}
 	var ids []uuid.UUID
+	// ON CONFLICT DO NOTHING handles conflicts on BOTH `slug` and `name` (genres_name_key),
+	// and UNION deduplicates rows matching either slug or name.
 	err := tx.SelectContext(ctx, &ids, fmt.Sprintf(`
 		WITH new_ids AS (
 			INSERT INTO genres (id, name, slug)
 			VALUES %s
-			ON CONFLICT (slug) DO NOTHING
+			ON CONFLICT DO NOTHING
 			RETURNING id
 		)
 		SELECT id FROM new_ids
-		UNION ALL
-		SELECT id FROM genres WHERE slug IN (%s)
-	`, strings.Join(values, ", "), strings.Join(slugPlaceholders, ", ")), slugArgs...)
+		UNION
+		SELECT id FROM genres WHERE slug IN (%s) OR name IN (%s)
+	`, strings.Join(values, ", "), strings.Join(slugPlaceholders, ", "), strings.Join(namePlaceholders, ", ")), slugArgs...)
 	if err != nil {
 		return nil, err
 	}
-	if len(ids) != len(values) {
-		return nil, fmt.Errorf("expected %d genre ids, got %d", len(values), len(ids))
+	if len(ids) == 0 {
+		return nil, fmt.Errorf("expected at least 1 genre id for %d genres, got 0", len(values))
 	}
 	return ids, nil
 }
 
 func (s *Service) ensureGenreTx(ctx context.Context, tx *sqlx.Tx, name string) (uuid.UUID, error) {
-	slug := common.Slugify(name)
+	name = strings.TrimSpace(name)
+	slug := genreSlug(name)
 
 	var id uuid.UUID
-	err := tx.GetContext(ctx, &id, `SELECT id FROM genres WHERE slug = $1`, slug)
+	err := tx.GetContext(ctx, &id, `SELECT id FROM genres WHERE slug = $1 OR name = $2 LIMIT 1`, slug, name)
 	if err == nil {
 		return id, nil
 	}
@@ -777,8 +785,13 @@ func (s *Service) ensureGenreTx(ctx context.Context, tx *sqlx.Tx, name string) (
 	err = tx.GetContext(ctx, &id, `
 		INSERT INTO genres (id, name, slug)
 		VALUES ($1, $2, $3)
+		ON CONFLICT DO NOTHING
 		RETURNING id
 	`, uuid.New(), name, slug)
+	if err == sql.ErrNoRows {
+		// Concurrent insert or name/slug conflict: re-fetch existing row
+		err = tx.GetContext(ctx, &id, `SELECT id FROM genres WHERE slug = $1 OR name = $2 LIMIT 1`, slug, name)
+	}
 	if err != nil {
 		return uuid.Nil, common.MapPGError(err)
 	}
@@ -859,6 +872,15 @@ func splitGenres(genre string) []string {
 		out = append(out, p)
 	}
 	return out
+}
+
+func genreSlug(name string) string {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "r&b", "rnb", "r & b", "rhythm and blues":
+		return "rnb"
+	default:
+		return common.Slugify(name)
+	}
 }
 
 func normalizeGenreName(s string) string {
