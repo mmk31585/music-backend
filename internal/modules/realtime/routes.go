@@ -25,5 +25,9 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFun
 		devices.GET("", handler.ListDevicesHandler)
 		devices.POST("/revoke", handler.RevokeDeviceHandler)
 		devices.POST("/revoke-all", handler.RevokeAllDevicesHandler)
+		devices.POST("/state", handler.PostPlaybackStateHandler)
+		devices.GET("/state", handler.GetPlaybackStateHandler)
+		devices.POST("/commands", handler.PostDeviceCommandHandler)
+		devices.GET("/commands", handler.GetDeviceCommandsHandler)
 	}
 }
