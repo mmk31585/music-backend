@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -216,8 +217,9 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 	video.RegisterRoutes(api, c.VideoHandler, c.AuthMW, c.AdminMW)
 	video.RegisterInternalRoutes(api, c.VideoHandler, c.MLServiceHMACMW)
 
-	// Start periodic enrichment for all tracks (runs every 6 hours)
-	if c.EnrichHandler != nil {
+	// Start periodic enrichment only when background workers are enabled on this process
+	// (never on Vercel serverless or dedicated HTTP-only API containers).
+	if c.EnrichHandler != nil && a.Config.App.RunBackgroundWorkers && os.Getenv("VERCEL") != "1" {
 		enrichCtx := c.enrichCtx
 		go func() {
 			defer c.enrichDone()
