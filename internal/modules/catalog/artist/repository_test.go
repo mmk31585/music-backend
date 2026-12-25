@@ -377,6 +377,10 @@ func TestRepository_GetOverview_EmptyCatalog(t *testing.T) {
 		WithArgs(artistID, 10, 0).
 		WillReturnRows(sqlmock.NewRows(artistTrackColumns()))
 
+	mock.ExpectQuery(regexp.QuoteMeta(`FROM tracks t`)).
+		WithArgs(artistID, 10, 0).
+		WillReturnRows(sqlmock.NewRows(artistTrackColumns()))
+
 	mock.ExpectQuery(regexp.QuoteMeta(`FROM album_artists aa`)).
 		WithArgs(artistID, "album,ep,compilation,live", 10, 0).
 		WillReturnRows(sqlmock.NewRows(artistAlbumColumns()))

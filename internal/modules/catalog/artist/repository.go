@@ -391,6 +391,54 @@ func (r *Repository) ListTopTracks(ctx context.Context, artistID uuid.UUID, limi
 	if err != nil {
 		return nil, err
 	}
+	if len(items) == 0 && offset == 0 {
+		// Fall back to tracks linked via track_artists or legacy tracks.artist_id
+		// when artist_top_tracks hasn't been manually curated for this artist.
+		err = r.db.SelectContext(ctx, &items, `
+			SELECT
+				sub.id,
+				sub.title,
+				sub.slug,
+				sub.album_id,
+				sub.duration_seconds,
+				sub.track_number,
+				sub.explicit,
+				sub.audio_url,
+				sub.cover_url,
+				sub.play_count,
+				sub.artist_role,
+				sub.artist_position,
+				sub.created_at
+			FROM (
+				SELECT DISTINCT ON (t.id)
+					t.id,
+					t.title,
+					t.slug,
+					t.album_id,
+					t.duration_seconds,
+					t.track_number,
+					t.explicit,
+					t.audio_url,
+					t.cover_url,
+					t.play_count,
+					COALESCE(ta.role, 'primary') AS artist_role,
+					COALESCE(ta.position, 0) AS artist_position,
+					t.created_at
+				FROM tracks t
+				LEFT JOIN track_artists ta
+					ON ta.track_id = t.id
+				   AND ta.artist_id = $1
+				WHERE t.is_public = TRUE
+				  AND (ta.artist_id = $1 OR t.artist_id = $1)
+				ORDER BY t.id, COALESCE(ta.position, 0) ASC
+			) sub
+			ORDER BY sub.play_count DESC, sub.created_at DESC
+			LIMIT $2 OFFSET $3
+		`, artistID, limit, offset)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if items == nil {
 		return []ArtistTrack{}, nil
 	}
