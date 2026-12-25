@@ -31,7 +31,7 @@ func TestSearchByFileHash(t *testing.T) {
 		time.Now(), time.Now(),
 	)
 
-	mock.ExpectQuery(`SELECT .+ FROM ingestion_drafts WHERE file_hash = \$1 ORDER BY created_at DESC`).
+	mock.ExpectQuery(`SELECT .+ FROM ingestion_drafts d WHERE d\.file_hash = \$1`).
 		WithArgs("abc123").
 		WillReturnRows(rows)
 
@@ -57,7 +57,7 @@ func TestSearchByFileHash_NoResults(t *testing.T) {
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
 
-	mock.ExpectQuery(`SELECT .+ FROM ingestion_drafts WHERE file_hash = \$1 ORDER BY created_at DESC`).
+	mock.ExpectQuery(`SELECT .+ FROM ingestion_drafts d WHERE d\.file_hash = \$1`).
 		WithArgs("nonexistent").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "uploaded_by", "original_filename", "file_path", "file_size",

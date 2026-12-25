@@ -355,15 +355,19 @@ func (r *Repository) SearchByFileHash(ctx context.Context, hash string) ([]Inges
 	var drafts []IngestionDraft
 	err := r.db.SelectContext(ctx, &drafts, `
 		SELECT
-			id, uploaded_by, original_filename, file_path, file_size,
-			duration_seconds, bitrate, format, file_hash, stale, status,
-			extracted_metadata::text AS extracted_metadata,
-			enriched_metadata::text AS enriched_metadata,
-			final_metadata::text AS final_metadata,
-			created_at, updated_at
-		FROM ingestion_drafts
-		WHERE file_hash = $1
-		ORDER BY created_at DESC
+			d.id, d.uploaded_by, d.original_filename, d.file_path, d.file_size,
+			d.duration_seconds, d.bitrate, d.format, d.file_hash, d.stale, d.status,
+			d.extracted_metadata::text AS extracted_metadata,
+			d.enriched_metadata::text AS enriched_metadata,
+			d.final_metadata::text AS final_metadata,
+			d.track_id, d.created_at, d.updated_at
+		FROM ingestion_drafts d
+		WHERE d.file_hash = $1
+		  AND (
+			d.status <> 'published'
+			OR (d.track_id IS NOT NULL AND EXISTS (SELECT 1 FROM tracks t WHERE t.id = d.track_id))
+		  )
+		ORDER BY d.created_at DESC
 	`, hash)
 	return drafts, err
 }

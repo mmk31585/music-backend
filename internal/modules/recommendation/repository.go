@@ -64,12 +64,13 @@ SELECT
 	t.album_id,
 	al.title AS album_title,
 	(SELECT g.name FROM track_genres tg JOIN genres g ON g.id = tg.genre_id WHERE tg.track_id = t.id LIMIT 1) AS genre,
-	COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, '')) AS cover_url,
+	COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url) AS cover_url,
 	t.audio_url,
 	t.duration_seconds
 FROM tracks t
 LEFT JOIN artists a ON a.id = t.artist_id
 LEFT JOIN albums al ON al.id = t.album_id
+LEFT JOIN media_assets m_cover ON m_cover.id = t.cover_asset_id
 `
 }
 
@@ -84,15 +85,16 @@ SELECT
 	t.album_id,
 	al.title AS album_title,
 	(SELECT g.name FROM track_genres tg JOIN genres g ON g.id = tg.genre_id WHERE tg.track_id = t.id LIMIT 1) AS genre,
-	COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, '')) AS cover_url,
+	COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url) AS cover_url,
 	t.audio_url,
 	t.duration_seconds
 FROM tracks t
 JOIN listening_history ph ON ph.track_id = t.id
 LEFT JOIN artists a ON a.id = t.artist_id
 LEFT JOIN albums al ON al.id = t.album_id
+LEFT JOIN media_assets m_cover ON m_cover.id = t.cover_asset_id
 WHERE ph.played_at >= NOW() - INTERVAL '30 days'
-GROUP BY t.id, t.title, t.artist_id, a.name, t.album_id, al.title, COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, '')), t.audio_url, t.duration_seconds
+GROUP BY t.id, t.title, t.artist_id, a.name, t.album_id, al.title, COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url), t.audio_url, t.duration_seconds
 ORDER BY COUNT(ph.id) DESC, t.title ASC
 LIMIT $1
 `
@@ -482,12 +484,13 @@ SELECT
 	t.album_id,
 	al.title AS album_title,
 	(SELECT g.name FROM track_genres tg JOIN genres g ON g.id = tg.genre_id WHERE tg.track_id = t.id LIMIT 1) AS genre,
-	COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, '')) AS cover_url,
+	COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url) AS cover_url,
 	t.audio_url,
 	t.duration_seconds
 FROM tracks t
 LEFT JOIN artists a ON a.id = t.artist_id
 LEFT JOIN albums al ON al.id = t.album_id
+LEFT JOIN media_assets m_cover ON m_cover.id = t.cover_asset_id
 WHERE EXISTS (SELECT 1 FROM track_genres tg_2 JOIN genres g_2 ON g_2.id = tg_2.genre_id WHERE tg_2.track_id = t.id AND g_2.name IN (%s))
 ORDER BY t.title ASC
 LIMIT $%d

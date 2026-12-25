@@ -303,6 +303,8 @@ func TestRepository_Delete(t *testing.T) {
 		WithArgs(trackID).WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec(regexp.QuoteMeta(`DELETE FROM track_credits WHERE track_id = $1`)).
 		WithArgs(trackID).WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec(regexp.QuoteMeta(`DELETE FROM ingestion_drafts WHERE track_id = $1`)).
+		WithArgs(trackID).WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec(regexp.QuoteMeta(`DELETE FROM tracks WHERE id = $1`)).
 		WithArgs(trackID).WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectCommit()
