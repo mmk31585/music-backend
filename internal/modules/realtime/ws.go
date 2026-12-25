@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -30,12 +31,14 @@ type WSHandler struct {
 
 // wsConn holds per-connection metadata for multi-device fan-out.
 type wsConn struct {
-	userID    string
-	sessionID string
-	deviceID  string
-	ticket    string
-	conn      *websocket.Conn
-	writeMu   sync.Mutex
+	userID        string
+	sessionID     string
+	deviceID      string
+	clientDevID   atomic.Value // string (registered client deviceId sent via heartbeat)
+	lastHeartbeat atomic.Int64 // unix nanos updated on every heartbeat/ping
+	ticket        string
+	conn          *websocket.Conn
+	writeMu       sync.Mutex
 }
 
 func (wc *wsConn) writeJSON(msg ws.Message) error {
@@ -155,6 +158,8 @@ func (h *WSHandler) HandleTicketWS(w http.ResponseWriter, r *http.Request) {
 		ticket:    ticket,
 		conn:      conn,
 	}
+	wc.lastHeartbeat.Store(time.Now().UnixNano())
+	wc.clientDevID.Store("")
 	h.connsMu.Lock()
 	h.conns[ticket] = wc
 	h.connsMu.Unlock()
@@ -177,7 +182,7 @@ func (h *WSHandler) HandleTicketWS(w http.ResponseWriter, r *http.Request) {
 
 	// Start heartbeat + session re-validation loops.
 	// sessionRevalidateLoop cancels ctx when session is revoked.
-	go h.heartbeatLoop(ctx, userID, deviceID)
+	go h.heartbeatLoop(ctx, wc, userID, deviceID)
 	go h.sessionRevalidateLoop(ctx, cancel, sessionID)
 
 	// Send connected message to this device and announce presence to sibling devices.
@@ -203,6 +208,10 @@ func (h *WSHandler) HandleTicketWS(w http.ResponseWriter, r *http.Request) {
 	h.hub.UnregisterClient(client)
 	h.presence.Remove(context.Background(), userID, deviceID)
 	h.deviceRepo.SetDeviceOnline(context.Background(), deviceID, false)
+	if cid, ok := wc.clientDevID.Load().(string); ok && cid != "" && cid != deviceID {
+		h.presence.Remove(context.Background(), userID, cid)
+		h.deviceRepo.SetDeviceOnline(context.Background(), cid, false)
+	}
 	h.relayToUserDevices(userID, ticket, ws.Message{
 		Type:      "device.disconnected",
 		Payload:   map[string]any{"deviceId": deviceID, "sessionId": sessionID},
@@ -227,23 +236,27 @@ func (h *WSHandler) closeExistingForSession(sessionID string) {
 }
 
 // heartbeatLoop monitors client heartbeats and marks offline on timeout.
-func (h *WSHandler) heartbeatLoop(ctx context.Context, userID, deviceID string) {
+func (h *WSHandler) heartbeatLoop(ctx context.Context, wc *wsConn, userID, deviceID string) {
 	interval := time.Duration(h.hub.Config().HeartbeatInterval) * time.Second
 	timeout := time.Duration(h.hub.Config().HeartbeatTimeout) * time.Second
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
-	lastHeartbeat := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if time.Since(lastHeartbeat) > timeout {
+			last := time.Unix(0, wc.lastHeartbeat.Load())
+			if time.Since(last) > timeout {
 				h.log.Warn("realtime ws: heartbeat timeout",
 					zap.String("user_id", userID), zap.String("device_id", deviceID))
 				h.presence.Remove(ctx, userID, deviceID)
 				h.deviceRepo.SetDeviceOnline(context.Background(), deviceID, false)
+				if cid, ok := wc.clientDevID.Load().(string); ok && cid != "" && cid != deviceID {
+					h.presence.Remove(ctx, userID, cid)
+					h.deviceRepo.SetDeviceOnline(context.Background(), cid, false)
+				}
 				return
 			}
 		}
@@ -306,9 +319,11 @@ func (h *WSHandler) readPump(client *ws.Client, wc *wsConn, cancel context.Cance
 
 		switch msg.Type {
 		case "heartbeat":
+			wc.lastHeartbeat.Store(time.Now().UnixNano())
 			var hp HeartbeatPayload
 			if data, err := json.Marshal(msg.Payload); err == nil {
 				if err := json.Unmarshal(data, &hp); err == nil && hp.DeviceID != "" {
+					wc.clientDevID.Store(hp.DeviceID)
 					h.presence.Heartbeat(context.Background(), client.UserID.String(), hp.DeviceID, 45*time.Second)
 					h.deviceRepo.UpdateLastSeen(context.Background(), hp.DeviceID)
 					h.deviceRepo.SetDeviceOnline(context.Background(), hp.DeviceID, true)
@@ -320,6 +335,7 @@ func (h *WSHandler) readPump(client *ws.Client, wc *wsConn, cancel context.Cance
 				}
 			}
 		case "ping":
+			wc.lastHeartbeat.Store(time.Now().UnixNano())
 			_ = wc.writeJSON(ws.Message{Type: "pong", Timestamp: time.Now().UTC()})
 		case "device.transfer", "device.transfer_ack", "playback.command", "playback.state":
 			// Relay strictly to sibling devices of the same authenticated user.

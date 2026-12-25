@@ -1,6 +1,7 @@
 package player
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -10,6 +11,7 @@ import (
 	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
 	"github.com/mmk31585/music-backend/internal/common/response"
 	"github.com/mmk31585/music-backend/internal/modules/auth"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 	"github.com/mmk31585/music-backend/internal/platform/streaming"
 )
 
@@ -133,7 +135,11 @@ func (h *Handler) StreamTrack(c *gin.Context) {
 	info, err := h.service.Storage().Stat(c.Request.Context(), key)
 	if err != nil {
 		log.Debug("stream track: stat object failed", zap.Error(err))
-		response.Error(c, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "track audio not found", err))
+		if errors.Is(err, platformstorage.ErrNotFound) {
+			response.Error(c, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "track audio not found", err))
+		} else {
+			response.Error(c, apperrors.New(http.StatusServiceUnavailable, apperrors.CodeInternal, "audio storage temporarily unavailable", err))
+		}
 		return
 	}
 
@@ -204,7 +210,11 @@ func (h *Handler) StreamAdminTrack(c *gin.Context) {
 	info, err := h.service.Storage().Stat(c.Request.Context(), key)
 	if err != nil {
 		log.Debug("stream admin track: stat object failed", zap.Error(err))
-		response.Error(c, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "track audio not found", err))
+		if errors.Is(err, platformstorage.ErrNotFound) {
+			response.Error(c, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "track audio not found", err))
+		} else {
+			response.Error(c, apperrors.New(http.StatusServiceUnavailable, apperrors.CodeInternal, "audio storage temporarily unavailable", err))
+		}
 		return
 	}
 

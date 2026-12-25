@@ -2,6 +2,7 @@ package player
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -167,4 +168,46 @@ func TestStreamTrack_RedirectModeReturns302(t *testing.T) {
 	assert.Equal(t, http.StatusFound, w.Code)
 	assert.Equal(t, "https://presigned.example.com/a.mp3", w.Header().Get("Location"))
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestStreamTrack_StatErrorsMapTo404And503(t *testing.T) {
+	cases := []struct {
+		name     string
+		statErr  error
+		wantCode int
+	}{
+		{"not found returns 404", platformstorage.ErrNotFound, http.StatusNotFound},
+		{"upstream outage returns 503", errors.New("s3 503 unavailable"), http.StatusServiceUnavailable},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			defer db.Close()
+
+			trackID := uuid.NewString()
+			now := time.Now()
+			mock.ExpectQuery(`FROM tracks t`).
+				WithArgs(trackID).
+				WillReturnRows(sqlmock.NewRows([]string{
+					"id", "title", "artist_id", "artist_name", "album_id", "album_title",
+					"audio_url", "cover_url", "cover_key", "duration_seconds", "is_public", "created_at",
+				}).AddRow(trackID, "Public Song", "", "", "", nil, "catalog-audio/a.mp3", "", "", nil, true, now))
+
+			repo := NewRepository(sqlx.NewDb(db, "pgx"))
+			svc := NewService(repo, &stubStorage{statErr: tc.statErr}, nil, zap.NewNop(), "proxy")
+			h := NewHandler(svc, nil)
+
+			gin.SetMode(gin.TestMode)
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Params = gin.Params{{Key: "id", Value: trackID}}
+			c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/player/tracks/"+trackID+"/stream", nil)
+
+			h.StreamTrack(c)
+
+			assert.Equal(t, tc.wantCode, w.Code)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
