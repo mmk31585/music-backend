@@ -49,9 +49,16 @@ func checkUserAccountActive(user User) error {
 	}
 }
 
+// isStreamTokenPath reports whether a protected route may accept a bearer token
+// via the ?token= query parameter (needed for browser <audio>/<img> tags that
+// cannot set custom Authorization headers).
+func isStreamTokenPath(path string) bool {
+	return strings.HasSuffix(path, "/stream") || strings.HasSuffix(path, "/cover")
+}
+
 // extractBearerToken reads a Bearer token from the Authorization header or
-// falls back to the ?token= query parameter (needed by <audio> streaming).
-// Returns (token, present, validFormat).
+// falls back to the ?token= query parameter (used by OptionalAuthMiddleware and
+// Logout blocklisting).
 func extractBearerToken(c *gin.Context) (string, bool, bool) {
 	header := c.GetHeader("Authorization")
 	if header == "" {
@@ -68,11 +75,31 @@ func extractBearerToken(c *gin.Context) (string, bool, bool) {
 	return strings.TrimSpace(parts[1]), true, true
 }
 
+// extractAuthBearerToken reads a Bearer token for AuthMiddleware: Authorization
+// header everywhere, and ?token= query parameter ONLY on /stream and /cover routes.
+func extractAuthBearerToken(c *gin.Context) (string, bool, bool) {
+	header := c.GetHeader("Authorization")
+	if header == "" {
+		if isStreamTokenPath(c.Request.URL.Path) {
+			if token := c.Query("token"); token != "" {
+				return token, true, true
+			}
+		}
+		return "", false, false
+	}
+
+	parts := strings.SplitN(header, " ", 2)
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || strings.TrimSpace(parts[1]) == "" {
+		return "", true, false
+	}
+	return strings.TrimSpace(parts[1]), true, true
+}
+
 // AuthMiddleware returns a Gin middleware that validates JWT tokens
 // and stores user ID, role, and hierarchy level in the Gin context.
 func AuthMiddleware(tokens *TokenManager, userRepo RepositoryInterface, blocklist BlocklistChecker, sessionRevoked SessionRevokedChecker, fetchHierarchy ...RoleHierarchyFetcher) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		rawToken, present, validFormat := extractBearerToken(c)
+		rawToken, present, validFormat := extractAuthBearerToken(c)
 		if !present {
 			response.Error(c, ErrUnauthorized())
 			c.Abort()

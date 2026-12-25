@@ -557,3 +557,37 @@ func TestRequireRole_And_RequireRoleHierarchical(t *testing.T) {
 		}
 	})
 }
+
+func TestAuthMiddleware_QueryTokenRestrictedToMediaPaths(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tm := newTestTokenManager()
+	user := User{ID: "u-stream-1", Role: UserRoleListener, Status: UserStatusActive, IsActive: true}
+	token, _, err := tm.GenerateAccessToken(user, "sid-1")
+	require.NoError(t, err)
+
+	repo := &mockUserRepo{
+		findUser: func(_ context.Context, id string) (User, error) {
+			return user, nil
+		},
+	}
+
+	r := gin.New()
+	r.Use(AuthMiddleware(tm, repo, nil, nil))
+	r.GET("/api/v1/auth/me", func(c *gin.Context) { c.Status(http.StatusOK) })
+	r.GET("/api/v1/player/tracks/:id/stream", func(c *gin.Context) { c.Status(http.StatusOK) })
+	r.GET("/api/v1/player/tracks/:id/cover", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	// Ordinary API route must reject ?token=
+	recMe := httptest.NewRecorder()
+	r.ServeHTTP(recMe, httptest.NewRequest(http.MethodGet, "/api/v1/auth/me?token="+token, nil))
+	assert.Equal(t, http.StatusUnauthorized, recMe.Code)
+
+	// Media streaming & cover routes still accept ?token=
+	recStream := httptest.NewRecorder()
+	r.ServeHTTP(recStream, httptest.NewRequest(http.MethodGet, "/api/v1/player/tracks/1/stream?token="+token, nil))
+	assert.Equal(t, http.StatusOK, recStream.Code)
+
+	recCover := httptest.NewRecorder()
+	r.ServeHTTP(recCover, httptest.NewRequest(http.MethodGet, "/api/v1/player/tracks/1/cover?token="+token, nil))
+	assert.Equal(t, http.StatusOK, recCover.Code)
+}
