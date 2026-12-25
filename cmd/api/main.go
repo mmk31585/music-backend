@@ -8,7 +8,6 @@ import (
 	"os/signal"
 	"runtime/debug"
 	"syscall"
-	"time"
 
 	_ "github.com/mmk31585/music-backend/docs"
 
@@ -81,7 +80,6 @@ func main() {
 	}
 	router.MaxMultipartMemory = 100 << 20 // 100 MB
 	router.Use(
-		middleware.RequestIDGin(),
 		middleware.SecurityHeaders(),
 		middleware.CORS(application.Config.CORS.AllowedOrigins, log),
 		middleware.OIDCTokenMiddleware(),
@@ -92,7 +90,6 @@ func main() {
 		middleware.GinZapLogger(log, "/api/v1/ws"),
 		middleware.GinZapRecovery(log),
 		middleware.Sentry(),
-		middleware.MaxBodySize(100<<20), // 100 MB global ingress limit (music uploads can exceed 10 MB)
 	)
 
 	// Lightweight health check that touches neither Redis nor the DB,
@@ -176,5 +173,5 @@ func main() {
 	}
 
 	log.Info("server stopped")
-	time.Sleep(100 * time.Millisecond)
+	_ = log.Sync()
 }
