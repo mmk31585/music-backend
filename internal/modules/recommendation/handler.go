@@ -30,14 +30,18 @@ func (h *Handler) SetStorage(st platformstorage.Storage) {
 	h.storage = st
 }
 
-// resolveItems re-signs legacy expiring presigned S3 cover URLs on read so
-// recommendation shelves never serve dead 403 URLs.
+// resolveItems re-signs legacy expiring presigned S3 cover URLs on read and
+// replaces expired presigned S3 audio URLs with the live /player/tracks/:id/stream
+// endpoint so recommendation shelves never serve dead 403 URLs.
 func (h *Handler) resolveItems(ctx context.Context, items []TrackItem) {
-	if h.storage == nil {
-		return
-	}
 	for i := range items {
-		items[i].CoverURL = platformstorage.ResolveCoverURLPtr(ctx, h.storage, nil, items[i].CoverURL)
+		if h.storage != nil {
+			items[i].CoverURL = platformstorage.ResolveCoverURLPtr(ctx, h.storage, nil, items[i].CoverURL)
+		}
+		if items[i].AudioURL != nil && platformstorage.IsPresignedURL(*items[i].AudioURL) {
+			streamPath := "/api/v1/player/tracks/" + items[i].ID + "/stream"
+			items[i].AudioURL = &streamPath
+		}
 	}
 }
 

@@ -268,6 +268,7 @@ func (h *Handler) redirectStream(c *gin.Context, track *PlaybackTrack) {
 //	@Failure		500	{object}	ErrorResponse	"Internal server error"
 //	@Router			/player/tracks/{id}/cover [get]
 func (h *Handler) StreamCoverTrack(c *gin.Context) {
+	c.Header("Cross-Origin-Resource-Policy", "cross-origin")
 	trackID := c.Param("id")
 	log := zap.L().With(
 		zap.String("step", "stream_cover_track"),
