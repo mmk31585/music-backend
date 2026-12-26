@@ -1,15 +1,39 @@
 package realtime
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
 	"github.com/mmk31585/music-backend/internal/common/response"
 )
+
+const (
+	relayStateTTL = 5 * time.Minute
+	relayCmdTTL   = 2 * time.Minute
+	relayMaxCmds  = 20
+)
+
+var popCommandsScript = redis.NewScript(`
+local items = redis.call('LRANGE', KEYS[1], 0, -1)
+if #items > 0 then
+  redis.call('DEL', KEYS[1])
+end
+return items
+`)
+
+func relayStateKey(userID string) string {
+	return "realtime:state:" + userID
+}
+
+func relayCmdKey(userID, deviceID string) string {
+	return "realtime:cmds:" + userID + ":" + deviceID
+}
 
 // RelayCommand represents a queued remote playback or transfer command.
 type RelayCommand struct {
@@ -90,6 +114,17 @@ func (h *Handler) PostPlaybackStateHandler(c *gin.Context) {
 		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid playback state body", err))
 		return
 	}
+	body["updatedAt"] = time.Now().UnixMilli()
+	if h.rdb != nil {
+		if raw, err := json.Marshal(body); err == nil {
+			ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+			defer cancel()
+			if err := h.rdb.Set(ctx, relayStateKey(userID), raw, relayStateTTL).Err(); err == nil {
+				response.Success(c, http.StatusOK, "state updated", body)
+				return
+			}
+		}
+	}
 	defaultRelay.setState(userID, body)
 	response.Success(c, http.StatusOK, "state updated", body)
 }
@@ -100,6 +135,22 @@ func (h *Handler) GetPlaybackStateHandler(c *gin.Context) {
 	if userID == "" {
 		response.Error(c, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "authentication required", nil))
 		return
+	}
+	if h.rdb != nil {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+		defer cancel()
+		raw, err := h.rdb.Get(ctx, relayStateKey(userID)).Bytes()
+		if err == redis.Nil {
+			response.Success[any](c, http.StatusOK, "playback state", nil)
+			return
+		}
+		if err == nil {
+			var state map[string]any
+			if jsonErr := json.Unmarshal(raw, &state); jsonErr == nil {
+				response.Success(c, http.StatusOK, "playback state", state)
+				return
+			}
+		}
 	}
 	response.Success(c, http.StatusOK, "playback state", defaultRelay.getState(userID))
 }
@@ -116,6 +167,22 @@ func (h *Handler) PostDeviceCommandHandler(c *gin.Context) {
 		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "targetDeviceId and command are required", err))
 		return
 	}
+	cmd.CreatedAt = time.Now().UnixMilli()
+	if h.rdb != nil {
+		if raw, err := json.Marshal(cmd); err == nil {
+			ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+			defer cancel()
+			key := relayCmdKey(userID, cmd.TargetDeviceID)
+			pipe := h.rdb.Pipeline()
+			pipe.RPush(ctx, key, raw)
+			pipe.LTrim(ctx, key, -relayMaxCmds, -1)
+			pipe.Expire(ctx, key, relayCmdTTL)
+			if _, err := pipe.Exec(ctx); err == nil {
+				response.Success(c, http.StatusAccepted, "command queued", cmd)
+				return
+			}
+		}
+	}
 	defaultRelay.pushCommand(userID, cmd)
 	response.Success(c, http.StatusAccepted, "command queued", cmd)
 }
@@ -131,6 +198,22 @@ func (h *Handler) GetDeviceCommandsHandler(c *gin.Context) {
 	if deviceID == "" {
 		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "deviceId is required", nil))
 		return
+	}
+	if h.rdb != nil {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+		defer cancel()
+		vals, err := popCommandsScript.Run(ctx, h.rdb, []string{relayCmdKey(userID, deviceID)}).StringSlice()
+		if err == nil {
+			cmds := make([]RelayCommand, 0, len(vals))
+			for _, v := range vals {
+				var cmd RelayCommand
+				if jsonErr := json.Unmarshal([]byte(v), &cmd); jsonErr == nil {
+					cmds = append(cmds, cmd)
+				}
+			}
+			response.Success(c, http.StatusOK, "pending commands", cmds)
+			return
+		}
 	}
 	cmds := defaultRelay.popCommands(userID, deviceID)
 	response.Success(c, http.StatusOK, "pending commands", cmds)

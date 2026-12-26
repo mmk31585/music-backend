@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
 	"github.com/mmk31585/music-backend/internal/common/response"
 	"github.com/mmk31585/music-backend/internal/common/validator"
@@ -15,6 +16,12 @@ type Handler struct {
 	service   ServiceInterface
 	validator *validator.Validator
 	log       *zap.Logger
+	rdb       *redis.Client
+}
+
+// SetRedisClient enables Redis-backed cross-instance REST relay storage.
+func (h *Handler) SetRedisClient(rdb *redis.Client) {
+	h.rdb = rdb
 }
 
 // NewHandler creates a new device handler.

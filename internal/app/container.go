@@ -882,6 +882,7 @@ func (c *Container) buildRealtime(a *App) {
 	)
 	realtimeSvc := realtime.NewService(deviceRepo, presence, a.Logger)
 	realtimeHandler := realtime.NewHandler(realtimeSvc, a.Validator)
+	realtimeHandler.SetRedisClient(c.RDB)
 
 	// Session revocation checker: reuse the same Redis-first + fail-closed DB
 	// check as auth middleware with a bounded context timeout.
