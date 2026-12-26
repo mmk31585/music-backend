@@ -18,16 +18,34 @@ func NewHomeFeedService(repo Repository, profileSvc *TasteProfileService, mlClie
 	return &HomeFeedService{repo: repo, profileSvc: profileSvc, mlClient: mlClient, svc: svc}
 }
 
+func dedupeTracks(tracks []TrackItem, seen map[string]struct{}) []TrackItem {
+	out := make([]TrackItem, 0, len(tracks))
+	for _, t := range tracks {
+		if _, exists := seen[t.ID]; exists {
+			continue
+		}
+		seen[t.ID] = struct{}{}
+		out = append(out, t)
+	}
+	return out
+}
+
 func (h *HomeFeedService) BuildFeed(ctx context.Context, userID string) (*HomeFeedResponse, error) {
 	var profile *TasteProfile
 	if h.profileSvc != nil {
 		profile, _ = h.profileSvc.GetOrInitProfile(ctx, userID)
-		if profile == nil || profile.LastComputedAt.IsZero() || time.Since(profile.LastComputedAt) > 5*time.Minute {
+		if profile == nil {
 			if err := h.profileSvc.RecomputeProfile(ctx, userID); err == nil {
 				if refreshed, refErr := h.profileSvc.GetOrInitProfile(ctx, userID); refErr == nil && refreshed != nil {
 					profile = refreshed
 				}
 			}
+		} else if profile.LastComputedAt.IsZero() || time.Since(profile.LastComputedAt) > 5*time.Minute {
+			go func(uid string) {
+				bgCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				_ = h.profileSvc.RecomputeProfile(bgCtx, uid)
+			}(userID)
 		}
 	}
 	if profile == nil {
@@ -35,6 +53,7 @@ func (h *HomeFeedService) BuildFeed(ctx context.Context, userID string) (*HomeFe
 	}
 
 	var sections []HomeFeedSection
+	seen := make(map[string]struct{})
 
 	// 1. Recently played
 	recent, recentErr := h.repo.GetRecentTracks(ctx, userID, 10)
@@ -47,28 +66,36 @@ func (h *HomeFeedService) BuildFeed(ctx context.Context, userID string) (*HomeFe
 
 	// 2. Trending
 	if popular, err := h.repo.GetPopularTracks(ctx, 10); err == nil && len(popular) > 0 {
-		sections = append(sections, HomeFeedSection{
-			ID: "trending", Title: "Trending", Subtitle: "Popular right now",
-			Type: "track", Items: popular,
-		})
+		popular = dedupeTracks(popular, seen)
+		if len(popular) > 0 {
+			sections = append(sections, HomeFeedSection{
+				ID: "trending", Title: "Trending", Subtitle: "Popular right now",
+				Type: "track", Items: popular,
+			})
+		}
 	}
 
 	// 3. For You
 	if forYou, err := h.svc.ForYou(ctx, userID, 10); err == nil && len(forYou) > 0 {
-		forYou = DiversifyByArtist(forYou, 2, 10)
-		sections = append(sections, HomeFeedSection{
-			ID: "for_you", Title: "For You", Subtitle: "Personalized picks",
-			Type: "track", Items: forYou,
-		})
+		forYou = dedupeTracks(DiversifyByArtist(forYou, 2, 10), seen)
+		if len(forYou) > 0 {
+			sections = append(sections, HomeFeedSection{
+				ID: "for_you", Title: "For You", Subtitle: "Personalized picks",
+				Type: "track", Items: forYou,
+			})
+		}
 	}
 
 	// 4. From your favorite artists (taste profile TopArtistIDs)
 	if len(profile.TopArtistIDs) > 0 {
 		if artistTracks, err := h.repo.GetTracksFromArtists(ctx, profile.TopArtistIDs, 10); err == nil && len(artistTracks) > 0 {
-			sections = append(sections, HomeFeedSection{
-				ID: "from_your_artists", Title: "More from your favorite artists", Subtitle: "Based on your listening",
-				Type: "track", Items: artistTracks,
-			})
+			artistTracks = dedupeTracks(artistTracks, seen)
+			if len(artistTracks) > 0 {
+				sections = append(sections, HomeFeedSection{
+					ID: "from_your_artists", Title: "More from your favorite artists", Subtitle: "Based on your listening",
+					Type: "track", Items: artistTracks,
+				})
+			}
 		}
 	}
 
@@ -125,29 +152,33 @@ func (h *HomeFeedService) BuildFeed(ctx context.Context, userID string) (*HomeFe
 		}
 
 		if len(similar) > 0 {
-			similar = DiversifyByArtist(similar, 2, 10)
-			shortID := seedID
-			if len(shortID) > 8 {
-				shortID = shortID[:8]
+			similar = dedupeTracks(DiversifyByArtist(similar, 2, 10), seen)
+			if len(similar) > 0 {
+				shortID := seedID
+				if len(shortID) > 8 {
+					shortID = shortID[:8]
+				}
+				sections = append(sections, HomeFeedSection{
+					ID:        fmt.Sprintf("because_of_%s", shortID),
+					Title:     fmt.Sprintf("Because you listened to %s", seedTrack.Title),
+					Type:      "track",
+					Items:     similar,
+					SeedTrack: &seedTrack,
+				})
 			}
-			sections = append(sections, HomeFeedSection{
-				ID:        fmt.Sprintf("because_of_%s", shortID),
-				Title:     fmt.Sprintf("Because you listened to %s", seedTrack.Title),
-				Type:      "track",
-				Items:     similar,
-				SeedTrack: &seedTrack,
-			})
 		}
 	}
 
 	// 6. Popular in your genres
 	if genres, err := h.repo.GetTopGenres(ctx, userID, 5); err == nil && len(genres) > 0 {
 		if genreTracks, err := h.repo.GetTracksFromGenres(ctx, genres, 10); err == nil && len(genreTracks) > 0 {
-			genreTracks = DiversifyByArtist(genreTracks, 2, 10)
-			sections = append(sections, HomeFeedSection{
-				ID: "your_genres", Title: "Popular in your genres",
-				Type: "track", Items: genreTracks,
-			})
+			genreTracks = dedupeTracks(DiversifyByArtist(genreTracks, 2, 10), seen)
+			if len(genreTracks) > 0 {
+				sections = append(sections, HomeFeedSection{
+					ID: "your_genres", Title: "Popular in your genres",
+					Type: "track", Items: genreTracks,
+				})
+			}
 		}
 	}
 

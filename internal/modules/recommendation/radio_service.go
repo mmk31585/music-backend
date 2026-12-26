@@ -68,6 +68,10 @@ func (s *RadioService) GetNextBatch(ctx context.Context, sessionID string, count
 		return nil, err
 	}
 
+	for _, t := range tracks {
+		_ = s.repo.AppendPlayedTrack(ctx, sessionID, t.ID)
+	}
+
 	s.repo.UpdateLastActive(ctx, sessionID)
 	return tracks, nil
 }
@@ -116,11 +120,14 @@ func (s *RadioService) getBatch(ctx context.Context, session *RadioSession, coun
 		}
 	}
 
-	// Step 3: Fallback to popular tracks
+	// Step 3: Fallback to popular tracks (excluding already played and queued)
 	if len(resultIDs) < count {
 		popular, err := s.repo.GetPopularTracks(ctx, "", count)
 		if err == nil && len(popular) > 0 {
-			seen := make(map[string]struct{}, len(resultIDs))
+			seen := make(map[string]struct{}, len(resultIDs)+len(session.PlayedTrackIDs))
+			for _, id := range session.PlayedTrackIDs {
+				seen[id] = struct{}{}
+			}
 			for _, id := range resultIDs {
 				seen[id] = struct{}{}
 			}
@@ -145,5 +152,17 @@ func (s *RadioService) getBatch(ctx context.Context, session *RadioSession, coun
 		return nil, fmt.Errorf("get track details: %w", err)
 	}
 
-	return tracks, nil
+	// Reorder tracks to match ranked resultIDs order
+	byID := make(map[string]RadioTrackItem, len(tracks))
+	for _, t := range tracks {
+		byID[t.ID] = t
+	}
+	ordered := make([]RadioTrackItem, 0, len(resultIDs))
+	for _, id := range resultIDs {
+		if t, ok := byID[id]; ok {
+			ordered = append(ordered, t)
+		}
+	}
+
+	return ordered, nil
 }

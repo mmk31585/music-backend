@@ -1,6 +1,7 @@
 package home
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 
@@ -84,9 +85,33 @@ func (h *Handler) NewReleasesHandler(c *gin.Context) {
 	cursor := c.Query("cursor")
 	scope := c.Query("scope")
 
-	results, hasMore, nextCursor, err := h.service.NewReleases(
-		c.Request.Context(), limit, cursor, scope,
+	windowDays := 0
+	if v := c.Query("window_days"); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
+			if parsed > 365 {
+				parsed = 365
+			}
+			windowDays = parsed
+		}
+	}
+
+	var (
+		results    []TrackCardResponse
+		hasMore    bool
+		nextCursor string
+		err        error
 	)
+	if windowDays > 0 {
+		if ws, ok := h.service.(interface {
+			NewReleasesWithWindow(ctx context.Context, limit int, cursor string, scope string, windowDays int) ([]TrackCardResponse, bool, string, error)
+		}); ok {
+			results, hasMore, nextCursor, err = ws.NewReleasesWithWindow(c.Request.Context(), limit, cursor, scope, windowDays)
+		} else {
+			results, hasMore, nextCursor, err = h.service.NewReleases(c.Request.Context(), limit, cursor, scope)
+		}
+	} else {
+		results, hasMore, nextCursor, err = h.service.NewReleases(c.Request.Context(), limit, cursor, scope)
+	}
 	if err != nil {
 		response.Error(c, err)
 		return

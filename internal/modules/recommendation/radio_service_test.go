@@ -107,6 +107,8 @@ func TestRadioService_GetNextBatch_ExcludesAlreadyPlayed(t *testing.T) {
 		{ID: "t2", Title: "Track 2", ArtistName: "Artist 2"},
 		{ID: "t3", Title: "Track 3", ArtistName: "Artist 3"},
 	}, nil)
+	repo.On("AppendPlayedTrack", mock.Anything, "session-1", "t2").Return(nil)
+	repo.On("AppendPlayedTrack", mock.Anything, "session-1", "t3").Return(nil)
 	repo.On("UpdateLastActive", mock.Anything, "session-1").Return(nil)
 
 	tracks, err := svc.GetNextBatch(context.Background(), "session-1", 10)
@@ -139,6 +141,8 @@ func TestRadioService_GetNextBatch_FallsBackWhenPoolExhausted(t *testing.T) {
 		{ID: "popular-1", Title: "Popular 1", ArtistName: "Artist"},
 		{ID: "popular-2", Title: "Popular 2", ArtistName: "Artist"},
 	}, nil)
+	repo.On("AppendPlayedTrack", mock.Anything, "session-1", "popular-1").Return(nil)
+	repo.On("AppendPlayedTrack", mock.Anything, "session-1", "popular-2").Return(nil)
 	repo.On("UpdateLastActive", mock.Anything, "session-1").Return(nil)
 
 	tracks, err := svc.GetNextBatch(context.Background(), "session-1", 10)

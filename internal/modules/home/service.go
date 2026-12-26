@@ -128,6 +128,10 @@ func (s *Service) BatchLookup(ctx context.Context, ids []string) ([]LookupResult
 }
 
 func (s *Service) NewReleases(ctx context.Context, limit int, cursor string, scope string) ([]TrackCardResponse, bool, string, error) {
+	return s.NewReleasesWithWindow(ctx, limit, cursor, scope, 0)
+}
+
+func (s *Service) NewReleasesWithWindow(ctx context.Context, limit int, cursor string, scope string, windowDaysOverride int) ([]TrackCardResponse, bool, string, error) {
 	// Parse cursor if provided.
 	var cursorPubAt *time.Time
 	var cursorID string
@@ -140,10 +144,13 @@ func (s *Service) NewReleases(ctx context.Context, limit int, cursor string, sco
 		cursorID = id
 	}
 
-	// Determine window: home scope uses config window; view-all has none.
+	// Determine window: home scope uses config window (or valid override); view-all has none.
 	var windowDaysPtr *int
 	if scope == "home" {
 		w := s.windowDays
+		if windowDaysOverride > 0 {
+			w = windowDaysOverride
+		}
 		if w > 0 {
 			windowDaysPtr = &w
 		}
