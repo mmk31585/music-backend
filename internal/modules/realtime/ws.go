@@ -337,7 +337,7 @@ func (h *WSHandler) readPump(client *ws.Client, wc *wsConn, cancel context.Cance
 		case "ping":
 			wc.lastHeartbeat.Store(time.Now().UnixNano())
 			_ = wc.writeJSON(ws.Message{Type: "pong", Timestamp: time.Now().UTC()})
-		case "device.transfer", "device.transfer_ack", "playback.command", "playback.state":
+		case "device.transfer", "device.transfer_ack", "playback.command", "playback.state", "library.like_updated", "playlist.updated":
 			// Relay strictly to sibling devices of the same authenticated user.
 			// Never trust any userId supplied by the client payload.
 			delivered := h.relayToUserDevices(wc.userID, wc.ticket, ws.Message{
