@@ -1032,6 +1032,7 @@ func (c *Container) subscribeEvents() {
 
 	c.Bus.Subscribe(events.EventUserRegistered, analyticsEvents.OnUserRegistered)
 	c.Bus.Subscribe(events.EventUserRegistered, notificationEvents.OnUserRegistered)
+	c.Bus.Subscribe(events.EventUploadPublished, notificationEvents.OnUploadPublished)
 }
 
 // parseAuthCIDRs converts a list of CIDR strings to []*net.IPNet. Invalid

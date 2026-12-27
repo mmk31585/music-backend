@@ -68,3 +68,11 @@ func (h *EventHandler) OnPlaylistCreated(_ context.Context, _ events.Event) erro
 	// Creating one's own playlist is a user-initiated action and should not spam notifications.
 	return nil
 }
+
+func (h *EventHandler) OnUploadPublished(ctx context.Context, event events.Event) error {
+	e, ok := event.(events.UploadPublishedEvent)
+	if !ok || e.TrackID.String() == "" {
+		return nil
+	}
+	return h.service.repo.NotifyArtistFollowersForTrack(ctx, e.TrackID.String(), e.Title)
+}

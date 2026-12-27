@@ -251,3 +251,24 @@ func (r *Repository) Delete(ctx context.Context, userID, notificationID string) 
 	}
 	return nil
 }
+
+// NotifyArtistFollowersForTrack fans out a Persian "new_release" notification
+// to every follower of the track's artist(s) in a single SQL INSERT...SELECT.
+func (r *Repository) NotifyArtistFollowersForTrack(ctx context.Context, trackID, trackTitle string) error {
+	if trackID == "" {
+		return nil
+	}
+	body := "اثر جدیدی از هنرمندی که دنبال می‌کنید منتشر شد."
+	if trackTitle != "" {
+		body = "«" + trackTitle + "» از هنرمندی که دنبال می‌کنید منتشر شد."
+	}
+	_, err := r.db.ExecContext(ctx, `
+		INSERT INTO notifications (user_id, type, title, body, entity_type, entity_id, payload)
+		SELECT DISTINCT af.user_id, 'new_release', 'آهنگ جدید منتشر شد', $2, 'track', $1,
+		       jsonb_build_object('trackId', $1, 'title', $3)
+		FROM artist_follows af
+		JOIN track_artists ta ON ta.artist_id = af.artist_id
+		WHERE ta.track_id = $1::uuid
+	`, trackID, body, trackTitle)
+	return err
+}
