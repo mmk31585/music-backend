@@ -251,6 +251,40 @@ func mergeEnrichmentResults(existing, incoming *enrichment.EnrichmentResult, sco
 	return &merged
 }
 
+func (s *Service) resolveAssetURLPtr(ctx context.Context, raw *string) *string {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return raw
+	}
+	resolved := s.resolveAssetURL(ctx, *raw)
+	return &resolved
+}
+
+func (s *Service) resolveAssetURL(ctx context.Context, raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || s.storage == nil {
+		return trimmed
+	}
+
+	// Bare storage key (no scheme, not root-relative API path)
+	if !strings.HasPrefix(trimmed, "http://") && !strings.HasPrefix(trimmed, "https://") && !strings.HasPrefix(trimmed, "/") {
+		if fresh, err := s.storage.GetURL(ctx, trimmed); err == nil && fresh != "" {
+			return fresh
+		}
+		return trimmed
+	}
+
+	// Refresh S3 presigned URLs (or URLs containing our known storage key prefixes) at read time
+	// so embedded covers never break after the original presigned TTL expires.
+	key, ok := extractStorageKey(trimmed)
+	if !ok || key == "" {
+		return trimmed
+	}
+	if fresh, err := s.storage.GetURL(ctx, key); err == nil && fresh != "" {
+		return fresh
+	}
+	return trimmed
+}
+
 func (s *Service) createAsset(ctx context.Context, draftID, assetType, url, source string) {
 	_, err := s.repo.CreateAsset(ctx, CreateAssetParams{
 		ID:        uuid.New().String(),
@@ -750,7 +784,7 @@ func (s *Service) GetDraftByID(ctx context.Context, id string) (*DraftDetailResp
 		assetResponses = append(assetResponses, AssetResponse{
 			ID:        a.ID,
 			AssetType: a.AssetType,
-			URL:       a.URL,
+			URL:       s.resolveAssetURL(ctx, a.URL),
 			Source:    a.Source,
 			CreatedAt: a.CreatedAt,
 		})
@@ -829,7 +863,7 @@ func (s *Service) ListDrafts(ctx context.Context, status string, page, limit int
 			Title:            tags.Title,
 			Artist:           tags.Artist,
 			Album:            tags.Album,
-			CoverArtURL:      row.CoverArtURL,
+			CoverArtURL:      s.resolveAssetURLPtr(ctx, row.CoverArtURL),
 			HasCoverArt:      tags.HasCoverArt,
 			CreatedAt:        row.CreatedAt,
 		}
@@ -1175,10 +1209,14 @@ func (s *Service) GetIngestionStats(ctx context.Context) (*IngestionStats, error
 //
 // This is a best-effort helper for cleanup — it only handles local storage URLs
 // that contain the known storage directory prefixes.
-func extractStorageKey(url string) (string, bool) {
+func extractStorageKey(rawURL string) (string, bool) {
 	for _, prefix := range []string{StorageAudioDir, StorageCoverDir, StorageEnrichDir} {
-		if idx := strings.Index(url, prefix); idx != -1 {
-			return url[idx:], true
+		if idx := strings.Index(rawURL, prefix); idx != -1 {
+			key := rawURL[idx:]
+			if qIdx := strings.IndexAny(key, "?#"); qIdx >= 0 {
+				key = key[:qIdx]
+			}
+			return key, true
 		}
 	}
 	return "", false
