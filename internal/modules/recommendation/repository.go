@@ -94,7 +94,7 @@ LEFT JOIN artists a ON a.id = t.artist_id
 LEFT JOIN albums al ON al.id = t.album_id
 LEFT JOIN media_assets m_cover ON m_cover.id = t.cover_asset_id
 WHERE ph.played_at >= NOW() - INTERVAL '30 days'
-GROUP BY t.id, t.title, t.artist_id, a.name, t.album_id, al.title, COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url), t.audio_url, t.duration_seconds
+GROUP BY t.id, t.title, t.artist_id, a.name, t.album_id, al.title, COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url, NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')), t.audio_url, t.duration_seconds
 ORDER BY COUNT(ph.id) DESC, t.title ASC
 LIMIT $1
 `
