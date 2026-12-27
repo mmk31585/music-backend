@@ -18,11 +18,21 @@ type Service interface {
 }
 
 type service struct {
-	repo Repository
+	repo     Repository
+	aiClient *AIClient
 }
 
 func NewService(repo Repository) Service {
 	return &service{repo: repo}
+}
+
+// WithAIClient attaches the optional Python ai-service client. When nil, disabled,
+// or unreachable, all recommendation methods seamlessly use Go's built-in engine.
+func WithAIClient(svc Service, client *AIClient) Service {
+	if s, ok := svc.(*service); ok {
+		s.aiClient = client
+	}
+	return svc
 }
 
 func normalizeLimit(limit int) (int, error) {
@@ -234,6 +244,11 @@ func (s *service) ForYou(ctx context.Context, userID string, limit int) ([]Track
 	result := DiversifyByArtist(filtered, 2, limit)
 	if len(result) == 0 {
 		return s.PopularTracks(ctx, limit)
+	}
+
+	// Optionally rerank with Python ai-service (cached + circuit-broken fallback)
+	if s.aiClient != nil {
+		result, _ = s.aiClient.RerankOrFallback(ctx, userID, "context_aware", result, limit)
 	}
 
 	return result, nil

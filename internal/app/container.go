@@ -296,7 +296,7 @@ func NewContainer(a *App) *Container {
 	c.buildLibrary()
 	c.buildQueue()
 	c.buildFollow()
-	c.buildRecommendation()
+	c.buildRecommendation(a)
 	c.buildRadio(a)
 	c.buildHistory()
 	c.buildTasteProfile(a)
@@ -650,9 +650,12 @@ func (c *Container) buildFollow() {
 	c.FollowHandler = follow.NewHandler(c.FollowService)
 }
 
-func (c *Container) buildRecommendation() {
+func (c *Container) buildRecommendation(a *App) {
 	recommendationRepo := recommendation.NewRepository(c.SQLX)
-	c.RecommendationService = recommendation.NewService(recommendationRepo)
+	c.RecommendationService = recommendation.WithAIClient(
+		recommendation.NewService(recommendationRepo),
+		recommendation.NewAIClient(a.Config.MLService),
+	)
 	c.RecommendationHandler = recommendation.NewHandler(c.RecommendationService)
 	c.RecommendationHandler.SetStorage(c.Storage)
 }
