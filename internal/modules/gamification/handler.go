@@ -122,6 +122,21 @@ func (h *Handler) GetChallenges(c *gin.Context) {
 	})
 }
 
+func (h *Handler) CheckIn(c *gin.Context) {
+	userID, ok := web.GetUserIDString(c)
+	if !ok {
+		return
+	}
+
+	resp, err := h.service.CheckIn(c.Request.Context(), userID)
+	if err != nil {
+		h.handleError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": resp})
+}
+
 func (h *Handler) GetLeaderboard(c *gin.Context) {
 	lbType := c.DefaultQuery("type", "all")
 	limit := 20

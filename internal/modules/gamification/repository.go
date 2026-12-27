@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 )
@@ -237,6 +238,102 @@ func (r *Repository) GetAllBadges(ctx context.Context) ([]Badge, error) {
 		items = append(items, b)
 	}
 	return items, rows.Err()
+}
+
+func (r *Repository) EnsureActiveMissions(ctx context.Context) error {
+	now := time.Now().UTC()
+	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	dayEnd := dayStart.AddDate(0, 0, 1)
+
+	weekday := int(now.Weekday())
+	// Start week on Saturday (Iranian week) or Monday (ISO); Monday is fine for UTC consistency.
+	daysSinceMonday := (weekday + 6) % 7
+	weekStart := dayStart.AddDate(0, 0, -daysSinceMonday)
+	weekEnd := weekStart.AddDate(0, 0, 7)
+
+	for _, tpl := range DefaultMissionTemplates() {
+		validFrom, validUntil := dayStart, dayEnd
+		if tpl.Window == "weekly" {
+			validFrom, validUntil = weekStart, weekEnd
+		}
+
+		var exists bool
+		err := r.db.QueryRowContext(ctx,
+			`SELECT EXISTS(
+				SELECT 1 FROM daily_challenges
+				WHERE title = $1 AND valid_from = $2::date AND valid_until = $3::date AND is_active = TRUE
+			)`,
+			tpl.Title, validFrom.Format("2006-01-02"), validUntil.Format("2006-01-02"),
+		).Scan(&exists)
+		if err != nil {
+			return err
+		}
+		if exists {
+			continue
+		}
+
+		_, err = r.db.ExecContext(ctx,
+			`INSERT INTO daily_challenges (title, description, challenge_type, target_count, xp_reward, is_active, valid_from, valid_until)
+			 VALUES ($1, $2, $3, $4, $5, TRUE, $6::date, $7::date)`,
+			tpl.Title, tpl.Description, tpl.ChallengeType, tpl.TargetCount, tpl.XPReward,
+			validFrom.Format("2006-01-02"), validUntil.Format("2006-01-02"),
+		)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Repository) GetCheckInStreak(ctx context.Context, userID string) (streakDays int, checkedInToday bool, err error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT DISTINCT (created_at AT TIME ZONE 'UTC')::date AS day
+		FROM xp_transactions
+		WHERE user_id = $1 AND source = 'login'
+		ORDER BY day DESC
+		LIMIT 60
+	`, userID)
+	if err != nil {
+		return 0, false, err
+	}
+	defer rows.Close()
+
+	now := time.Now().UTC()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	yesterday := today.AddDate(0, 0, -1)
+
+	var days []time.Time
+	for rows.Next() {
+		var d time.Time
+		if err := rows.Scan(&d); err != nil {
+			return 0, false, err
+		}
+		days = append(days, time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC))
+	}
+	if err := rows.Err(); err != nil {
+		return 0, false, err
+	}
+	if len(days) == 0 {
+		return 0, false, nil
+	}
+
+	if days[0].Equal(today) {
+		checkedInToday = true
+	} else if !days[0].Equal(yesterday) {
+		return 0, false, nil
+	}
+
+	streakDays = 1
+	expected := days[0].AddDate(0, 0, -1)
+	for i := 1; i < len(days); i++ {
+		if days[i].Equal(expected) {
+			streakDays++
+			expected = expected.AddDate(0, 0, -1)
+		} else if days[i].Before(expected) {
+			break
+		}
+	}
+	return streakDays, checkedInToday, nil
 }
 
 func (r *Repository) GetActiveChallenges(ctx context.Context) ([]DailyChallenge, error) {
@@ -554,7 +651,7 @@ func (r *Repository) CheckAndAwardBadges(ctx context.Context, userID string) ([]
 				if badge.XPReward > 0 {
 					meta := fmt.Sprintf(`{"badge_id": "%s", "badge_name": "%s"}`, badge.ID, badge.Name)
 					metaPtr := &meta
-					r.AddXP(ctx, userID, badge.XPReward, fmt.Sprintf("badge_%s", badge.Name), metaPtr)
+					r.AddXP(ctx, userID, badge.XPReward, "badge", metaPtr)
 				}
 			}
 		}

@@ -3,6 +3,7 @@ package gamification
 import (
 	"context"
 	"fmt"
+	"time"
 )
 
 type Service struct {
@@ -46,6 +47,12 @@ func (s *Service) GetProfile(ctx context.Context, userID string) (*UserProfileRe
 		optOut = false
 	}
 
+	streakDays, checkedInToday, err := s.repo.GetCheckInStreak(ctx, userID)
+	if err != nil {
+		streakDays = 0
+		checkedInToday = false
+	}
+
 	return &UserProfileResponse{
 		UserID:            userID,
 		Username:          username,
@@ -57,6 +64,8 @@ func (s *Service) GetProfile(ctx context.Context, userID string) (*UserProfileRe
 		Title:             title,
 		TitlePersian:      titlePersian,
 		Rank:              rank,
+		StreakDays:        streakDays,
+		CheckedInToday:    checkedInToday,
 		LeaderboardOptOut: optOut,
 		Badges:            badges,
 		Challenges:        challenges,
@@ -152,6 +161,8 @@ func (s *Service) GetBadges(ctx context.Context, userID string) ([]Badge, []User
 }
 
 func (s *Service) GetActiveChallenges(ctx context.Context, userID string) ([]DailyChallenge, []UserChallenge, error) {
+	_ = s.repo.EnsureActiveMissions(ctx)
+
 	challenges, err := s.repo.GetActiveChallenges(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -163,6 +174,55 @@ func (s *Service) GetActiveChallenges(ctx context.Context, userID string) ([]Dai
 	}
 
 	return challenges, userChallenges, nil
+}
+
+func (s *Service) CheckIn(ctx context.Context, userID string) (*CheckInResponse, error) {
+	todayKey := time.Now().UTC().Format("2006-01-02")
+	idempotencyKey := fmt.Sprintf("checkin:%s:%s", userID, todayKey)
+
+	streakBefore, alreadyCheckedIn, _ := s.repo.GetCheckInStreak(ctx, userID)
+	if alreadyCheckedIn {
+		totalXP, err := s.repo.GetUserXP(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		level, _, _, _ := CalculateLevel(totalXP)
+		return &CheckInResponse{
+			CheckedIn:        true,
+			AlreadyCheckedIn: true,
+			StreakDays:       streakBefore,
+			XPAwarded:        0,
+			TotalXP:          totalXP,
+			Level:            level,
+		}, nil
+	}
+
+	newStreak := streakBefore + 1
+	reward := XPForLogin + CalculateStreakBonus(newStreak)
+	meta := fmt.Sprintf(`{"streak_days": %d}`, newStreak)
+	newBalance, awarded, err := s.repo.AddXPLedger(ctx, userID, reward, "login", &idempotencyKey, DefaultRuleVersion, &meta)
+	if err != nil {
+		return nil, err
+	}
+
+	if awarded {
+		_ = s.IncrementChallengeProgress(ctx, userID, "login")
+		s.repo.CheckAndAwardBadges(ctx, userID)
+	}
+
+	level, _, _, _ := CalculateLevel(newBalance)
+	actualAward := 0
+	if awarded {
+		actualAward = reward
+	}
+	return &CheckInResponse{
+		CheckedIn:        true,
+		AlreadyCheckedIn: !awarded,
+		StreakDays:       newStreak,
+		XPAwarded:        actualAward,
+		TotalXP:          newBalance,
+		Level:            level,
+	}, nil
 }
 
 func (s *Service) GetLeaderboard(ctx context.Context, lbType string, limit int, userID string) (*LeaderboardResponse, error) {
@@ -182,6 +242,8 @@ func (s *Service) GetLeaderboard(ctx context.Context, lbType string, limit int, 
 }
 
 func (s *Service) IncrementChallengeProgress(ctx context.Context, userID, challengeType string) error {
+	_ = s.repo.EnsureActiveMissions(ctx)
+
 	challenges, err := s.repo.GetActiveChallengesByType(ctx, challengeType)
 	if err != nil {
 		return err
@@ -225,11 +287,12 @@ func (s *Service) IncrementChallengeProgress(ctx context.Context, userID, challe
 			continue
 		}
 
-		// Award challenge XP
+		// Award challenge XP using canonical source accepted by DB CHECK constraints.
 		if c.XPReward > 0 {
 			meta := fmt.Sprintf(`{"challenge_id": "%s", "challenge_type": "%s"}`, c.ID, c.ChallengeType)
 			metaPtr := &meta
-			_, _ = s.repo.AddXP(ctx, userID, c.XPReward, fmt.Sprintf("challenge_%s", c.ChallengeType), metaPtr)
+			key := fmt.Sprintf("challenge:%s:%s", userID, c.ID)
+			_, _, _ = s.repo.AddXPLedger(ctx, userID, c.XPReward, CanonicalChallengeSource(c.ChallengeType), &key, DefaultRuleVersion, metaPtr)
 		}
 
 		// Award linked badge

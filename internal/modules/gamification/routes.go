@@ -13,6 +13,7 @@ func RegisterRoutes(api *gin.RouterGroup, h *Handler, authMW gin.HandlerFunc, ad
 		gamification.GET("/badges", h.GetBadges)
 		gamification.PATCH("/badges/featured", h.SetFeaturedBadges)
 		gamification.GET("/challenges", h.GetChallenges)
+		gamification.POST("/checkin", h.CheckIn)
 		gamification.GET("/leaderboard", h.GetLeaderboard)
 		gamification.PATCH("/preferences", h.UpdatePreferences)
 		gamification.POST("/badges/check", h.CheckBadges)

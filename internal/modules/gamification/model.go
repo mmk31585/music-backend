@@ -88,9 +88,128 @@ type UserProfileResponse struct {
 	Title             string          `json:"title"`
 	TitlePersian      string          `json:"title_persian"`
 	Rank              int             `json:"rank"`
+	StreakDays        int             `json:"streak_days"`
+	CheckedInToday    bool            `json:"checked_in_today"`
 	LeaderboardOptOut bool            `json:"leaderboard_opt_out"`
 	Badges            []UserBadge     `json:"badges"`
 	Challenges        []UserChallenge `json:"challenges"`
+}
+
+type CheckInResponse struct {
+	CheckedIn        bool  `json:"checked_in"`
+	AlreadyCheckedIn bool  `json:"already_checked_in"`
+	StreakDays       int   `json:"streak_days"`
+	XPAwarded        int   `json:"xp_awarded"`
+	TotalXP          int64 `json:"total_xp"`
+	Level            int   `json:"level"`
+}
+
+type MissionTemplate struct {
+	Title         string
+	Description   string
+	ChallengeType string
+	TargetCount   int
+	XPReward      int
+	Window        string // "daily" or "weekly"
+}
+
+// DefaultMissionTemplates returns the auto-rotating Persian daily & weekly missions.
+func DefaultMissionTemplates() []MissionTemplate {
+	return []MissionTemplate{
+		{
+			Title:         "شنونده روزانه",
+			Description:   "۳ آهنگ کامل گوش بده و امتیاز روزانه بگیر",
+			ChallengeType: "streams",
+			TargetCount:   3,
+			XPReward:      30,
+			Window:        "daily",
+		},
+		{
+			Title:         "کاوشگر پرانرژی",
+			Description:   "۱۰ آهنگ امروز پخش کن",
+			ChallengeType: "streams",
+			TargetCount:   10,
+			XPReward:      60,
+			Window:        "daily",
+		},
+		{
+			Title:         "دل‌بسته موسیقی",
+			Description:   "۳ آهنگ مورد علاقه‌ات را لایک کن",
+			ChallengeType: "likes",
+			TargetCount:   3,
+			XPReward:      35,
+			Window:        "daily",
+		},
+		{
+			Title:         "پخش‌کننده لحظه‌ها",
+			Description:   "۱ آهنگ را با دوستانت به اشتراک بگذار",
+			ChallengeType: "shares",
+			TargetCount:   1,
+			XPReward:      25,
+			Window:        "daily",
+		},
+		{
+			Title:         "ماراتُن هفتگی",
+			Description:   "۳۰ آهنگ در طول این هفته بشنو",
+			ChallengeType: "streams",
+			TargetCount:   30,
+			XPReward:      150,
+			Window:        "weekly",
+		},
+		{
+			Title:         "مجموعه‌دار لایک",
+			Description:   "۱۰ آهنگ این هفته را به علاقه‌مندی‌ها اضافه کن",
+			ChallengeType: "likes",
+			TargetCount:   10,
+			XPReward:      120,
+			Window:        "weekly",
+		},
+		{
+			Title:         "همراه وفادار MUSE",
+			Description:   "۵ روز در این هفته حضور روزانه ثبت کن",
+			ChallengeType: "login",
+			TargetCount:   5,
+			XPReward:      200,
+			Window:        "weekly",
+		},
+	}
+}
+
+// CanonicalChallengeSource maps a challenge_type to an xp_transactions.source value
+// accepted by both legacy and v2 database CHECK constraints.
+func CanonicalChallengeSource(challengeType string) string {
+	switch challengeType {
+	case "streams", "stream":
+		return "challenge_stream"
+	case "likes", "like":
+		return "challenge_like"
+	case "shares", "share":
+		return "challenge_share"
+	case "upload":
+		return "upload"
+	case "contribute", "contribution":
+		return "contribution"
+	case "review":
+		return "review"
+	case "publish":
+		return "upload_published"
+	case "login", "streak":
+		return "streak"
+	default:
+		return "challenge_stream"
+	}
+}
+
+// CalculateStreakBonus returns extra XP for consecutive daily check-ins (capped at +35).
+func CalculateStreakBonus(streakDays int) int {
+	if streakDays <= 1 {
+		return 0
+	}
+	bonus := (streakDays - 1) * 5
+	if bonus > 35 {
+		return 35
+	}
+	return bonus
 }
 
 type XPHistoryResponse struct {

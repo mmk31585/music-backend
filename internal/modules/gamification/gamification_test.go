@@ -48,6 +48,43 @@ func TestDailyXPCapForSource(t *testing.T) {
 	assert.Equal(t, 0, DailyXPCapForSource("admin"))
 }
 
+func TestCanonicalChallengeSource(t *testing.T) {
+	assert.Equal(t, "challenge_stream", CanonicalChallengeSource("streams"))
+	assert.Equal(t, "challenge_like", CanonicalChallengeSource("likes"))
+	assert.Equal(t, "challenge_share", CanonicalChallengeSource("shares"))
+	assert.Equal(t, "upload", CanonicalChallengeSource("upload"))
+	assert.Equal(t, "contribution", CanonicalChallengeSource("contribute"))
+	assert.Equal(t, "review", CanonicalChallengeSource("review"))
+	assert.Equal(t, "upload_published", CanonicalChallengeSource("publish"))
+	assert.Equal(t, "streak", CanonicalChallengeSource("login"))
+}
+
+func TestCalculateStreakBonus(t *testing.T) {
+	assert.Equal(t, 0, CalculateStreakBonus(0))
+	assert.Equal(t, 0, CalculateStreakBonus(1))
+	assert.Equal(t, 5, CalculateStreakBonus(2))
+	assert.Equal(t, 30, CalculateStreakBonus(7))
+	assert.Equal(t, 35, CalculateStreakBonus(10))
+}
+
+func TestDefaultMissionTemplates(t *testing.T) {
+	tpls := DefaultMissionTemplates()
+	require.NotEmpty(t, tpls)
+	daily, weekly := 0, 0
+	for _, tpl := range tpls {
+		assert.NotEmpty(t, tpl.Title)
+		assert.Greater(t, tpl.TargetCount, 0)
+		assert.Greater(t, tpl.XPReward, 0)
+		if tpl.Window == "daily" {
+			daily++
+		} else if tpl.Window == "weekly" {
+			weekly++
+		}
+	}
+	assert.GreaterOrEqual(t, daily, 3)
+	assert.GreaterOrEqual(t, weekly, 2)
+}
+
 func TestAddXPLedger_IdempotentDuplicate(t *testing.T) {
 	repo, mock := setupGamificationTestDB(t)
 	userID := uuid.NewString()
