@@ -54,6 +54,18 @@ import (
 )
 
 func (a *App) RegisterRoutes(r *gin.Engine) {
+	// Root & lightweight health check (avoids Gin 404 stack traces on Vercel previews)
+	r.GET("/", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{
+			"service": "muse-api",
+			"status":  "ok",
+			"health":  "/api/v1/health",
+		})
+	})
+	r.GET("/health", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+
 	api := r.Group("/api/v1")
 	api.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 	api.GET("/metrics", gin.WrapH(promhttp.Handler()))
