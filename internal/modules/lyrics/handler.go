@@ -1,10 +1,14 @@
 package lyrics
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -630,15 +634,6 @@ func (h *Handler) GetLyricsByTrackID(c *gin.Context) {
 // @Failure 500 {object} map[string]interface{}
 // @Router /api/v1/admin/lyrics/sync [post]
 func (h *Handler) SyncWithAI(c *gin.Context) {
-	if h.openRouterClient == nil {
-		c.JSON(http.StatusOK, gin.H{
-			"success": false,
-			"source":  "none",
-			"message": "OpenRouter AI is not configured (set OPENROUTER_API_KEY)",
-		})
-		return
-	}
-
 	var req SyncLyricsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
@@ -652,25 +647,57 @@ func (h *Handler) SyncWithAI(c *gin.Context) {
 		return
 	}
 
-	lrcContent, lang, err := h.openRouterClient.SyncLyrics(
-		c.Request.Context(),
-		info.Title, info.ArtistName,
-		req.PlainText, info.DurationSeconds,
-	)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"source":  "openrouter",
-			"message": friendlyOpenRouterError(err),
-		})
-		return
+	title := strings.TrimSpace(req.TrackTitle)
+	if title == "" {
+		title = info.Title
+	}
+	artist := strings.TrimSpace(req.ArtistName)
+	if artist == "" {
+		artist = info.ArtistName
+	}
+
+	lrcContent := ""
+	lang := "fa"
+	source := "none"
+
+	// 1. Prefer ai-service (searches LRCLIB on internet + weighted LRC fallback)
+	if synced, syncedLang, syncedSource, err := syncLyricsViaAIService(c.Request.Context(), title, artist, req.PlainText, info.DurationSeconds, lang); err == nil && synced != "" {
+		lrcContent = synced
+		if syncedLang != "" {
+			lang = syncedLang
+		}
+		source = syncedSource
+	}
+
+	// 2. Fallback to OpenRouter AI when configured
+	if lrcContent == "" && h.openRouterClient != nil {
+		orContent, orLang, err := h.openRouterClient.SyncLyrics(
+			c.Request.Context(),
+			title, artist,
+			req.PlainText, info.DurationSeconds,
+		)
+		if err == nil && orContent != "" {
+			lrcContent = orContent
+			if orLang != "" {
+				lang = orLang
+			}
+			source = "openrouter"
+		}
+	}
+
+	// 3. Final deterministic fallback: weighted LRC from provided plain text
+	if lrcContent == "" && strings.TrimSpace(req.PlainText) != "" {
+		lrcContent = buildWeightedLRC(req.PlainText, info.DurationSeconds)
+		if lrcContent != "" {
+			source = "estimated_sync"
+		}
 	}
 
 	if lrcContent == "" {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"source":  "openrouter",
-			"message": "AI returned empty results. The model may be overloaded or the input may need more context. Try again later.",
+			"source":  source,
+			"message": "No synced lyrics found online and no plain text provided.",
 		})
 		return
 	}
@@ -680,7 +707,7 @@ func (h *Handler) SyncWithAI(c *gin.Context) {
 	if saveErr != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"success": false,
-			"source":  "openrouter",
+			"source":  source,
 			"message": "Failed to save synced lyrics: " + saveErr.Error(),
 		})
 		return
@@ -688,9 +715,108 @@ func (h *Handler) SyncWithAI(c *gin.Context) {
 
 	c.JSON(http.StatusCreated, gin.H{
 		"success": true,
-		"source":  "openrouter",
+		"source":  source,
 		"data":    ToLyricsResponse(savedLyrics),
 	})
+}
+
+func syncLyricsViaAIService(ctx context.Context, title, artist, plainText string, durationSeconds int, language string) (content, lang, source string, err error) {
+	baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("AI_SERVICE_BASE_URL")), "/")
+	if baseURL == "" {
+		return "", "", "", errors.New("ai service not configured")
+	}
+
+	payload, err := json.Marshal(map[string]any{
+		"title":            title,
+		"artist":           artist,
+		"plain_text":       plainText,
+		"duration_seconds": durationSeconds,
+		"language":         language,
+	})
+	if err != nil {
+		return "", "", "", err
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+
+	httpReq, err := http.NewRequestWithContext(reqCtx, http.MethodPost, baseURL+"/internal/v1/lyrics/sync", bytes.NewReader(payload))
+	if err != nil {
+		return "", "", "", err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	if token := strings.TrimSpace(os.Getenv("AI_SERVICE_TOKEN")); token != "" {
+		httpReq.Header.Set("X-Internal-Token", token)
+	}
+
+	resp, err := http.DefaultClient.Do(httpReq)
+	if err != nil {
+		return "", "", "", err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", "", "", fmt.Errorf("ai service returned %d", resp.StatusCode)
+	}
+
+	var parsed struct {
+		Content  string `json:"content"`
+		Source   string `json:"source"`
+		Language string `json:"language"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+		return "", "", "", err
+	}
+	return strings.TrimSpace(parsed.Content), parsed.Language, parsed.Source, nil
+}
+
+func buildWeightedLRC(plainText string, durationSeconds int) string {
+	rawLines := strings.Split(plainText, "\n")
+	lines := make([]string, 0, len(rawLines))
+	for _, ln := range rawLines {
+		t := strings.TrimSpace(ln)
+		if t != "" {
+			lines = append(lines, t)
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	totalDur := float64(durationSeconds)
+	if totalDur <= 20 {
+		totalDur = float64(len(lines)*4 + 14)
+	}
+	intro := totalDur * 0.08
+	if intro > 8 {
+		intro = 8
+	}
+	outro := totalDur * 0.06
+	if outro > 6 {
+		outro = 6
+	}
+	usable := totalDur - intro - outro
+	if minUsable := float64(len(lines) * 2); usable < minUsable {
+		usable = minUsable
+	}
+	weights := make([]int, len(lines))
+	sumWeights := 0
+	for i, ln := range lines {
+		w := len([]rune(ln))
+		if w < 4 {
+			w = 4
+		}
+		weights[i] = w
+		sumWeights += w
+	}
+	cursor := intro
+	out := make([]string, 0, len(lines))
+	for i, ln := range lines {
+		mins := int(cursor / 60)
+		secs := cursor - float64(mins*60)
+		out = append(out, fmt.Sprintf("[%02d:%05.2f] %s", mins, secs, ln))
+		cursor += usable * (float64(weights[i]) / float64(sumWeights))
+	}
+	return strings.Join(out, "\n")
 }
 
 // ReviewWithAI godoc
