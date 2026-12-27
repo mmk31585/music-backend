@@ -13,15 +13,15 @@ type RadioSession struct {
 }
 
 type RadioTrackItem struct {
-	ID              string  `json:"id"`
-	Title           string  `json:"title"`
-	ArtistName      string  `json:"artist_name"`
-	ArtistID        *string `json:"artist_id,omitempty"`
-	AlbumTitle      *string `json:"album_title,omitempty"`
-	CoverURL        *string `json:"cover_url,omitempty"`
-	AudioURL        *string `json:"audio_url,omitempty"`
-	DurationSeconds *int    `json:"duration_seconds,omitempty"`
-	SimilarityScore float64 `json:"similarity_score,omitempty"`
+	ID              string  `json:"id" db:"id"`
+	Title           string  `json:"title" db:"title"`
+	ArtistName      string  `json:"artist_name" db:"artist_name"`
+	ArtistID        *string `json:"artist_id,omitempty" db:"artist_id"`
+	AlbumTitle      *string `json:"album_title,omitempty" db:"album_title"`
+	CoverURL        *string `json:"cover_url,omitempty" db:"cover_url"`
+	AudioURL        *string `json:"audio_url,omitempty" db:"audio_url"`
+	DurationSeconds *int    `json:"duration_seconds,omitempty" db:"duration_seconds"`
+	SimilarityScore float64 `json:"similarity_score,omitempty" db:"-"`
 }
 
 type StartRadioResponse struct {

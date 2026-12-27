@@ -58,6 +58,11 @@ func (m *mockRadioRepo) GetPopularTracks(ctx context.Context, genre string, limi
 	return args.Get(0).([]RadioTrackItem), args.Error(1)
 }
 
+func (m *mockRadioRepo) GetSeedGenre(ctx context.Context, trackID string) (string, error) {
+	args := m.Called(ctx, trackID)
+	return args.String(0), args.Error(1)
+}
+
 func TestRadioService_StartRadio_CreatesSessionAndReturnsBatch(t *testing.T) {
 	repo := new(mockRadioRepo)
 	svc := NewRadioService(repo, nil)
@@ -67,14 +72,18 @@ func TestRadioService_StartRadio_CreatesSessionAndReturnsBatch(t *testing.T) {
 		return s.UserID == "user-1" && s.SeedTrackID == "track-1"
 	})).Return(nil)
 	repo.On("AppendPlayedTrack", mock.Anything, mock.Anything, "track-1").Return(nil)
-	repo.On("GetPopularTracks", mock.Anything, "", 10).Return([]RadioTrackItem{
+	repo.On("GetSeedGenre", mock.Anything, "track-1").Return("", nil)
+	repo.On("GetPopularTracks", mock.Anything, "", 30).Return([]RadioTrackItem{
+		{ID: "track-1", Title: "Seed", ArtistName: "Artist 0"},
 		{ID: "t1", Title: "Track 1", ArtistName: "Artist 1"},
 		{ID: "t2", Title: "Track 2", ArtistName: "Artist 2"},
 	}, nil)
-	repo.On("GetTracksByIDs", mock.Anything, mock.Anything).Return([]RadioTrackItem{
+	repo.On("GetTracksByIDs", mock.Anything, []string{"t1", "t2"}).Return([]RadioTrackItem{
 		{ID: "t1", Title: "Track 1", ArtistName: "Artist 1"},
 		{ID: "t2", Title: "Track 2", ArtistName: "Artist 2"},
 	}, nil)
+	repo.On("AppendPlayedTrack", mock.Anything, mock.Anything, "t1").Return(nil)
+	repo.On("AppendPlayedTrack", mock.Anything, mock.Anything, "t2").Return(nil)
 
 	session, tracks, err := svc.StartRadio(context.Background(), "user-1", "track-1", "track")
 
@@ -83,6 +92,9 @@ func TestRadioService_StartRadio_CreatesSessionAndReturnsBatch(t *testing.T) {
 	assert.Equal(t, "user-1", session.UserID)
 	assert.Equal(t, "track-1", session.SeedTrackID)
 	assert.Len(t, tracks, 2)
+	for _, tr := range tracks {
+		assert.NotEqual(t, "track-1", tr.ID, "seed track must not appear in its own initial batch")
+	}
 	repo.AssertExpectations(t)
 }
 
@@ -98,11 +110,13 @@ func TestRadioService_GetNextBatch_ExcludesAlreadyPlayed(t *testing.T) {
 	}
 
 	repo.On("GetSession", mock.Anything, "session-1").Return(session, nil)
-	repo.On("GetPopularTracks", mock.Anything, "", 10).Return([]RadioTrackItem{
+	repo.On("GetSeedGenre", mock.Anything, "track-1").Return("pop", nil)
+	repo.On("GetPopularTracks", mock.Anything, "pop", 30).Return([]RadioTrackItem{
 		{ID: "t2", Title: "Track 2", ArtistName: "Artist 2"},
 		{ID: "t3", Title: "Track 3", ArtistName: "Artist 3"},
 		{ID: "t1", Title: "Track 1", ArtistName: "Artist 1"},
 	}, nil)
+	repo.On("GetPopularTracks", mock.Anything, "", 30).Return([]RadioTrackItem{}, nil)
 	repo.On("GetTracksByIDs", mock.Anything, mock.Anything).Return([]RadioTrackItem{
 		{ID: "t2", Title: "Track 2", ArtistName: "Artist 2"},
 		{ID: "t3", Title: "Track 3", ArtistName: "Artist 3"},
@@ -133,7 +147,8 @@ func TestRadioService_GetNextBatch_FallsBackWhenPoolExhausted(t *testing.T) {
 	}
 
 	repo.On("GetSession", mock.Anything, "session-1").Return(session, nil)
-	repo.On("GetPopularTracks", mock.Anything, "", 10).Return([]RadioTrackItem{
+	repo.On("GetSeedGenre", mock.Anything, "niche-track").Return("", nil)
+	repo.On("GetPopularTracks", mock.Anything, "", 30).Return([]RadioTrackItem{
 		{ID: "popular-1", Title: "Popular 1", ArtistName: "Artist"},
 		{ID: "popular-2", Title: "Popular 2", ArtistName: "Artist"},
 	}, nil)
@@ -181,7 +196,8 @@ func TestRadioService_StartRadio_EndsExistingSession(t *testing.T) {
 		return s.UserID == "user-1" && s.SeedTrackID == "track-2"
 	})).Return(nil)
 	repo.On("AppendPlayedTrack", mock.Anything, mock.Anything, "track-2").Return(nil)
-	repo.On("GetPopularTracks", mock.Anything, "", 10).Return([]RadioTrackItem{}, nil)
+	repo.On("GetSeedGenre", mock.Anything, "track-2").Return("", nil)
+	repo.On("GetPopularTracks", mock.Anything, "", 30).Return([]RadioTrackItem{}, nil)
 
 	session, tracks, err := svc.StartRadio(context.Background(), "user-1", "track-2", "track")
 
@@ -190,4 +206,20 @@ func TestRadioService_StartRadio_EndsExistingSession(t *testing.T) {
 	assert.Equal(t, "track-2", session.SeedTrackID)
 	assert.Empty(t, tracks)
 	repo.AssertExpectations(t)
+}
+
+func TestDiversifyRadioTracks_AvoidsBackToBackSameArtist(t *testing.T) {
+	input := []RadioTrackItem{
+		{ID: "1", ArtistName: "A"},
+		{ID: "2", ArtistName: "A"},
+		{ID: "3", ArtistName: "B"},
+		{ID: "4", ArtistName: "A"},
+		{ID: "5", ArtistName: "C"},
+	}
+
+	got := diversifyRadioTracks(input)
+	assert.Len(t, got, 5)
+	for i := 1; i < len(got); i++ {
+		assert.NotEqual(t, got[i-1].ArtistName, got[i].ArtistName, "consecutive tracks should differ when alternatives exist")
+	}
 }

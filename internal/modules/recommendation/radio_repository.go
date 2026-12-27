@@ -21,6 +21,7 @@ type RadioRepository interface {
 	GetPlayedTrackIDs(ctx context.Context, sessionID string) ([]string, error)
 	GetTracksByIDs(ctx context.Context, trackIDs []string) ([]RadioTrackItem, error)
 	GetPopularTracks(ctx context.Context, genre string, limit int) ([]RadioTrackItem, error)
+	GetSeedGenre(ctx context.Context, trackID string) (string, error)
 }
 
 type radioRepo struct {
@@ -178,18 +179,38 @@ func (r *radioRepo) GetTracksByIDs(ctx context.Context, trackIDs []string) ([]Ra
 			COALESCE(a.name, '') AS artist_name,
 			t.artist_id,
 			al.title AS album_title,
-			t.cover_url,
+			COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url, NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')) AS cover_url,
 			t.audio_url,
 			t.duration_seconds
 		FROM tracks t
 		LEFT JOIN artists a ON a.id = t.artist_id
 		LEFT JOIN albums al ON al.id = t.album_id
+		LEFT JOIN media_assets m_cover ON m_cover.id = t.cover_asset_id
 		WHERE t.id IN (%s)
 	`, strings.Join(placeholders, ","))
 
 	items := make([]RadioTrackItem, 0)
 	err := r.db.SelectContext(ctx, &items, query, args...)
 	return items, err
+}
+
+func (r *radioRepo) GetSeedGenre(ctx context.Context, trackID string) (string, error) {
+	query := `
+		SELECT g.name
+		FROM track_genres tg
+		JOIN genres g ON g.id = tg.genre_id
+		WHERE tg.track_id = $1
+		LIMIT 1
+	`
+	var genre string
+	err := r.db.QueryRowContext(ctx, query, trackID).Scan(&genre)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return "", nil
+		}
+		return "", err
+	}
+	return genre, nil
 }
 
 func (r *radioRepo) GetPopularTracks(ctx context.Context, genre string, limit int) ([]RadioTrackItem, error) {
@@ -202,12 +223,13 @@ func (r *radioRepo) GetPopularTracks(ctx context.Context, genre string, limit in
 				COALESCE(a.name, '') AS artist_name,
 				t.artist_id,
 				al.title AS album_title,
-				t.cover_url,
+				COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url, NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')) AS cover_url,
 				t.audio_url,
 				t.duration_seconds
 			FROM tracks t
 			LEFT JOIN artists a ON a.id = t.artist_id
 			LEFT JOIN albums al ON al.id = t.album_id
+			LEFT JOIN media_assets m_cover ON m_cover.id = t.cover_asset_id
 			WHERE EXISTS (
 				SELECT 1 FROM track_genres tg
 				JOIN genres g ON g.id = tg.genre_id
@@ -223,12 +245,13 @@ func (r *radioRepo) GetPopularTracks(ctx context.Context, genre string, limit in
 				COALESCE(a.name, '') AS artist_name,
 				t.artist_id,
 				al.title AS album_title,
-				t.cover_url,
+				COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url, NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')) AS cover_url,
 				t.audio_url,
 				t.duration_seconds
 			FROM tracks t
 			LEFT JOIN artists a ON a.id = t.artist_id
 			LEFT JOIN albums al ON al.id = t.album_id
+			LEFT JOIN media_assets m_cover ON m_cover.id = t.cover_asset_id
 			ORDER BY t.play_count DESC NULLS LAST, t.title ASC
 			LIMIT $1
 		`
