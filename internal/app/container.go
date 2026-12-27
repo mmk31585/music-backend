@@ -619,6 +619,7 @@ func (c *Container) buildLyrics(a *App) {
 
 	c.OpenRouterClient = lyrics.NewOpenRouterClient(a.Config.OpenRouter)
 	c.LyricsHandler.SetOpenRouterClient(c.OpenRouterClient)
+	c.LyricsHandler.SetStorage(c.Storage)
 }
 
 func (c *Container) buildCovers(a *App) {

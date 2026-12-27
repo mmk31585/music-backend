@@ -15,12 +15,19 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/mmk31585/music-backend/internal/platform/storage"
 )
 
 type Handler struct {
 	service          *Service
 	mlClient         *MLServiceClient
 	openRouterClient *OpenRouterClient
+	storage          storage.Storage
+}
+
+// SetStorage sets the storage backend used to resolve presigned audio URLs for AI lyrics sync.
+func (h *Handler) SetStorage(st storage.Storage) {
+	h.storage = st
 }
 
 func NewHandler(service *Service) *Handler {
@@ -659,14 +666,18 @@ func (h *Handler) SyncWithAI(c *gin.Context) {
 	lrcContent := ""
 	lang := "fa"
 	source := "none"
+	var syncMeta aiLyricsSyncResult
 
-	// 1. Prefer ai-service (searches LRCLIB on internet + weighted LRC fallback)
-	if synced, syncedLang, syncedSource, err := syncLyricsViaAIService(c.Request.Context(), title, artist, req.PlainText, info.DurationSeconds, lang); err == nil && synced != "" {
-		lrcContent = synced
-		if syncedLang != "" {
-			lang = syncedLang
+	audioURL := h.resolveTrackAudioURL(c.Request.Context(), info.AudioURL)
+
+	// 1. Prefer ai-service (LRCLIB strict match -> cloud ASR + DP forced align -> audio envelope -> weighted LRC)
+	if res, err := syncLyricsViaAIService(c.Request.Context(), title, artist, req.PlainText, info.DurationSeconds, lang, audioURL); err == nil && res.Content != "" {
+		lrcContent = res.Content
+		if res.Language != "" {
+			lang = res.Language
 		}
-		source = syncedSource
+		source = res.Source
+		syncMeta = res
 	}
 
 	// 2. Fallback to OpenRouter AI when configured
@@ -714,16 +725,52 @@ func (h *Handler) SyncWithAI(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusCreated, gin.H{
-		"success": true,
-		"source":  source,
-		"data":    ToLyricsResponse(savedLyrics),
+		"success":           true,
+		"source":            source,
+		"confidence":        syncMeta.Confidence,
+		"anchored_ratio":    syncMeta.AnchoredRatio,
+		"audio_analyzed":    syncMeta.AudioAnalyzed,
+		"asr_provider":      syncMeta.ASRProvider,
+		"alignment_quality": syncMeta.AlignmentQuality,
+		"asr_configured":    syncMeta.ASRConfigured,
+		"data":              ToLyricsResponse(savedLyrics),
 	})
 }
 
-func syncLyricsViaAIService(ctx context.Context, title, artist, plainText string, durationSeconds int, language string) (content, lang, source string, err error) {
+type aiLyricsSyncResult struct {
+	Content          string  `json:"content"`
+	Source           string  `json:"source"`
+	Language         string  `json:"language"`
+	Confidence       float64 `json:"confidence"`
+	AnchoredRatio    float64 `json:"anchored_ratio"`
+	AudioAnalyzed    bool    `json:"audio_analyzed"`
+	ASRProvider      string  `json:"asr_provider"`
+	AlignmentQuality string  `json:"alignment_quality"`
+	ASRConfigured    bool    `json:"asr_configured"`
+}
+
+func (h *Handler) resolveTrackAudioURL(ctx context.Context, rawAudioURL string) string {
+	trimmed := strings.TrimSpace(rawAudioURL)
+	if trimmed == "" {
+		return ""
+	}
+	if strings.HasPrefix(trimmed, "http://") || strings.HasPrefix(trimmed, "https://") {
+		return trimmed
+	}
+	if h.storage != nil {
+		key := strings.TrimLeft(trimmed, "/")
+		if signed, err := h.storage.GetURL(ctx, key); err == nil && signed != "" {
+			return signed
+		}
+	}
+	return ""
+}
+
+func syncLyricsViaAIService(ctx context.Context, title, artist, plainText string, durationSeconds int, language, audioURL string) (aiLyricsSyncResult, error) {
+	var empty aiLyricsSyncResult
 	baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("AI_SERVICE_BASE_URL")), "/")
 	if baseURL == "" {
-		return "", "", "", errors.New("ai service not configured")
+		return empty, errors.New("ai service not configured")
 	}
 
 	payload, err := json.Marshal(map[string]any{
@@ -732,17 +779,18 @@ func syncLyricsViaAIService(ctx context.Context, title, artist, plainText string
 		"plain_text":       plainText,
 		"duration_seconds": durationSeconds,
 		"language":         language,
+		"audio_url":        audioURL,
 	})
 	if err != nil {
-		return "", "", "", err
+		return empty, err
 	}
 
-	reqCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	reqCtx, cancel := context.WithTimeout(ctx, 28*time.Second)
 	defer cancel()
 
 	httpReq, err := http.NewRequestWithContext(reqCtx, http.MethodPost, baseURL+"/internal/v1/lyrics/sync", bytes.NewReader(payload))
 	if err != nil {
-		return "", "", "", err
+		return empty, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	if token := strings.TrimSpace(os.Getenv("AI_SERVICE_TOKEN")); token != "" {
@@ -751,23 +799,20 @@ func syncLyricsViaAIService(ctx context.Context, title, artist, plainText string
 
 	resp, err := http.DefaultClient.Do(httpReq)
 	if err != nil {
-		return "", "", "", err
+		return empty, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", "", "", fmt.Errorf("ai service returned %d", resp.StatusCode)
+		return empty, fmt.Errorf("ai service returned %d", resp.StatusCode)
 	}
 
-	var parsed struct {
-		Content  string `json:"content"`
-		Source   string `json:"source"`
-		Language string `json:"language"`
-	}
+	var parsed aiLyricsSyncResult
 	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
-		return "", "", "", err
+		return empty, err
 	}
-	return strings.TrimSpace(parsed.Content), parsed.Language, parsed.Source, nil
+	parsed.Content = strings.TrimSpace(parsed.Content)
+	return parsed, nil
 }
 
 func buildWeightedLRC(plainText string, durationSeconds int) string {
