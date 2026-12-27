@@ -466,6 +466,7 @@ func TestDeleteDraft_AllowsDifferentAdmin(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id", "draft_id", "asset_type", "url", "source", "created_at"}))
 
 	mock.ExpectBegin()
+	mock.ExpectExec(`UPDATE import_jobs SET draft_id = NULL WHERE draft_id = \$1`).WithArgs("draft-1").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`DELETE FROM ingestion_draft_assets`).WithArgs("draft-1").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`DELETE FROM ingestion_drafts`).WithArgs("draft-1").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()

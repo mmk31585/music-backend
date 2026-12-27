@@ -305,6 +305,10 @@ func (r *Repository) DeleteDraft(ctx context.Context, id string) error {
 	}
 	defer tx.Rollback()
 
+	if _, err := tx.ExecContext(ctx, `UPDATE import_jobs SET draft_id = NULL WHERE draft_id = $1`, id); err != nil {
+		return fmt.Errorf("detach import jobs: %w", err)
+	}
+
 	if _, err := tx.ExecContext(ctx, `DELETE FROM ingestion_draft_assets WHERE draft_id = $1`, id); err != nil {
 		return fmt.Errorf("delete assets: %w", err)
 	}
