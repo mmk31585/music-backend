@@ -109,6 +109,12 @@ func NewS3Storage(ctx context.Context, cfg S3Config) (*S3Storage, error) {
 
 		o.UsePathStyle = cfg.UsePathStyle
 
+		// Prevent AWS SDK v2 from injecting default CRC32 checksum query params
+		// (x-amz-checksum-crc32=AAAAAA==) into browser presigned PUT URLs, which
+		// causes S3 to reject real audio uploads with 400/403.
+		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
+		o.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
+
 		// Explicit HTTP client timeouts so a missing credential fails fast.
 		o.HTTPClient = &http.Client{
 			Timeout: 30 * time.Second,
