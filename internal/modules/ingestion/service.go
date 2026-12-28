@@ -635,6 +635,7 @@ func (s *Service) CompleteUpload(ctx context.Context, draftID, key, uploadedBy s
 					zap.String("existing_draft", ex.ID),
 					zap.String("existing_status", string(ex.Status)),
 				)
+				_ = s.storage.Delete(ctx, key)
 				return nil, ErrDuplicateFile
 			}
 		}
