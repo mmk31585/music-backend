@@ -396,13 +396,14 @@ func (s *Service) Upload(ctx context.Context, file multipart.File, header *multi
 		s.logger.Warn("failed to check duplicate hash", zap.Error(err))
 	} else if len(existing) > 0 {
 		for _, ex := range existing {
-			if ex.Status == DraftStatusPublished {
+			if ex.Status != DraftStatusRejected && ex.Status != DraftStatusEnrichmentFailed {
+				s.logger.Info("duplicate file rejected",
+					zap.String("existing_draft", ex.ID),
+					zap.String("existing_status", string(ex.Status)),
+				)
 				return nil, ErrDuplicateFile
 			}
 		}
-		s.logger.Warn("potential duplicate file (draft already exists)",
-			zap.String("existing_draft", existing[0].ID),
-		)
 	}
 
 	draftID := ulid.Make().String()
@@ -629,13 +630,14 @@ func (s *Service) CompleteUpload(ctx context.Context, draftID, key, uploadedBy s
 		s.logger.Warn("failed to check duplicate hash", zap.Error(err))
 	} else if len(existing) > 0 {
 		for _, ex := range existing {
-			if ex.Status == DraftStatusPublished {
+			if ex.Status != DraftStatusRejected && ex.Status != DraftStatusEnrichmentFailed {
+				s.logger.Info("duplicate file rejected",
+					zap.String("existing_draft", ex.ID),
+					zap.String("existing_status", string(ex.Status)),
+				)
 				return nil, ErrDuplicateFile
 			}
 		}
-		s.logger.Warn("potential duplicate file (draft already exists)",
-			zap.String("existing_draft", existing[0].ID),
-		)
 	}
 
 	result, err := extractMetadata(filename, bytes.NewReader(content))
