@@ -70,6 +70,10 @@ type AuthConfig struct {
 	// Home featured live cap (T-H3).
 	// Max simultaneously live featured items.
 	HomeFeaturedLiveCap int // default 20
+
+	// Google OAuth (ID Token flow — public Web Client ID only).
+	// Used to validate `aud` on Google ID tokens from Web GIS and Android Credential Manager.
+	GoogleWebClientID string
 }
 
 func loadAuthConfig() AuthConfig {
@@ -215,6 +219,7 @@ func loadAuthConfig() AuthConfig {
 	// Home new-releases window (T-H2).
 	homeNewReleasesWindowDays := parseAuthInt(os.Getenv("HOME_NEW_RELEASES_WINDOW_DAYS"), 30)
 	homeFeaturedLiveCap := parseAuthInt(os.Getenv("HOME_FEATURED_LIVE_CAP"), 20)
+	googleWebClientID := strings.TrimSpace(os.Getenv("GOOGLE_WEB_CLIENT_ID"))
 
 	// AUTH_AUDIT_LOG_ENABLED — default ON (write security events to
 	// audit_logs table).
@@ -271,6 +276,7 @@ func loadAuthConfig() AuthConfig {
 		HomeNewReleasesWindowDays:           homeNewReleasesWindowDays,
 		HomeFeaturedLiveCap:                 homeFeaturedLiveCap,
 		AuditLogEnabled:                     auditLogEnabled,
+		GoogleWebClientID:                   googleWebClientID,
 	}
 }
 

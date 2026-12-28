@@ -840,10 +840,11 @@ func ToAuthUser(user User) AuthUser {
 		phone = *user.Phone
 	}
 	return AuthUser{
-		ID:        user.ID,
-		Phone:     phone,
-		Username:  user.Username,
-		AvatarURL: user.AvatarURL,
-		Role:      user.Role,
+		ID:          user.ID,
+		Phone:       phone,
+		Username:    user.Username,
+		DisplayName: user.DisplayName,
+		AvatarURL:   user.AvatarURL,
+		Role:        user.Role,
 	}
 }

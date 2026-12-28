@@ -43,6 +43,7 @@ type Handler struct {
 	logger         *zap.Logger
 	otpFlow        OTPFlowServiceInterface
 	lifecycle      LifecycleServiceInterface
+	googleAuth     GoogleAuthServiceInterface
 	trustedProxies []*net.IPNet
 }
 
@@ -73,6 +74,11 @@ func (h *Handler) WithOTPFlow(otpFlow OTPFlowServiceInterface, trustedProxies []
 
 func (h *Handler) WithLifecycle(lifecycle LifecycleServiceInterface) *Handler {
 	h.lifecycle = lifecycle
+	return h
+}
+
+func (h *Handler) WithGoogleAuth(googleAuth GoogleAuthServiceInterface) *Handler {
+	h.googleAuth = googleAuth
 	return h
 }
 

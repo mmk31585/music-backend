@@ -387,7 +387,8 @@ func (c *Container) buildAuth(a *App) {
 
 	authRepo := auth.NewRepository(a.DB)
 	c.AuthService = auth.NewServiceWithAudit(authRepo, tokenManager, c.Bus, a.Config.Auth.MaxActiveSessions, a.Config.Auth.RefreshReuseGraceSeconds, auditRecorder)
-	c.AuthHandler = auth.NewHandler(c.AuthService, a.Validator)
+	googleAuthSvc := auth.NewGoogleAuthService(c.AuthService, authRepo, authRepo, a.Config.Auth.GoogleWebClientID, c.Bus)
+	c.AuthHandler = auth.NewHandler(c.AuthService, a.Validator).WithGoogleAuth(googleAuthSvc)
 
 	permRepo := permissions.NewRepository(a.DB)
 

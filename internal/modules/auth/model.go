@@ -92,9 +92,10 @@ type ListUsersParams struct {
 }
 
 type AuthUser struct {
-	ID        string  `json:"id"`
-	Phone     string  `json:"phone"`
-	Username  string  `json:"username"`
-	AvatarURL *string `json:"avatarUrl,omitempty"`
-	Role      string  `json:"role"`
+	ID          string  `json:"id"`
+	Phone       string  `json:"phone"`
+	Username    string  `json:"username"`
+	DisplayName string  `json:"displayName,omitempty"`
+	AvatarURL   *string `json:"avatarUrl,omitempty"`
+	Role        string  `json:"role"`
 }

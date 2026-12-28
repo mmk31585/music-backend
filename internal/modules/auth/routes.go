@@ -13,6 +13,7 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFun
 
 	authGroup := rg.Group("/auth")
 	{
+		authGroup.POST("/google", middleware.RateLimitIP(rdb, 15, time.Minute), handler.GoogleLoginHandler)
 		authGroup.POST("/refresh", middleware.RateLimitIP(rdb, 5, time.Minute), middleware.RateLimitPhone(rdb, 5, time.Minute), handler.Refresh)
 		authGroup.POST("/logout", authMW, handler.Logout)
 		authGroup.POST("/phone/link", authMW, middleware.RateLimitIP(rdb, 10, time.Minute), handler.LinkPhoneHandler)
@@ -21,6 +22,9 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFun
 		protected := authGroup.Group("/")
 		protected.Use(authMW)
 		protected.GET("/me", handler.Me)
+		protected.GET("/providers", handler.ListAuthProvidersHandler)
+		protected.POST("/providers/google/link", middleware.RateLimitIP(rdb, 10, time.Minute), handler.LinkGoogleHandler)
+		protected.DELETE("/providers/google", handler.UnlinkGoogleHandler)
 	}
 
 	// User profile (authenticated)
