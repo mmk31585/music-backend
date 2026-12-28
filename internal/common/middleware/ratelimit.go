@@ -62,6 +62,26 @@ func checkAtomicRateLimit(c *gin.Context, rdb *redis.Client, key string, limit i
 	return true
 }
 
+// resolveRateLimitIP extracts the real client IP on Vercel serverless where
+// Gin's c.ClientIP() often sees 127.0.0.1.
+func resolveRateLimitIP(c *gin.Context) string {
+	ip := c.ClientIP()
+	if ip != "127.0.0.1" && ip != "::1" && ip != "" {
+		return ip
+	}
+	for _, header := range []string{"X-Vercel-Forwarded-For", "X-Real-Ip", "X-Forwarded-For"} {
+		if raw := strings.TrimSpace(c.GetHeader(header)); raw != "" {
+			if idx := strings.IndexByte(raw, ','); idx > 0 {
+				raw = strings.TrimSpace(raw[:idx])
+			}
+			if raw != "" {
+				return raw
+			}
+		}
+	}
+	return ip
+}
+
 // RateLimitIP applies an atomic rate limit per client IP address.
 func RateLimitIP(rdb *redis.Client, requests int, window time.Duration) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -72,7 +92,7 @@ func RateLimitIP(rdb *redis.Client, requests int, window time.Duration) gin.Hand
 
 		// Use c.FullPath() to prevent bypass via varying :id values in routes
 		// that share the same route pattern (e.g., /api/v1/catalog/tracks/:id).
-		key := fmt.Sprintf("ratelimit:ip:%s:%s:%s", c.ClientIP(), c.Request.Method, c.FullPath())
+		key := fmt.Sprintf("ratelimit:ip:%s:%s:%s", resolveRateLimitIP(c), c.Request.Method, c.FullPath())
 		if !checkAtomicRateLimit(c, rdb, key, requests, window, true) {
 			return
 		}
@@ -98,10 +118,10 @@ func RateLimitOptional(rdb *redis.Client, requestsPerMinute int) gin.HandlerFunc
 			if ok && userIDStr != "" {
 				key = fmt.Sprintf("ratelimit:user:%s:%s:%s", userIDStr, c.Request.Method, c.FullPath())
 			} else {
-				key = fmt.Sprintf("ratelimit:ip:%s:%s:%s", c.ClientIP(), c.Request.Method, c.FullPath())
+				key = fmt.Sprintf("ratelimit:ip:%s:%s:%s", resolveRateLimitIP(c), c.Request.Method, c.FullPath())
 			}
 		} else {
-			key = fmt.Sprintf("ratelimit:ip:%s:%s:%s", c.ClientIP(), c.Request.Method, c.FullPath())
+			key = fmt.Sprintf("ratelimit:ip:%s:%s:%s", resolveRateLimitIP(c), c.Request.Method, c.FullPath())
 		}
 
 		if !checkAtomicRateLimit(c, rdb, key, requestsPerMinute, time.Minute, true) {

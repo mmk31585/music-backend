@@ -13,8 +13,8 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFun
 
 	authGroup := rg.Group("/auth")
 	{
-		authGroup.POST("/google", middleware.RateLimitIP(rdb, 15, time.Minute), handler.GoogleLoginHandler)
-		authGroup.POST("/refresh", middleware.RateLimitIP(rdb, 5, time.Minute), middleware.RateLimitPhone(rdb, 5, time.Minute), handler.Refresh)
+		authGroup.POST("/google", middleware.RateLimitIP(rdb, 30, time.Minute), handler.GoogleLoginHandler)
+		authGroup.POST("/refresh", middleware.RateLimitIP(rdb, 60, time.Minute), middleware.RateLimitPhone(rdb, 5, time.Minute), handler.Refresh)
 		authGroup.POST("/logout", authMW, handler.Logout)
 		authGroup.POST("/phone/link", authMW, middleware.RateLimitIP(rdb, 10, time.Minute), handler.LinkPhoneHandler)
 
@@ -82,9 +82,9 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFun
 func RegisterOTPRoutes(rg *gin.RouterGroup, handler *Handler, rdb *redis.Client) {
 	otp := rg.Group("/auth/otp")
 	{
-		otp.POST("/request", middleware.RateLimitIP(rdb, 10, time.Minute), handler.RequestOTPHandler)
-		otp.POST("/verify", middleware.RateLimitIP(rdb, 15, time.Minute), handler.VerifyOTPHandler)
-		otp.POST("/resend", middleware.RateLimitIP(rdb, 10, time.Minute), handler.ResendOTPHandler)
-		otp.POST("/complete", middleware.RateLimitIP(rdb, 10, time.Minute), handler.CompleteAuthHandler)
+		otp.POST("/request", middleware.RateLimitIP(rdb, 20, time.Minute), handler.RequestOTPHandler)
+		otp.POST("/verify", middleware.RateLimitIP(rdb, 30, time.Minute), handler.VerifyOTPHandler)
+		otp.POST("/resend", middleware.RateLimitIP(rdb, 20, time.Minute), handler.ResendOTPHandler)
+		otp.POST("/complete", middleware.RateLimitIP(rdb, 20, time.Minute), handler.CompleteAuthHandler)
 	}
 }

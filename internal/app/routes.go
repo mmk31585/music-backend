@@ -105,12 +105,12 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 		Enrich: c.EnrichHandler,
 	}
 
-	catalog.RegisterPublicRoutes(api, catalogHandlers, c.OptionalAuthMW, middleware.RateLimitOptional(c.RDB, 60))
-	browse.RegisterRoutes(api, c.BrowseHandler, c.OptionalAuthMW, middleware.RateLimitOptional(c.RDB, 60))
+	catalog.RegisterPublicRoutes(api, catalogHandlers, c.OptionalAuthMW, middleware.RateLimitOptional(c.RDB, 180))
+	browse.RegisterRoutes(api, c.BrowseHandler, c.OptionalAuthMW, middleware.RateLimitOptional(c.RDB, 180))
 
 	// Alias for frontend compatibility: /tracks → /catalog/tracks
 	tracks := api.Group("/tracks")
-	tracks.Use(c.OptionalAuthMW, middleware.RateLimitOptional(c.RDB, 60))
+	tracks.Use(c.OptionalAuthMW, middleware.RateLimitOptional(c.RDB, 180))
 	tracks.GET("", catalogHandlers.Track.ListPublic)
 	tracks.GET("/random", catalogHandlers.Track.Random)
 	tracks.GET("/:trackId", catalogHandlers.Track.Get)
@@ -138,7 +138,7 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 
 	analytics.RegisterRoutes(api, c.AnalyticsHandler,
 		middleware.BodyLimit(8*1024),
-		middleware.RateLimitOptional(c.RDB, 30),
+		middleware.RateLimitOptional(c.RDB, 90),
 	)
 	analytics.RegisterAdminRoutes(api, c.AnalyticsHandler, c.AuthMW, c.AdminMW)
 	notification.RegisterRoutes(api, c.NotificationHandler, c.AuthMW)
@@ -153,11 +153,11 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 	player.RegisterAdminRoutes(api, c.PlayerHandler, c.AuthMW, c.AdminMW)
 
 	if c.SearchHandler != nil {
-		search.RegisterRoutes(api, c.SearchHandler, c.OptionalAuthMW, middleware.RateLimitOptional(c.RDB, 60))
+		search.RegisterRoutes(api, c.SearchHandler, c.OptionalAuthMW, middleware.RateLimitOptional(c.RDB, 180))
 
 		// Alias for frontend compatibility: /catalog/search → /search
 		catalogSearch := api.Group("/catalog")
-		catalogSearch.Use(c.OptionalAuthMW, middleware.RateLimitOptional(c.RDB, 60))
+		catalogSearch.Use(c.OptionalAuthMW, middleware.RateLimitOptional(c.RDB, 180))
 		catalogSearch.GET("/search", c.SearchHandler.Search)
 	}
 

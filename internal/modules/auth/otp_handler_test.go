@@ -557,25 +557,25 @@ func TestRegisterOTPRoutes_HTTPRateLimiting(t *testing.T) {
 		{
 			name:  "complete endpoint rate limited per IP",
 			path:  "/api/v1/auth/otp/complete",
-			limit: 10,
+			limit: 20,
 			body:  map[string]any{"completionToken": "ct-1", "username": "taken_user"},
 		},
 		{
 			name:  "request endpoint rate limited per IP",
 			path:  "/api/v1/auth/otp/request",
-			limit: 10,
+			limit: 20,
 			body:  map[string]any{"phone": "09123456789"},
 		},
 		{
 			name:  "resend endpoint rate limited per IP",
 			path:  "/api/v1/auth/otp/resend",
-			limit: 10,
+			limit: 20,
 			body:  map[string]any{"requestId": "req-1"},
 		},
 		{
 			name:  "verify endpoint rate limited per IP",
 			path:  "/api/v1/auth/otp/verify",
-			limit: 15,
+			limit: 30,
 			body:  map[string]any{"requestId": "req-1", "code": "123456"},
 		},
 	}
