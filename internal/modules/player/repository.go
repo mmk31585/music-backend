@@ -93,30 +93,27 @@ func (r *Repository) UserHasTrackAccess(ctx context.Context, userID, trackID str
 }
 
 // RecordPlay atomically increments play_count and records the play in
-// listening_history within a single transaction.
+// listening_history in a single SQL round-trip.
 func (r *Repository) RecordPlay(ctx context.Context, trackID, userID string, duration int, completed bool) error {
-	tx, err := r.db.BeginTxx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE tracks SET play_count = COALESCE(play_count, 0) + 1 WHERE id = $1`,
-		trackID,
-	); err != nil {
-		return err
-	}
-
 	trimmedUserID := strings.TrimSpace(userID)
-	if _, err := uuid.Parse(trimmedUserID); err == nil {
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO listening_history (user_id, track_id, duration, completed) VALUES ($1, $2, $3, $4)`,
-			trimmedUserID, trackID, duration, completed,
-		); err != nil {
-			return err
-		}
+	if _, err := uuid.Parse(trimmedUserID); err != nil {
+		_, err := r.db.ExecContext(ctx,
+			`UPDATE tracks SET play_count = COALESCE(play_count, 0) + 1 WHERE id = $1`,
+			trackID,
+		)
+		return err
 	}
 
-	return tx.Commit()
+	_, err := r.db.ExecContext(ctx, `
+		WITH updated AS (
+			UPDATE tracks
+			SET play_count = COALESCE(play_count, 0) + 1
+			WHERE id = $1
+			RETURNING id
+		)
+		INSERT INTO listening_history (user_id, track_id, duration, completed)
+		SELECT $2::uuid, id, $3, $4
+		FROM updated
+	`, trackID, trimmedUserID, duration, completed)
+	return err
 }

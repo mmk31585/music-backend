@@ -2,7 +2,9 @@ package track
 
 import (
 	"context"
+	"database/sql/driver"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +14,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type stringSliceConverter struct{}
+
+func (stringSliceConverter) ConvertValue(v any) (driver.Value, error) {
+	if slice, ok := v.([]string); ok {
+		return strings.Join(slice, ","), nil
+	}
+	return driver.DefaultParameterConverter.ConvertValue(v)
+}
 
 func TestRepository_GetByID(t *testing.T) {
 	db, mock, err := sqlmock.New()
@@ -55,7 +66,7 @@ func TestRepository_GetByID(t *testing.T) {
 }
 
 func TestRepository_ListPublic(t *testing.T) {
-	db, mock, err := sqlmock.New()
+	db, mock, err := sqlmock.New(sqlmock.ValueConverterOption(stringSliceConverter{}))
 	require.NoError(t, err)
 	defer func() { _ = db.Close() }()
 
@@ -65,6 +76,7 @@ func TestRepository_ListPublic(t *testing.T) {
 	track1ID := uuid.New()
 	track2ID := uuid.New()
 	artistID := uuid.New()
+	genreID := uuid.New()
 	now := time.Now()
 
 	rows := sqlmock.NewRows([]string{
@@ -84,19 +96,132 @@ func TestRepository_ListPublic(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`FROM tracks t WHERE t.is_public = TRUE ORDER BY created_at DESC LIMIT $1 OFFSET $2`)).WithArgs(20, 0).
 		WillReturnRows(rows)
 
-	// hydrate for each track: listArtistsByTrack + listGenresByTrack
-	for i := 0; i < 2; i++ {
-		mock.ExpectQuery(regexp.QuoteMeta(`FROM track_artists ta`)).WithArgs(sqlmock.AnyArg()).
-			WillReturnRows(sqlmock.NewRows([]string{"artist_id", "name", "slug", "role", "position"}))
-		mock.ExpectQuery(regexp.QuoteMeta(`FROM genres g`)).WithArgs(sqlmock.AnyArg()).
-			WillReturnRows(sqlmock.NewRows([]string{"id", "name", "slug", "created_at"}))
-	}
+	wantIDs := strings.Join([]string{track1ID.String(), track2ID.String()}, ",")
+
+	// Batched hydrateMany: exactly 2 queries for all tracks (no N+1).
+	mock.ExpectQuery(regexp.QuoteMeta(`WHERE ta.track_id = ANY($1::uuid[])`)).WithArgs(wantIDs).
+		WillReturnRows(sqlmock.NewRows([]string{"track_id", "artist_id", "name", "slug", "role", "position"}).
+			AddRow(track1ID, artistID, "Artist A", "artist-a", "primary", 1).
+			AddRow(track2ID, artistID, "Artist A", "artist-a", "primary", 1))
+	mock.ExpectQuery(regexp.QuoteMeta(`WHERE tg.track_id = ANY($1::uuid[])`)).WithArgs(wantIDs).
+		WillReturnRows(sqlmock.NewRows([]string{"track_id", "id", "name", "slug", "created_at"}).
+			AddRow(track2ID, genreID, "Pop", "pop", now))
 
 	tracks, err := repo.List(context.Background(), 20, 0, true, ListOptions{})
 	require.NoError(t, err)
-	assert.Len(t, tracks, 2)
+	require.Len(t, tracks, 2)
 	assert.Equal(t, "Track 1", tracks[0].Title)
+	require.Len(t, tracks[0].Artists, 1)
+	assert.Equal(t, "Artist A", tracks[0].Artists[0].Name)
+	assert.Empty(t, tracks[0].Genres)
+	require.Len(t, tracks[1].Artists, 1)
+	require.Len(t, tracks[1].Genres, 1)
+	assert.Equal(t, "Pop", tracks[1].Genres[0].Name)
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRepository_Random_BatchedHydration(t *testing.T) {
+	db, mock, err := sqlmock.New(sqlmock.ValueConverterOption(stringSliceConverter{}))
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	sqlxDB := sqlx.NewDb(db, "pgx")
+	repo := NewRepository(sqlxDB)
+
+	track1ID := uuid.New()
+	track2ID := uuid.New()
+	artist1ID := uuid.New()
+	artist2ID := uuid.New()
+	now := time.Now()
+
+	rows := sqlmock.NewRows([]string{
+		"id", "artist_id", "album_id", "title", "slug", "duration_seconds", "track_number",
+		"explicit", "audio_url", "cover_url", "cover_key", "audio_media_id", "cover_media_id",
+		"play_count", "is_public", "status", "published_at", "created_at", "updated_at",
+	}).AddRow(
+		track1ID, artist1ID, nil, "Rand 1", "rand-1", 200, 1,
+		false, nil, nil, nil, nil, nil,
+		int64(10), true, StatusPublished, &now, now, nil,
+	).AddRow(
+		track2ID, artist2ID, nil, "Rand 2", "rand-2", 180, 1,
+		false, nil, nil, nil, nil, nil,
+		int64(20), true, StatusPublished, &now, now, nil,
+	)
+
+	mock.ExpectQuery(regexp.QuoteMeta(`ORDER BY RANDOM()`)).WithArgs(20).
+		WillReturnRows(rows)
+
+	wantIDs := strings.Join([]string{track1ID.String(), track2ID.String()}, ",")
+	mock.ExpectQuery(regexp.QuoteMeta(`WHERE ta.track_id = ANY($1::uuid[])`)).WithArgs(wantIDs).
+		WillReturnRows(sqlmock.NewRows([]string{"track_id", "artist_id", "name", "slug", "role", "position"}).
+			AddRow(track1ID, artist1ID, "Artist 1", "artist-1", "primary", 1).
+			AddRow(track2ID, artist2ID, "Artist 2", "artist-2", "primary", 1))
+	mock.ExpectQuery(regexp.QuoteMeta(`WHERE tg.track_id = ANY($1::uuid[])`)).WithArgs(wantIDs).
+		WillReturnRows(sqlmock.NewRows([]string{"track_id", "id", "name", "slug", "created_at"}))
+
+	tracks, err := repo.Random(context.Background(), 20)
+	require.NoError(t, err)
+	require.Len(t, tracks, 2)
+	assert.Equal(t, "Artist 1", tracks[0].Artists[0].Name)
+	assert.Equal(t, "Artist 2", tracks[1].Artists[0].Name)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRepository_HydrateMany(t *testing.T) {
+	t.Run("empty slice executes zero queries", func(t *testing.T) {
+		db, mock, err := sqlmock.New(sqlmock.ValueConverterOption(stringSliceConverter{}))
+		require.NoError(t, err)
+		defer func() { _ = db.Close() }()
+
+		repo := NewRepository(sqlx.NewDb(db, "pgx"))
+		require.NoError(t, repo.hydrateMany(context.Background(), nil))
+		require.NoError(t, repo.hydrateMany(context.Background(), []Track{}))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("maps multiple artists and genres in order using two queries", func(t *testing.T) {
+		db, mock, err := sqlmock.New(sqlmock.ValueConverterOption(stringSliceConverter{}))
+		require.NoError(t, err)
+		defer func() { _ = db.Close() }()
+
+		repo := NewRepository(sqlx.NewDb(db, "pgx"))
+		t1 := uuid.New()
+		t2 := uuid.New()
+		a1 := uuid.New()
+		a2 := uuid.New()
+		g1 := uuid.New()
+		g2 := uuid.New()
+		now := time.Now()
+
+		items := []Track{
+			{ID: t1, Title: "One"},
+			{ID: t2, Title: "Two"},
+		}
+		wantIDs := strings.Join([]string{t1.String(), t2.String()}, ",")
+
+		mock.ExpectQuery(regexp.QuoteMeta(`WHERE ta.track_id = ANY($1::uuid[])`)).WithArgs(wantIDs).
+			WillReturnRows(sqlmock.NewRows([]string{"track_id", "artist_id", "name", "slug", "role", "position"}).
+				AddRow(t1, a1, "Primary", "primary", "primary", 1).
+				AddRow(t1, a2, "Featured", "featured", "featured", 2).
+				AddRow(t2, a2, "Solo", "solo", "primary", 1).
+				AddRow(uuid.New(), a1, "Ignored", "ignored", "primary", 1))
+		mock.ExpectQuery(regexp.QuoteMeta(`WHERE tg.track_id = ANY($1::uuid[])`)).WithArgs(wantIDs).
+			WillReturnRows(sqlmock.NewRows([]string{"track_id", "id", "name", "slug", "created_at"}).
+				AddRow(t1, g1, "Folk", "folk", now).
+				AddRow(t1, g2, "Traditional", "traditional", now))
+
+		require.NoError(t, repo.hydrateMany(context.Background(), items))
+		require.Len(t, items[0].Artists, 2)
+		assert.Equal(t, "Primary", items[0].Artists[0].Name)
+		assert.Equal(t, "Featured", items[0].Artists[1].Name)
+		require.Len(t, items[0].Genres, 2)
+		assert.Equal(t, "Folk", items[0].Genres[0].Name)
+		assert.Equal(t, "Traditional", items[0].Genres[1].Name)
+		require.Len(t, items[1].Artists, 1)
+		assert.Equal(t, "Solo", items[1].Artists[0].Name)
+		assert.Empty(t, items[1].Genres)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
 }
 
 func TestRepository_Create(t *testing.T) {

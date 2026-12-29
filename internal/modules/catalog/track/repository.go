@@ -389,10 +389,8 @@ func (r *Repository) Random(ctx context.Context, limit int) ([]Track, error) {
 		return nil, err
 	}
 
-	for i := range items {
-		if err := r.hydrate(ctx, &items[i]); err != nil {
-			return nil, err
-		}
+	if err := r.hydrateMany(ctx, items); err != nil {
+		return nil, err
 	}
 
 	return items, nil
@@ -457,10 +455,8 @@ func (r *Repository) List(ctx context.Context, limit, offset int, publicOnly boo
 		return nil, err
 	}
 
-	for i := range items {
-		if err := r.hydrate(ctx, &items[i]); err != nil {
-			return nil, err
-		}
+	if err := r.hydrateMany(ctx, items); err != nil {
+		return nil, err
 	}
 
 	return items, nil
@@ -763,6 +759,78 @@ func (r *Repository) hydrate(ctx context.Context, item *Track) error {
 		return err
 	}
 	item.Genres = genres
+
+	return nil
+}
+
+type trackArtistRow struct {
+	TrackID uuid.UUID `db:"track_id"`
+	TrackArtist
+}
+
+type trackGenreRow struct {
+	TrackID uuid.UUID `db:"track_id"`
+	Genre
+}
+
+// hydrateMany loads artists and genres for all tracks in two batched queries
+// instead of issuing two queries per track (eliminating N+1 hydration).
+func (r *Repository) hydrateMany(ctx context.Context, items []Track) error {
+	if len(items) == 0 {
+		return nil
+	}
+
+	trackIDs := make([]string, len(items))
+	indexByID := make(map[uuid.UUID]int, len(items))
+	for i := range items {
+		trackIDs[i] = items[i].ID.String()
+		indexByID[items[i].ID] = i
+	}
+
+	var artistRows []trackArtistRow
+	err := r.db.SelectContext(ctx, &artistRows, `
+		SELECT
+			ta.track_id,
+			a.id AS artist_id,
+			a.name,
+			a.slug,
+			ta.role,
+			ta.position
+		FROM track_artists ta
+		INNER JOIN artists a ON a.id = ta.artist_id
+		WHERE ta.track_id = ANY($1::uuid[])
+		ORDER BY ta.track_id ASC, ta.position ASC, ta.role ASC, a.name ASC
+	`, trackIDs)
+	if err != nil {
+		return err
+	}
+	for _, row := range artistRows {
+		if idx, ok := indexByID[row.TrackID]; ok {
+			items[idx].Artists = append(items[idx].Artists, row.TrackArtist)
+		}
+	}
+
+	var genreRows []trackGenreRow
+	err = r.db.SelectContext(ctx, &genreRows, `
+		SELECT
+			tg.track_id,
+			g.id,
+			g.name,
+			g.slug,
+			g.created_at
+		FROM genres g
+		INNER JOIN track_genres tg ON tg.genre_id = g.id
+		WHERE tg.track_id = ANY($1::uuid[])
+		ORDER BY tg.track_id ASC, g.name ASC
+	`, trackIDs)
+	if err != nil {
+		return err
+	}
+	for _, row := range genreRows {
+		if idx, ok := indexByID[row.TrackID]; ok {
+			items[idx].Genres = append(items[idx].Genres, row.Genre)
+		}
+	}
 
 	return nil
 }

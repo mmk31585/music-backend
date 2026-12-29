@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/mmk31585/music-backend/internal/modules/auth"
+	"github.com/mmk31585/music-backend/internal/platform/events"
 	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -163,17 +164,92 @@ func TestBuildPlaybackResponse_Modes(t *testing.T) {
 	assert.Equal(t, "/api/v1/public/media/audio/t1", proxy.BuildPlaybackResponse(ctx, &PlaybackTrack{ID: "t1", AudioURL: "/api/v1/public/media/audio/t1"}).StreamURL)
 }
 
+type notifyPublisher struct {
+	done chan events.Event
+}
+
+func (p *notifyPublisher) Publish(_ context.Context, event events.Event) error {
+	p.done <- event
+	return nil
+}
+
 func TestRecordPlay_SkipsHistoryInsertForInvalidUserUUID(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	defer func() { _ = db.Close() }()
 
 	repo := NewRepository(sqlx.NewDb(db, "pgx"))
-	mock.ExpectBegin()
 	mock.ExpectExec(`UPDATE tracks SET play_count`).WithArgs("track-1").WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectCommit()
 
 	require.NoError(t, repo.RecordPlay(context.Background(), "track-1", "not-a-uuid", 30, false))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRecordPlay_ValidUserUsesSingleAtomicCTE(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	repo := NewRepository(sqlx.NewDb(db, "pgx"))
+	trackID := uuid.NewString()
+	userID := uuid.NewString()
+	mock.ExpectExec(`WITH updated AS`).
+		WithArgs(trackID, userID, 42, true).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	require.NoError(t, repo.RecordPlay(context.Background(), trackID, userID, 42, true))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestStreamTrack_RedirectMode_DispatchesPlayAsync(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	trackID := uuid.NewString()
+	userID := uuid.NewString()
+	now := time.Now()
+	mock.ExpectQuery(`FROM tracks t`).
+		WithArgs(trackID).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "title", "artist_id", "artist_name", "album_id", "album_title",
+			"audio_url", "cover_url", "cover_key", "duration_seconds", "is_public", "created_at",
+		}).AddRow(trackID, "Public Song", "", "", "", nil, "catalog-audio/a.mp3", "", "", nil, true, now))
+
+	mock.ExpectExec(`WITH updated AS`).
+		WithArgs(trackID, userID, 0, false).
+		WillDelayFor(150 * time.Millisecond).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	pub := &notifyPublisher{done: make(chan events.Event, 1)}
+	repo := NewRepository(sqlx.NewDb(db, "pgx"))
+	svc := NewService(repo, &stubStorage{url: "https://presigned.example.com/a.mp3"}, pub, zap.NewNop(), "redirect")
+	h := NewHandler(svc, nil)
+
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Params = gin.Params{{Key: "id", Value: trackID}}
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/player/tracks/"+trackID+"/stream", nil)
+	c.Set(auth.UserIDContextKey, userID)
+
+	start := time.Now()
+	h.StreamTrack(c)
+	elapsed := time.Since(start)
+
+	assert.Equal(t, http.StatusFound, w.Code)
+	assert.Equal(t, "https://presigned.example.com/a.mp3", w.Header().Get("Location"))
+	assert.Less(t, elapsed, 100*time.Millisecond, "302 redirect must not block on play recording")
+
+	select {
+	case ev := <-pub.done:
+		played, ok := ev.(events.TrackPlayedEvent)
+		require.True(t, ok)
+		assert.Equal(t, "redirect", played.Source)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for async TrackPlayed event")
+	}
+
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

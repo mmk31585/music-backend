@@ -246,10 +246,11 @@ func (h *Handler) redirectStream(c *gin.Context, track *PlaybackTrack) {
 		return
 	}
 
-	// Record play event: redirect mode doesn't proxy bytes, so count the play here.
+	// Record play event off the critical path so the 302 redirect returns immediately.
+	// Redirect mode does not proxy bytes, so play counting happens here.
 	userID := getUserIDFromContext(c)
 	if userID != nil {
-		h.service.TrackPlayed(c.Request.Context(), userID.String(), track, 0, false, "redirect")
+		h.service.DispatchPlayStarted(userID.String(), track, 0, false, "redirect")
 	}
 
 	// Never cache /stream redirects publicly so private access checks and play counting run.

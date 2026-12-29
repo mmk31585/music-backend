@@ -1,6 +1,11 @@
 package player
 
-import "context"
+import (
+	"context"
+	"time"
+)
+
+const playEventTimeout = 5 * time.Second
 
 func (s *Service) DispatchPlayStarted(
 	userID string,
@@ -9,12 +14,16 @@ func (s *Service) DispatchPlayStarted(
 	completed bool,
 	source string,
 ) {
-	go s.TrackPlayed(
-		context.Background(),
-		userID,
-		track,
-		duration,
-		completed,
-		source,
-	)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), playEventTimeout)
+		defer cancel()
+		s.TrackPlayed(
+			ctx,
+			userID,
+			track,
+			duration,
+			completed,
+			source,
+		)
+	}()
 }

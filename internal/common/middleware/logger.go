@@ -2,6 +2,8 @@ package middleware
 
 import (
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -33,7 +35,7 @@ func GinZapLogger(log *zap.Logger, skipPaths ...string) gin.HandlerFunc {
 		latency := time.Since(start)
 
 		if rawQuery != "" {
-			path = path + "?" + rawQuery
+			path = path + "?" + redactQueryString(rawQuery)
 		}
 
 		fields := []zap.Field{
@@ -125,4 +127,42 @@ func getRequestID(c *gin.Context) string {
 		}
 	}
 	return ""
+}
+
+// redactQueryString masks sensitive query parameter values (such as JWT tokens)
+// so credentials are never written to HTTP access logs.
+func redactQueryString(rawQuery string) string {
+	if rawQuery == "" {
+		return ""
+	}
+
+	parts := strings.Split(rawQuery, "&")
+	redacted := false
+	for i, part := range parts {
+		eq := strings.IndexByte(part, '=')
+		if eq <= 0 {
+			continue
+		}
+		key := part[:eq]
+		if decoded, err := url.QueryUnescape(key); err == nil {
+			key = decoded
+		}
+		if isSensitiveQueryParam(key) {
+			parts[i] = part[:eq+1] + "[REDACTED]"
+			redacted = true
+		}
+	}
+	if !redacted {
+		return rawQuery
+	}
+	return strings.Join(parts, "&")
+}
+
+func isSensitiveQueryParam(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(key)) {
+	case "token", "access_token", "refresh_token":
+		return true
+	default:
+		return false
+	}
 }
