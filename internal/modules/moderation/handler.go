@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -289,14 +288,4 @@ func (h *Handler) GetActions(c *gin.Context) {
 		items = []ModerationAction{}
 	}
 	c.JSON(http.StatusOK, gin.H{"items": items, "limit": limit, "offset": offset})
-}
-
-func parseLimitOffset(c *gin.Context) (int, int) {
-	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
-	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
-	return limit, offset
-}
-
-func sanitize(s string) string {
-	return strings.TrimSpace(s)
 }

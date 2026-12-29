@@ -333,7 +333,7 @@ func (w *ImportWorker) Enqueue(ctx context.Context, job *Job) error {
 
 	// Write job record to Redis hash
 	job.Status = StatusQueued
-	w.progress.Set(ctx, job.ID, StatusQueued, 0, "queued", "", "")
+	_ = w.progress.Set(ctx, job.ID, StatusQueued, 0, "queued", "", "")
 
 	_, err = w.rdb.XAdd(ctx, &redis.XAddArgs{
 		Stream: streamKey,
@@ -459,8 +459,8 @@ func (w *ImportWorker) processJob(ctx context.Context, job *Job) {
 
 	stat, err := f.Stat()
 	if err != nil {
-		f.Close()
-		os.Remove(result.LocalPath)
+		_ = f.Close()
+		_ = os.Remove(result.LocalPath)
 		w.setProgress(job.ID, StatusFailed, 0, "stat_failed", "", err.Error())
 		metrics.IncImportJob("failed")
 		return
@@ -482,8 +482,8 @@ func (w *ImportWorker) processJob(ctx context.Context, job *Job) {
 	}
 
 	uploadRes, err := w.ingestionSvc.Upload(ctx, f, header, job.UserID)
-	f.Close()
-	os.Remove(result.LocalPath)
+	_ = f.Close()
+	_ = os.Remove(result.LocalPath)
 
 	metrics.ObserveImportJobStage("upload", uploadStart)
 	if err != nil {
@@ -529,7 +529,7 @@ func (w *ImportWorker) GetProgress(ctx context.Context, jobID string) (*Progress
 }
 
 func (w *ImportWorker) setProgress(jobID string, status Status, progress int, stage string, draftID string, errMsg string) {
-	w.progress.Set(context.Background(), jobID, status, progress, stage, draftID, errMsg)
+	_ = w.progress.Set(context.Background(), jobID, status, progress, stage, draftID, errMsg)
 
 	w.logger.Info("import progress",
 		zap.String("job_id", jobID),

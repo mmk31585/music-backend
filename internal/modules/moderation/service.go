@@ -58,10 +58,6 @@ func (s *Service) GetReportByID(ctx context.Context, id string) (*ContentReport,
 	if err != nil {
 		return nil, err
 	}
-	flags, _ := s.repo.GetFlags(ctx, report.TargetID, report.TargetType)
-	if flags == nil {
-		flags = []ContentFlag{}
-	}
 	return report, nil
 }
 

@@ -60,7 +60,7 @@ func (s *postgresStore) incrCounter(ctx context.Context, keyType, keyValue strin
 }
 
 func (s *postgresStore) rollbackCounter(ctx context.Context, keyType, keyValue string, window time.Time) {
-	s.db.Exec(ctx,
+	_, _ = s.db.Exec(ctx,
 		`UPDATE otp_limiter_state SET count = count - 1, updated_at = now()
 		 WHERE key_type=$1 AND key_value=$2 AND window_start=$3 AND count > 0`,
 		keyType, keyValue, window)

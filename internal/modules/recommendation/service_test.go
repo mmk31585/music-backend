@@ -2,11 +2,17 @@ package recommendation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+
+	"github.com/mmk31585/music-backend/internal/config"
 )
 
 type mockRepo struct {
@@ -375,4 +381,96 @@ func TestRecentTracks_Success(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Len(t, items, 1)
 	m.AssertExpectations(t)
+}
+
+func TestForYou_BoundedJitterAndAIRerankFallback(t *testing.T) {
+	m := new(mockRepo)
+	tracks := []TrackItem{
+		{ID: "t1", Title: "One", ArtistID: ptr("a1")},
+		{ID: "t2", Title: "Two", ArtistID: ptr("a2")},
+		{ID: "t3", Title: "Three", ArtistID: ptr("a3")},
+	}
+	m.On("GetFollowedArtistIDs", mock.Anything, "user-1", 10).Return([]string{}, nil)
+	m.On("GetTopArtistIDs", mock.Anything, "user-1", 10).Return([]string{}, nil)
+	m.On("GetTopGenres", mock.Anything, "user-1", 10).Return([]string{}, nil)
+	m.On("GetLikedTrackIDs", mock.Anything, "user-1", 10).Return([]string{}, nil)
+	m.On("GetPopularTrackIDs", mock.Anything, 20).Return([]string{"t1", "t2", "t3"}, nil)
+	m.On("GetTracksByIDs", mock.Anything, []string{"t1", "t2", "t3"}).Return(tracks, nil)
+	m.On("GetRecentTracks", mock.Anything, "user-1", 5).Return([]TrackItem{}, nil)
+
+	// AI server returns custom ranking
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(AIRecommendationResponse{
+			RecommendationID: "r1",
+			Strategy:         "context_aware",
+			Tracks: []AIRecommendationItem{
+				{TrackID: "t3", Rank: 1, Score: 0.99},
+				{TrackID: "t1", Rank: 2, Score: 0.85},
+				{TrackID: "t2", Rank: 3, Score: 0.70},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	client := NewAIClient(config.MLServiceConfig{
+		Enabled:        true,
+		BaseURL:        srv.URL,
+		RequestTimeout: 5 * time.Second,
+	})
+	svc := WithAIClient(NewService(m), client)
+
+	morning := 9
+	ctx := withHomeFeedOptions(context.Background(), HomeFeedOptions{Hour: &morning, Seed: "fixed"})
+	items, err := svc.ForYou(ctx, "user-1", 3)
+	assert.NoError(t, err)
+	assert.Len(t, items, 3)
+	assert.Equal(t, "t3", items[0].ID)
+
+	// Verify jitter stays bounded within ±8% of base score 1.0
+	for _, it := range items {
+		assert.NotNil(t, it.Score)
+		assert.GreaterOrEqual(t, *it.Score, 0.92)
+		assert.LessOrEqual(t, *it.Score, 1.08)
+	}
+	m.AssertExpectations(t)
+}
+
+func TestForYou_AIRerankTimesOutAndFallsBackDeterministically(t *testing.T) {
+	m := new(mockRepo)
+	tracks := []TrackItem{
+		{ID: "t1", Title: "Alpha", ArtistID: ptr("a1")},
+		{ID: "t2", Title: "Beta", ArtistID: ptr("a2")},
+	}
+	m.On("GetFollowedArtistIDs", mock.Anything, "user-1", 10).Return([]string{}, nil)
+	m.On("GetTopArtistIDs", mock.Anything, "user-1", 10).Return([]string{}, nil)
+	m.On("GetTopGenres", mock.Anything, "user-1", 10).Return([]string{}, nil)
+	m.On("GetLikedTrackIDs", mock.Anything, "user-1", 10).Return([]string{}, nil)
+	m.On("GetPopularTrackIDs", mock.Anything, 20).Return([]string{"t1", "t2"}, nil)
+	m.On("GetTracksByIDs", mock.Anything, []string{"t1", "t2"}).Return(tracks, nil)
+	m.On("GetRecentTracks", mock.Anything, "user-1", 5).Return([]TrackItem{}, nil)
+
+	// Slow server exceeding 1800ms timeout
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(3 * time.Second):
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+
+	client := NewAIClient(config.MLServiceConfig{
+		Enabled:        true,
+		BaseURL:        srv.URL,
+		RequestTimeout: 5 * time.Second,
+	})
+	svc := WithAIClient(NewService(m), client)
+
+	start := time.Now()
+	items, err := svc.ForYou(context.Background(), "user-1", 2)
+	elapsed := time.Since(start)
+
+	assert.NoError(t, err)
+	assert.Len(t, items, 2)
+	assert.Less(t, elapsed, 2500*time.Millisecond, "AI rerank must time out near 1800ms and fall back cleanly")
 }

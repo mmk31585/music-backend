@@ -258,9 +258,9 @@ func (r *Repository) NotifyArtistFollowersForTrack(ctx context.Context, trackID,
 	if trackID == "" {
 		return nil
 	}
-	body := "اثر جدیدی از هنرمندی که دنبال می‌کنید منتشر شد."
+	body := "اثر جدیدی از هنرمندی که دنبال می\u200cکنید منتشر شد."
 	if trackTitle != "" {
-		body = "«" + trackTitle + "» از هنرمندی که دنبال می‌کنید منتشر شد."
+		body = "«" + trackTitle + "» از هنرمندی که دنبال می\u200cکنید منتشر شد."
 	}
 	_, err := r.db.ExecContext(ctx, `
 		INSERT INTO notifications (user_id, type, title, body, entity_type, entity_id, payload)

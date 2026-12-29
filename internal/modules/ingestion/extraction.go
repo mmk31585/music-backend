@@ -234,14 +234,6 @@ func extractFirstLines(s string, maxLines int) string {
 	return strings.Join(lines, "\n")
 }
 
-func asJSONPointer(v interface{}) string {
-	if v == nil {
-		return "null"
-	}
-	b, _ := json.Marshal(v)
-	return string(b)
-}
-
 func parseExtractedTags(rawJSON string) *ExtractedTags {
 	var tags ExtractedTags
 	if err := json.Unmarshal([]byte(rawJSON), &tags); err != nil {
@@ -295,8 +287,8 @@ func normalizeGenreName(s string) string {
 		return "Hip-Hop"
 	case "r&b", "rnb", "r & b", "rhythm and blues":
 		return "R&B"
-	case "هیپ هاپ", "هیپ‌هاپ":
-		return "هیپ‌هاپ"
+	case "هیپ هاپ", "هیپ\u200cهاپ":
+		return "هیپ\u200cهاپ"
 	default:
 		return s
 	}

@@ -62,7 +62,7 @@ func (c *spotifyClient) SearchTrack(ctx context.Context, query TrackQuery) (*Spo
 	if err != nil {
 		return nil, fmt.Errorf("http request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode == http.StatusUnauthorized {
 		c.mu.Lock()
@@ -172,7 +172,7 @@ func (c *spotifyClient) ensureToken(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("auth request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("spotify auth returned %d", resp.StatusCode)
@@ -220,7 +220,7 @@ func (c *spotifyClient) SearchArtistImage(ctx context.Context, name string) (str
 	if err != nil {
 		return "", fmt.Errorf("spotify artist request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode == http.StatusUnauthorized {
 		c.mu.Lock()
@@ -314,7 +314,7 @@ func (c *spotifyClient) fetchArtistImage(ctx context.Context, artistID string) (
 	if err != nil {
 		return "", fmt.Errorf("artist request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("artist request returned %d", resp.StatusCode)

@@ -39,8 +39,8 @@ func (c *Cache) Delete(ctx context.Context, keys ...string) error {
 
 func (c *Cache) DeletePattern(ctx context.Context, pattern string) error {
 	iter := c.client.Scan(ctx, 0, pattern, 0).Iterator()
-	for iter.Next(ctx) {
-		if err := c.client.Del(ctx, iter.Val()).Err(); err != nil {
+	for key := range iter.Vals(ctx) {
+		if err := c.client.Del(ctx, key).Err(); err != nil {
 			return err
 		}
 	}

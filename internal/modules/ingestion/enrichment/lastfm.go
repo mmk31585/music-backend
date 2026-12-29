@@ -54,7 +54,7 @@ func (c *lastFMClient) SearchArtist(ctx context.Context, name string) (*LastFMRe
 	if err != nil {
 		return nil, fmt.Errorf("http request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("last.fm returned %d", resp.StatusCode)
@@ -172,7 +172,7 @@ func (c *lastFMClient) SearchTrack(ctx context.Context, query TrackQuery) (*Last
 	if err != nil {
 		return nil, fmt.Errorf("http request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("last.fm returned %d", resp.StatusCode)

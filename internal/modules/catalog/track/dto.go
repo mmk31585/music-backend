@@ -75,22 +75,11 @@ func TrackToResponse(t *Track) *TrackResponse {
 	}
 	artists := make([]TrackArtistResponse, len(t.Artists))
 	for i, a := range t.Artists {
-		artists[i] = TrackArtistResponse{
-			ArtistID: a.ArtistID,
-			Name:     a.Name,
-			Slug:     a.Slug,
-			Role:     a.Role,
-			Position: a.Position,
-		}
+		artists[i] = TrackArtistResponse(a)
 	}
 	genres := make([]GenreResponse, len(t.Genres))
 	for i, g := range t.Genres {
-		genres[i] = GenreResponse{
-			ID:        g.ID,
-			Name:      g.Name,
-			Slug:      g.Slug,
-			CreatedAt: g.CreatedAt,
-		}
+		genres[i] = GenreResponse(g)
 	}
 	var artistName *string
 	if len(t.Artists) > 0 {
@@ -137,16 +126,7 @@ func TrackCreditsToResponse(items []TrackCredit) []TrackCreditResponse {
 	}
 	res := make([]TrackCreditResponse, len(items))
 	for i, c := range items {
-		res[i] = TrackCreditResponse{
-			ID:         c.ID,
-			TrackID:    c.TrackID,
-			ArtistID:   c.ArtistID,
-			ArtistName: c.ArtistName,
-			ArtistSlug: c.ArtistSlug,
-			CreditType: c.CreditType,
-			Position:   c.Position,
-			CreatedAt:  c.CreatedAt,
-		}
+		res[i] = TrackCreditResponse(c)
 	}
 	return res
 }

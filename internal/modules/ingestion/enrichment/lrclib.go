@@ -49,7 +49,7 @@ func (c *lrclibClient) callGet(ctx context.Context, params url.Values) (*LRCLibR
 	if err != nil {
 		return nil, fmt.Errorf("http request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, nil
@@ -78,7 +78,7 @@ func (c *lrclibClient) callSearch(ctx context.Context, q string) ([]LRCLibResult
 	if err != nil {
 		return nil, fmt.Errorf("http request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, nil

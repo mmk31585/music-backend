@@ -81,7 +81,7 @@ func (h *Handler) Upload(c *gin.Context) {
 		response.Error(c, appErr.New(http.StatusBadRequest, appErr.CodeBadRequest, "no audio file provided in 'audio' field", err))
 		return
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	userID := auth.UserIDFromContext(c)
 	if userID == "" {
@@ -594,7 +594,7 @@ func (h *Handler) UploadDraftImage(c *gin.Context) {
 		response.Error(c, appErr.New(http.StatusBadRequest, appErr.CodeBadRequest, "no image file provided in 'image' field", err))
 		return
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	ext := strings.ToLower(filepath.Ext(header.Filename))
 	if ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".webp" {
@@ -664,13 +664,13 @@ func (h *Handler) ServeDraftCoverImage(c *gin.Context) {
 		c.Status(http.StatusNotFound)
 		return
 	}
-	defer stream.Close()
+	defer func() { _ = stream.Close() }()
 
 	c.Header("Content-Type", contentType)
 	c.Header("Accept-Ranges", "bytes")
 	c.Header("Cache-Control", "public, max-age=86400, immutable")
 	c.Header("Cross-Origin-Resource-Policy", "cross-origin")
-	io.Copy(c.Writer, stream)
+	_, _ = io.Copy(c.Writer, stream)
 }
 
 func (h *Handler) GetConfig(c *gin.Context) {

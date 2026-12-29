@@ -111,7 +111,7 @@ func (g *IDPayGateway) RequestPayment(ctx context.Context, req PayRequest) (*Pay
 	if err != nil {
 		return nil, fmt.Errorf("idpay request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var result idpayResponse
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
@@ -143,7 +143,7 @@ func (g *IDPayGateway) VerifyPayment(ctx context.Context, req VerifyReq) (*Verif
 	if err != nil {
 		return nil, fmt.Errorf("idpay verify: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var result idpayVerifyResp
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {

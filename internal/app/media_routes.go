@@ -99,7 +99,7 @@ func serveGetMedia(w http.ResponseWriter, req *http.Request, mediaRoot string) {
 		http.Error(w, `{"success":false,"message":"file not found"}`, http.StatusNotFound)
 		return
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	stat, err := file.Stat()
 	if err != nil || stat.IsDir() {
@@ -166,7 +166,7 @@ func servePutUpload(w http.ResponseWriter, req *http.Request, mediaRoot string) 
 		http.Error(w, `{"success":false,"message":"failed to create file"}`, http.StatusInternalServerError)
 		return
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	written, err := io.Copy(file, req.Body)
 	if err != nil {

@@ -49,7 +49,7 @@ func (r *Repository) GetTracksWithoutEmbeddings(ctx context.Context, limit int) 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var results []TrackMeta
 	for rows.Next() {
@@ -107,7 +107,7 @@ func (r *Repository) GetTracksByMood(ctx context.Context, moodName string, limit
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var results []TrackMeta
 	for rows.Next() {
@@ -134,7 +134,7 @@ func (r *Repository) GetTracksByMoodRange(ctx context.Context, minEnergy, maxEne
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var results []TrackMeta
 	for rows.Next() {
@@ -160,7 +160,7 @@ func (r *Repository) GetTracksWithoutMoods(ctx context.Context, limit int) ([]Tr
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var results []TrackMeta
 	for rows.Next() {
@@ -224,7 +224,7 @@ func (r *Repository) GetTracksByIDs(ctx context.Context, ids []string) ([]TrackM
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var results []TrackMeta
 	for rows.Next() {
@@ -263,7 +263,7 @@ func (r *Repository) GetSimilarByEmbedding(ctx context.Context, embedding []floa
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var results []TrackMeta
 	for rows.Next() {
@@ -294,7 +294,7 @@ func (r *Repository) GetTracks(ctx context.Context, limit int) ([]TrackMeta, err
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var results []TrackMeta
 	for rows.Next() {
@@ -334,7 +334,7 @@ func (r *Repository) GetTracksWithMood(ctx context.Context, limit int) ([]TrackM
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var results []TrackMeta
 	for rows.Next() {
@@ -380,7 +380,7 @@ func (r *Repository) GetTracksByGenres(ctx context.Context, genres []string, lim
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var results []TrackMeta
 	for rows.Next() {

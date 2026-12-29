@@ -24,7 +24,7 @@ func (s *RadioService) StartRadio(ctx context.Context, userID, seedTrackID strin
 	// End any existing active session for this user
 	existing, _ := s.repo.GetActiveSession(ctx, userID)
 	if existing != nil {
-		s.repo.UpdateLastActive(ctx, existing.ID)
+		_ = s.repo.UpdateLastActive(ctx, existing.ID)
 	}
 
 	session := &RadioSession{
@@ -79,7 +79,7 @@ func (s *RadioService) GetNextBatch(ctx context.Context, sessionID string, count
 		_ = s.repo.AppendPlayedTrack(ctx, sessionID, t.ID)
 	}
 
-	s.repo.UpdateLastActive(ctx, sessionID)
+	_ = s.repo.UpdateLastActive(ctx, sessionID)
 	return tracks, nil
 }
 

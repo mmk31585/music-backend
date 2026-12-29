@@ -2,7 +2,6 @@ package analytics
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 
@@ -414,11 +413,4 @@ func (r *Repository) GetOverview(ctx context.Context) (Overview, error) {
 	}
 
 	return ov, nil
-}
-
-func nullableUUID(id *uuid.UUID) any {
-	if id == nil {
-		return sql.NullString{}
-	}
-	return *id
 }

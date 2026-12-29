@@ -390,13 +390,13 @@ func toTrackResults(rows []trackScanRow) []TrackResult {
 			CreatedAt:       row.CreatedAt,
 		}
 		if len(row.ArtistsJSON) > 0 {
-			json.Unmarshal(row.ArtistsJSON, &r.Artists)
+			_ = json.Unmarshal(row.ArtistsJSON, &r.Artists)
 		}
 		if r.Artists == nil {
 			r.Artists = []TrackArtistResult{}
 		}
 		if len(row.GenresJSON) > 0 {
-			json.Unmarshal(row.GenresJSON, &r.Genres)
+			_ = json.Unmarshal(row.GenresJSON, &r.Genres)
 		}
 		if r.Genres == nil {
 			r.Genres = []GenreResult{}
@@ -419,7 +419,7 @@ func toAlbumResults(rows []albumScanRow) []AlbumResult {
 			ReleaseDate: row.ReleaseDate,
 		}
 		if len(row.ArtistsJSON) > 0 {
-			json.Unmarshal(row.ArtistsJSON, &r.Artists)
+			_ = json.Unmarshal(row.ArtistsJSON, &r.Artists)
 		}
 		if r.Artists == nil {
 			r.Artists = []TrackArtistResult{}
@@ -450,15 +450,7 @@ func toArtistResults(rows []artistScanRow) []ArtistResult {
 func toPlaylistResults(rows []playlistScanRow) []PlaylistResult {
 	results := make([]PlaylistResult, 0, len(rows))
 	for _, row := range rows {
-		r := PlaylistResult{
-			ID:          row.ID,
-			Name:        row.Name,
-			Description: row.Description,
-			CoverURL:    row.CoverURL,
-			UserID:      row.UserID,
-			IsPublic:    row.IsPublic,
-		}
-		results = append(results, r)
+		results = append(results, PlaylistResult(row))
 	}
 	return results
 }

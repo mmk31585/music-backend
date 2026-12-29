@@ -274,7 +274,7 @@ func (h *Handler) CreateUserEdit(c *gin.Context) {
 			response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "video file too large or invalid form", err))
 			return
 		}
-		defer c.Request.MultipartForm.RemoveAll() //nolint:errcheck
+		defer func() { _ = c.Request.MultipartForm.RemoveAll() }()
 
 		req.TrackID = c.PostForm("track_id")
 		req.Title = c.PostForm("title")
@@ -290,7 +290,7 @@ func (h *Handler) CreateUserEdit(c *gin.Context) {
 			response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "video file is required", err))
 			return
 		}
-		defer file.Close()
+		defer func() { _ = file.Close() }()
 
 		// MIME type check: read first 512 bytes
 		buf := make([]byte, 512)
@@ -324,7 +324,7 @@ func (h *Handler) CreateUserEdit(c *gin.Context) {
 			response.Error(c, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "failed to save video file", err))
 			return
 		}
-		defer dst.Close()
+		defer func() { _ = dst.Close() }()
 
 		written, err := io.Copy(dst, file)
 		if err != nil {

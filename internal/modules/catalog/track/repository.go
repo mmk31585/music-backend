@@ -81,7 +81,7 @@ func (r *Repository) generateUniqueSlug(ctx context.Context, q sqlx.ExtContext, 
 	if err != nil {
 		return "", err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	existing := make(map[string]bool)
 	for rows.Next() {

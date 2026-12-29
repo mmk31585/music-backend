@@ -206,7 +206,7 @@ func TestExtract_FLAC_StreamInfo20BitSRAnd36BitSamples(t *testing.T) {
 	samples2 := uint64(44100 * 10)
 	info2[10] = byte(sr2 >> 12)
 	info2[11] = byte(sr2 >> 4)
-	info2[12] = byte((sr2&0x0F)<<4 | 1<<1 | 0)
+	info2[12] = byte((sr2&0x0F)<<4 | 1<<1)
 	info2[13] = byte(0xF0 | ((samples2 >> 32) & 0x0F))
 	info2[14] = byte(samples2 >> 24)
 	info2[15] = byte(samples2 >> 16)

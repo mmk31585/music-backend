@@ -130,6 +130,8 @@ func TestRealUser_HomeFeedReturnsAllSections(t *testing.T) {
 		Return([]TrackItem{
 			{ID: "genre-1", Title: "Genre Track", ArtistName: ptr("A4")},
 		}, nil)
+	mockRepo.On("GetBestTracks", mock.Anything, 20).
+		Return([]TrackItem{}, nil)
 
 	feed, err := svc.BuildFeed(context.Background(), userID)
 	assert.NoError(t, err)

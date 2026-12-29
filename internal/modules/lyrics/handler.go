@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -801,7 +800,7 @@ func syncLyricsViaAIService(ctx context.Context, title, artist, plainText string
 	if err != nil {
 		return empty, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return empty, fmt.Errorf("ai service returned %d", resp.StatusCode)
@@ -1006,9 +1005,7 @@ func friendlyOpenRouterError(err error) string {
 		return "OpenRouter server error. The AI service may be overloaded. Try again later."
 	default:
 		// Strip Go-internal wrapping for a cleaner message but keep the substance.
-		if strings.HasPrefix(msg, "openrouter ") {
-			msg = strings.TrimPrefix(msg, "openrouter ")
-		}
+		msg = strings.TrimPrefix(msg, "openrouter ")
 		return "OpenRouter AI error: " + msg
 	}
 }
@@ -1036,19 +1033,4 @@ func (h *Handler) handleError(c *gin.Context, err error) {
 	default:
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "internal server error"})
 	}
-}
-
-func parseInt64Param(c *gin.Context, key string) (int64, error) {
-	return strconv.ParseInt(c.Param(key), 10, 64)
-}
-
-// Replace this with your real auth helper.
-func getUserIDFromGin(c *gin.Context) (int64, bool) {
-	v, exists := c.Get("user_id")
-	if !exists {
-		return 0, false
-	}
-
-	id, ok := v.(int64)
-	return id, ok
 }

@@ -233,10 +233,6 @@ func TestParseExtractedTags(t *testing.T) {
 	}
 }
 
-func testReader(t *testing.T) io.Reader {
-	return bytes.NewReader([]byte("test"))
-}
-
 func TestSplitArtistNames(t *testing.T) {
 	tests := []struct {
 		name string

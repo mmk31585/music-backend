@@ -84,7 +84,7 @@ func (s *Service) Resolve(ctx context.Context, q ResolveQuery) (*Candidate, erro
 		zap.Duration("elapsed", time.Since(start)),
 	)
 
-	return nil, fmt.Errorf("Could not find a downloadable copy of '%s - %s'. Try a different search term or use a direct YouTube/SoundCloud URL.", q.Artist, q.Title)
+	return nil, fmt.Errorf("could not find a downloadable copy of '%s - %s'; try a different search term or use a direct YouTube/SoundCloud URL", q.Artist, q.Title)
 }
 
 func sortByPriority(resolvers []Resolver) []Resolver {

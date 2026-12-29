@@ -95,18 +95,6 @@ func (cb *circuitBreaker) recordFailure() {
 	cb.mu.Unlock()
 }
 
-func (cb *circuitBreaker) stateString() string {
-	switch circuitState(atomic.LoadInt32((*int32)(&cb.state))) {
-	case circuitClosed:
-		return "closed"
-	case circuitOpen:
-		return "open"
-	case circuitHalfOpen:
-		return "half-open"
-	}
-	return "unknown"
-}
-
 type Client struct {
 	client  *opensearch.Client
 	logger  *zap.Logger
@@ -171,7 +159,7 @@ func (c *Client) healthCheck(ctx context.Context) error {
 		c.healthy = false
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.IsError() {
 		c.breaker.recordFailure()
 		c.healthy = false
@@ -243,7 +231,7 @@ func IndexDocument(ctx context.Context, client *opensearch.Client, index, docume
 	if err != nil {
 		return fmt.Errorf("index request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.IsError() {
 		b, _ := io.ReadAll(resp.Body)
@@ -267,7 +255,7 @@ func (c *Client) Delete(ctx context.Context, index, documentID string) error {
 		c.breaker.recordFailure()
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	c.breaker.recordSuccess()
 	return nil
 }
@@ -285,7 +273,7 @@ func (c *Client) Bulk(ctx context.Context, body *strings.Reader) error {
 		c.breaker.recordFailure()
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.IsError() {
 		c.breaker.recordFailure()
@@ -306,7 +294,7 @@ func (c *Client) IndexExists(ctx context.Context, name string) (bool, error) {
 		c.breaker.recordFailure()
 		return false, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	c.breaker.recordSuccess()
 	return resp.StatusCode != 404, nil
 }
@@ -335,7 +323,7 @@ func (c *Client) CreateIndex(ctx context.Context, name, mapping string) error {
 		c.breaker.recordFailure()
 		return fmt.Errorf("create index %s: %w", name, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.IsError() {
 		c.breaker.recordFailure()

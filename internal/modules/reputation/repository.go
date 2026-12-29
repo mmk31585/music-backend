@@ -108,7 +108,7 @@ func (r *Repository) GetTrustTiers(ctx context.Context) ([]TrustTier, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var tiers []TrustTier
 	for rows.Next() {
@@ -179,7 +179,7 @@ func (r *Repository) GetTopContributors(ctx context.Context, limit int) ([]Reput
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var results []ReputationSummary
 	for rows.Next() {

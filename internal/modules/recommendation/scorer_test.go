@@ -4,30 +4,10 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 )
-
-type mockCache struct {
-	mock.Mock
-}
-
-func (m *mockCache) Get(ctx context.Context, key string, dest interface{}) error {
-	args := m.Called(ctx, key, dest)
-	return args.Error(0)
-}
-
-func (m *mockCache) Set(ctx context.Context, key string, value interface{}, ttl time.Duration) error {
-	args := m.Called(ctx, key, value, ttl)
-	return args.Error(0)
-}
-
-func (m *mockCache) Exists(ctx context.Context, keys ...string) (bool, error) {
-	args := m.Called(ctx, keys)
-	return args.Bool(0), args.Error(1)
-}
 
 func TestScorer_EmptyCandidates(t *testing.T) {
 	m := new(mockRepo)

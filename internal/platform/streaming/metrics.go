@@ -1,8 +1,6 @@
 package streaming
 
 import (
-	"sync"
-
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -36,8 +34,6 @@ type streamMetrics struct {
 // Limiter caps the number of concurrent proxy-mode streams.
 type Limiter struct {
 	sem chan struct{}
-	mu  sync.Mutex
-	n   int
 }
 
 // NewLimiter creates a concurrency limiter allowing maxConcurrent streams.

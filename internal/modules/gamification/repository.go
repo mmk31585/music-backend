@@ -55,7 +55,7 @@ func (r *Repository) AddXPLedger(
 	if err != nil {
 		return 0, false, fmt.Errorf("failed to begin tx: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	var currentTotal int64
 	err = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount), 0) FROM xp_transactions WHERE user_id = $1`, userID).Scan(&currentTotal)
@@ -134,7 +134,7 @@ func (r *Repository) GetXPHistory(ctx context.Context, userID string, limit, off
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var items []XPTransaction
 	for rows.Next() {
@@ -155,7 +155,7 @@ func (r *Repository) SetFeaturedBadges(ctx context.Context, userID string, badge
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	if _, err := tx.ExecContext(ctx, `UPDATE user_badges SET is_displayed = FALSE WHERE user_id = $1`, userID); err != nil {
 		return err
@@ -197,7 +197,7 @@ func (r *Repository) GetUserBadges(ctx context.Context, userID string) ([]UserBa
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var items []UserBadge
 	for rows.Next() {
@@ -227,7 +227,7 @@ func (r *Repository) GetAllBadges(ctx context.Context) ([]Badge, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var items []Badge
 	for rows.Next() {
@@ -296,7 +296,7 @@ func (r *Repository) GetCheckInStreak(ctx context.Context, userID string) (strea
 	if err != nil {
 		return 0, false, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	now := time.Now().UTC()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
@@ -342,7 +342,7 @@ func (r *Repository) GetActiveChallenges(ctx context.Context) ([]DailyChallenge,
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var items []DailyChallenge
 	for rows.Next() {
@@ -368,7 +368,7 @@ func (r *Repository) GetUserChallenges(ctx context.Context, userID string) ([]Us
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var items []UserChallenge
 	for rows.Next() {
@@ -391,7 +391,7 @@ func (r *Repository) GetActiveChallengesByType(ctx context.Context, challengeTyp
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var items []DailyChallenge
 	for rows.Next() {
@@ -526,7 +526,7 @@ func (r *Repository) GetLeaderboard(ctx context.Context, lbType string, limit in
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var items []LeaderboardEntry
 	rank := 1
@@ -580,53 +580,53 @@ func (r *Repository) CheckAndAwardBadges(ctx context.Context, userID string) ([]
 		var met bool
 		switch badge.Name {
 		case "First Stream":
-			r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 1 FROM listening_history WHERE user_id = $1`, userID).Scan(&met)
+			_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 1 FROM listening_history WHERE user_id = $1`, userID).Scan(&met)
 		case "Night Owl":
-			r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 100 FROM listening_history WHERE user_id = $1 AND EXTRACT(HOUR FROM played_at)::int BETWEEN 0 AND 5`, userID).Scan(&met)
+			_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 100 FROM listening_history WHERE user_id = $1 AND EXTRACT(HOUR FROM played_at)::int BETWEEN 0 AND 5`, userID).Scan(&met)
 		case "Explorer":
-			r.db.QueryRowContext(ctx, `SELECT COUNT(DISTINCT g.id) >= 20 FROM listening_history lh JOIN tracks t ON t.id = lh.track_id JOIN track_genres tg ON tg.track_id = t.id JOIN genres g ON g.id = tg.genre_id WHERE lh.user_id = $1`, userID).Scan(&met)
+			_ = r.db.QueryRowContext(ctx, `SELECT COUNT(DISTINCT g.id) >= 20 FROM listening_history lh JOIN tracks t ON t.id = lh.track_id JOIN track_genres tg ON tg.track_id = t.id JOIN genres g ON g.id = tg.genre_id WHERE lh.user_id = $1`, userID).Scan(&met)
 		case "Marathon":
-			r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 1000 FROM listening_history WHERE user_id = $1 AND played_at >= NOW() - INTERVAL '7 days'`, userID).Scan(&met)
+			_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 1000 FROM listening_history WHERE user_id = $1 AND played_at >= NOW() - INTERVAL '7 days'`, userID).Scan(&met)
 		case "Wordsmith":
-			r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 10 FROM contributions WHERE contributor_id = $1 AND status = 'approved' AND contribution_type = 'lyrics'`, userID).Scan(&met)
+			_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 10 FROM contributions WHERE contributor_id = $1 AND status = 'approved' AND contribution_type = 'lyrics'`, userID).Scan(&met)
 		case "Polyglot":
-			r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 5 FROM contributions WHERE contributor_id = $1 AND status = 'approved' AND contribution_type = 'translation'`, userID).Scan(&met)
+			_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 5 FROM contributions WHERE contributor_id = $1 AND status = 'approved' AND contribution_type = 'translation'`, userID).Scan(&met)
 		case "Curator":
-			r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 10 FROM playlists WHERE owner_id = $1`, userID).Scan(&met)
+			_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 10 FROM playlists WHERE owner_id = $1`, userID).Scan(&met)
 		case "Networker":
-			r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 100 FROM user_follows WHERE followee_id = $1`, userID).Scan(&met)
+			_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 100 FROM user_follows WHERE followee_id = $1`, userID).Scan(&met)
 		case "Community Hero":
-			r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 50 FROM content_reports WHERE moderator_id = $1 AND status = 'resolved'`, userID).Scan(&met)
+			_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 50 FROM content_reports WHERE moderator_id = $1 AND status = 'resolved'`, userID).Scan(&met)
 		case "Chart Climber":
 			rank, _ := r.GetUserRank(ctx, userID)
 			met = rank <= 10
 		// Upload badges
 		case "First Upload":
-			r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 1 FROM ingestion_drafts WHERE uploaded_by = $1 AND status = 'accepted'`, userID).Scan(&met)
+			_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 1 FROM ingestion_drafts WHERE uploaded_by = $1 AND status = 'accepted'`, userID).Scan(&met)
 		case "Prolific Uploader":
-			r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 5 FROM ingestion_drafts WHERE uploaded_by = $1 AND status = 'accepted'`, userID).Scan(&met)
+			_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 5 FROM ingestion_drafts WHERE uploaded_by = $1 AND status = 'accepted'`, userID).Scan(&met)
 		case "Upload Master":
-			r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 25 FROM ingestion_drafts WHERE uploaded_by = $1 AND status = 'accepted'`, userID).Scan(&met)
+			_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 25 FROM ingestion_drafts WHERE uploaded_by = $1 AND status = 'accepted'`, userID).Scan(&met)
 		case "Upload Legend":
-			r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 100 FROM ingestion_drafts WHERE uploaded_by = $1 AND status = 'accepted'`, userID).Scan(&met)
+			_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 100 FROM ingestion_drafts WHERE uploaded_by = $1 AND status = 'accepted'`, userID).Scan(&met)
 		// Contribution badges
 		case "First Contribution":
-			r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 1 FROM contributions WHERE contributor_id = $1 AND status = 'approved'`, userID).Scan(&met)
+			_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 1 FROM contributions WHERE contributor_id = $1 AND status = 'approved'`, userID).Scan(&met)
 		case "Community Helper":
-			r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 10 FROM contributions WHERE contributor_id = $1 AND status = 'approved'`, userID).Scan(&met)
+			_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 10 FROM contributions WHERE contributor_id = $1 AND status = 'approved'`, userID).Scan(&met)
 		case "Community Pillar":
-			r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 50 FROM contributions WHERE contributor_id = $1 AND status = 'approved'`, userID).Scan(&met)
+			_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 50 FROM contributions WHERE contributor_id = $1 AND status = 'approved'`, userID).Scan(&met)
 		// Review badges
 		case "Trusted Reviewer":
-			r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 25 FROM ingestion_drafts WHERE reviewed_by = $1`, userID).Scan(&met)
+			_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 25 FROM ingestion_drafts WHERE reviewed_by = $1`, userID).Scan(&met)
 		// Published badge
 		case "Track Published":
-			r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 1 FROM tracks WHERE uploaded_by = $1`, userID).Scan(&met)
+			_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) >= 1 FROM tracks WHERE uploaded_by = $1`, userID).Scan(&met)
 		// Streak badges
 		case "7-Day Streak":
-			r.db.QueryRowContext(ctx, `SELECT contribution_streak_days >= 7 FROM user_reputation WHERE user_id = $1`, userID).Scan(&met)
+			_ = r.db.QueryRowContext(ctx, `SELECT contribution_streak_days >= 7 FROM user_reputation WHERE user_id = $1`, userID).Scan(&met)
 		case "30-Day Streak":
-			r.db.QueryRowContext(ctx, `SELECT contribution_streak_days >= 30 FROM user_reputation WHERE user_id = $1`, userID).Scan(&met)
+			_ = r.db.QueryRowContext(ctx, `SELECT contribution_streak_days >= 30 FROM user_reputation WHERE user_id = $1`, userID).Scan(&met)
 		// Level badges
 		case "Rising Star":
 			totalXP, _ := r.GetUserXP(ctx, userID)
@@ -642,7 +642,7 @@ func (r *Repository) CheckAndAwardBadges(ctx context.Context, userID string) ([]
 			met = level >= 15
 		// Auto-publish badge
 		case "Trusted Creator":
-			r.db.QueryRowContext(ctx, `SELECT auto_publish = TRUE FROM user_reputation WHERE user_id = $1`, userID).Scan(&met)
+			_ = r.db.QueryRowContext(ctx, `SELECT auto_publish = TRUE FROM user_reputation WHERE user_id = $1`, userID).Scan(&met)
 		}
 
 		if met {
@@ -651,7 +651,7 @@ func (r *Repository) CheckAndAwardBadges(ctx context.Context, userID string) ([]
 				if badge.XPReward > 0 {
 					meta := fmt.Sprintf(`{"badge_id": "%s", "badge_name": "%s"}`, badge.ID, badge.Name)
 					metaPtr := &meta
-					r.AddXP(ctx, userID, badge.XPReward, "badge", metaPtr)
+					_, _ = r.AddXP(ctx, userID, badge.XPReward, "badge", metaPtr)
 				}
 			}
 		}

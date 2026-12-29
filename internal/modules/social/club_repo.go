@@ -18,7 +18,7 @@ func (r *repository) CreateClub(ctx context.Context, club *MusicClub) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	if _, err := tx.NamedExecContext(ctx, `
 		INSERT INTO music_clubs (id, name, slug, description, cover_url, genre, playlist_id, created_by, is_public, max_members, member_count, created_at, updated_at)

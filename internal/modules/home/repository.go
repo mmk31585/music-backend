@@ -221,7 +221,7 @@ func (r *Repository) BatchLookup(ctx context.Context, ids []string) ([]LookupRes
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	// Map found tracks by ID.
 	found := make(map[string]*TrackCard, len(uniqueIDs))
@@ -473,7 +473,7 @@ func (r *Repository) ListFeaturedAdmin(ctx context.Context, limit, offset int, s
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var items []FeaturedTrack
 	for rows.Next() {

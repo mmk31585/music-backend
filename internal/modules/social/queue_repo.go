@@ -48,7 +48,7 @@ func (r *repository) CastVoteTx(ctx context.Context, candidateID, userID uuid.UU
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	var exists bool
 	err = tx.GetContext(ctx, &exists, `
@@ -86,7 +86,7 @@ func (r *repository) RemoveVoteTx(ctx context.Context, candidateID, userID uuid.
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	res, err := tx.ExecContext(ctx, `
 		DELETE FROM room_queue_votes
@@ -105,6 +105,9 @@ func (r *repository) RemoveVoteTx(ctx context.Context, candidateID, userID uuid.
 		SET vote_count = GREATEST(vote_count - 1, 0)
 		WHERE id = $1
 	`, candidateID)
+	if err != nil {
+		return err
+	}
 
 	return tx.Commit()
 }
@@ -232,7 +235,7 @@ func (r *repository) SetNowPlaying(ctx context.Context, np *RoomNowPlaying) erro
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	// Upsert room_now_playing
 	if _, err := tx.NamedExecContext(ctx, `

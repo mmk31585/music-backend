@@ -16,10 +16,14 @@ import (
 
 func TestAIClient_RerankAndCache(t *testing.T) {
 	var calls atomic.Int32
+	var receivedUserID string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		require.Equal(t, "/internal/v1/recommendations", r.URL.Path)
 		require.Equal(t, "secret-token", r.Header.Get("X-Internal-Token"))
+		var reqBody AIRecommendationRequest
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&reqBody))
+		receivedUserID = reqBody.UserID
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(AIRecommendationResponse{
 			RecommendationID: "rec-1",
@@ -45,14 +49,16 @@ func TestAIClient_RerankAndCache(t *testing.T) {
 		{ID: "t2", Title: "Two", ArtistID: &a2},
 	}
 
-	got, usedAI := client.RerankOrFallback(context.Background(), "u1", "context_aware", items, 2)
+	got, usedAI := client.RerankOrFallback(context.Background(), "alice@example.com", "context_aware", items, 2)
 	require.True(t, usedAI)
 	require.Equal(t, "t2", got[0].ID)
 	require.Equal(t, "t1", got[1].ID)
 	require.Equal(t, int32(1), calls.Load())
+	require.NotContains(t, receivedUserID, "alice@example.com", "PII must never be sent to AI service")
+	require.True(t, len(receivedUserID) > 2 && receivedUserID[:2] == "u_")
 
 	// Second call must hit local cache without hitting server again
-	got2, usedAI2 := client.RerankOrFallback(context.Background(), "u1", "context_aware", items, 2)
+	got2, usedAI2 := client.RerankOrFallback(context.Background(), "alice@example.com", "context_aware", items, 2)
 	require.True(t, usedAI2)
 	require.Equal(t, "t2", got2[0].ID)
 	require.Equal(t, int32(1), calls.Load())

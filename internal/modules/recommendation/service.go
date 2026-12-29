@@ -3,9 +3,33 @@ package recommendation
 import (
 	"context"
 	"errors"
+	"fmt"
+	"hash/fnv"
+	"time"
 )
 
 var ErrInvalidLimit = errors.New("invalid limit")
+
+const (
+	forYouJitterBound = 0.08 // ±8% exploration jitter
+	aiRerankTimeout   = 1800 * time.Millisecond
+)
+
+type recOptionsContextKey struct{}
+
+func withHomeFeedOptions(ctx context.Context, opts HomeFeedOptions) context.Context {
+	return context.WithValue(ctx, recOptionsContextKey{}, opts)
+}
+
+func homeFeedOptionsFromContext(ctx context.Context) HomeFeedOptions {
+	if ctx == nil {
+		return HomeFeedOptions{}
+	}
+	if opts, ok := ctx.Value(recOptionsContextKey{}).(HomeFeedOptions); ok {
+		return opts
+	}
+	return HomeFeedOptions{}
+}
 
 type Service interface {
 	PopularTracks(ctx context.Context, limit int) ([]TrackItem, error)
@@ -226,6 +250,25 @@ func (s *service) ForYou(ctx context.Context, userID string, limit int) ([]Track
 		}
 	}
 
+	// Apply bounded ±8% exploration jitter seeded by time bucket / refresh seed.
+	opts := homeFeedOptionsFromContext(ctx)
+	now := time.Now()
+	bucket := timeOfDayBucket(effectiveHour(opts, now))
+	seedBase := fmt.Sprintf("%s|%s|%s|%s", userID, now.Format("2006-01-02"), bucket, opts.Seed)
+	if opts.Refresh && opts.Seed == "" {
+		seedBase = fmt.Sprintf("%s|%d", seedBase, now.UnixNano())
+	}
+	for id, entry := range candidates {
+		h := fnv.New64a()
+		_, _ = h.Write([]byte(seedBase))
+		_, _ = h.Write([]byte{0})
+		_, _ = h.Write([]byte(id))
+		// Map hash deterministically into [1 - 0.08, 1 + 0.08]
+		unit := float64(h.Sum64()%10001) / 10000.0
+		multiplier := 1.0 + (unit*2.0-1.0)*forYouJitterBound
+		entry.Score *= multiplier
+	}
+
 	// Exclude already liked tracks from results
 	likedSet := map[string]struct{}{}
 	for _, id := range likedTrackIDs {
@@ -246,9 +289,13 @@ func (s *service) ForYou(ctx context.Context, userID string, limit int) ([]Track
 		return s.PopularTracks(ctx, limit)
 	}
 
-	// Optionally rerank with Python ai-service (cached + circuit-broken fallback)
+	// Optionally rerank with Python ai-service (1800ms bounded timeout + deterministic Go fallback)
 	if s.aiClient != nil {
-		result, _ = s.aiClient.RerankOrFallback(ctx, userID, "context_aware", result, limit)
+		aiCtx, cancel := context.WithTimeout(ctx, aiRerankTimeout)
+		defer cancel()
+		if reranked, usedAI := s.aiClient.RerankOrFallback(aiCtx, userID, "context_aware", result, limit); usedAI && len(reranked) > 0 {
+			result = DiversifyByArtist(reranked, 2, limit)
+		}
 	}
 
 	return result, nil

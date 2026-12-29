@@ -102,8 +102,8 @@ func (s *Service) NotifyPlaylistShared(ctx context.Context, event PlaylistShared
 	_, err := s.repo.Create(ctx, CreateNotificationInput{
 		UserID:     event.TargetUserID,
 		Type:       TypePlaylistShared,
-		Title:      "پلی‌لیست با شما به اشتراک گذاشته شد",
-		Body:       fmt.Sprintf("%s پلی‌لیست «%s» را با شما به اشتراک گذاشت.", event.OwnerName, event.PlaylistName),
+		Title:      "پلی\u200cلیست با شما به اشتراک گذاشته شد",
+		Body:       fmt.Sprintf("%s پلی\u200cلیست «%s» را با شما به اشتراک گذاشت.", event.OwnerName, event.PlaylistName),
 		EntityType: strPtr(entityType),
 		EntityID:   strPtr(entityID),
 		Payload: map[string]any{

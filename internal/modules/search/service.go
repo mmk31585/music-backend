@@ -431,7 +431,7 @@ func (s *Service) doSearch(ctx context.Context, index string, body map[string]an
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 
 	respBody, err := io.ReadAll(res.Body)
 	if err != nil {

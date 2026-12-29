@@ -303,7 +303,7 @@ func (r *Repository) DeleteDraft(ctx context.Context, id string) error {
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	if _, err := tx.ExecContext(ctx, `UPDATE import_jobs SET draft_id = NULL WHERE draft_id = $1`, id); err != nil {
 		return fmt.Errorf("detach import jobs: %w", err)

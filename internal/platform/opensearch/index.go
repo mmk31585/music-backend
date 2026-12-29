@@ -284,7 +284,7 @@ func putAlias(ctx context.Context, client *Client, index, alias string) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.IsError() {
 		b, _ := io.ReadAll(resp.Body)
@@ -309,7 +309,7 @@ func (c *Client) UpdateIndexMapping(ctx context.Context, index string, mapping m
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.IsError() {
 		b, _ := io.ReadAll(resp.Body)

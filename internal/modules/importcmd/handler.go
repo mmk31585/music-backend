@@ -143,13 +143,7 @@ func (h *Handler) SearchArtist(c *gin.Context) {
 	for _, album := range result.Albums {
 		tracks := make([]TrackResultDTO, 0, len(album.Tracks))
 		for _, t := range album.Tracks {
-			tracks = append(tracks, TrackResultDTO{
-				Title:       t.Title,
-				Duration:    t.Duration,
-				Source:      t.Source,
-				Album:       t.Album,
-				ExternalIDs: t.ExternalIDs,
-			})
+			tracks = append(tracks, TrackResultDTO(t))
 		}
 
 		dto.Albums = append(dto.Albums, AlbumGroupDTO{

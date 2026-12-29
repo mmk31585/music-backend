@@ -89,15 +89,6 @@ func writeTextFrame(buf *bytes.Buffer, frameID, value string) {
 	buf.Write(encoded)
 }
 
-func writeNumFrame(buf *bytes.Buffer, frameID string, value int) {
-	s := &bytes.Buffer{}
-	s.WriteByte(3)
-	s.WriteString(formatInt(value))
-	encoded := s.Bytes()
-	writeFrameHeader(buf, frameID, len(encoded))
-	buf.Write(encoded)
-}
-
 func writeTrackDiscFrame(buf *bytes.Buffer, trackNum, trackTotal, discNum, discTotal int) {
 	writeTextFrame(buf, "TRCK", formatInt(trackNum)+"/"+formatInt(trackTotal))
 	writeTextFrame(buf, "TPOS", formatInt(discNum)+"/"+formatInt(discTotal))
@@ -206,8 +197,4 @@ func writeMPEGFrame(buf *bytes.Buffer, frameCount uint32) {
 
 func buildMP3WithTagsAndCover() []byte {
 	return buildTestMP3(true, true)
-}
-
-func buildMP3WithTagsNoCover() []byte {
-	return buildTestMP3(true, false)
 }

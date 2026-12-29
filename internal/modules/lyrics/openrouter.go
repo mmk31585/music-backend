@@ -111,7 +111,7 @@ func (c *OpenRouterClient) chat(ctx context.Context, systemPrompt, userPrompt st
 	if err != nil {
 		return "", fmt.Errorf("openrouter do: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {

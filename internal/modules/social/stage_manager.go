@@ -12,8 +12,8 @@ import (
 )
 
 var (
-	ErrNotHost             = errors.New("فقط میزبان می‌تواند این کار را انجام دهد")
-	ErrHandRaiseNotFound   = errors.New("درخواست دست‌بلندکردن یافت نشد")
+	ErrNotHost             = errors.New("فقط میزبان می\u200cتواند این کار را انجام دهد")
+	ErrHandRaiseNotFound   = errors.New("درخواست دست\u200cبلندکردن یافت نشد")
 	ErrAlreadySpeaker      = errors.New("کاربر در حال حاضر سخنران است")
 	ErrNotSpeaker          = errors.New("کاربر سخنران نیست")
 	ErrStageMemberNotFound = errors.New("عضو استیج یافت نشد")

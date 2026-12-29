@@ -54,7 +54,7 @@ func (h *Handler) ListPublic(c *gin.Context) {
 
 	items, err := h.service.List(c.Request.Context(), p.Limit, p.Offset, true, opts)
 	if err != nil {
-		c.Error(err)
+		_ = c.Error(err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to list tracks"})
 		return
 	}
@@ -152,7 +152,7 @@ func (h *Handler) Create(c *gin.Context) {
 		return
 	}
 	if err != nil {
-		c.Error(err)
+		_ = c.Error(err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}

@@ -83,9 +83,6 @@ func (m *mockService) GetUploadSlots(ctx context.Context, userID string) (Upload
 
 type mockStorage struct {
 	mock.Mock
-	uploadErr   error
-	getURLErr   error
-	getURLValue string
 }
 
 func (m *mockStorage) Upload(ctx context.Context, key string, reader io.Reader, size int64, contentType string) error {

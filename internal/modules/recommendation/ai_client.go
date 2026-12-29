@@ -191,7 +191,7 @@ func (c *AIClient) Recommend(ctx context.Context, req AIRecommendationRequest) (
 		c.tripCircuit()
 		return nil, fmt.Errorf("call ai-service: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if err != nil {
@@ -213,8 +213,14 @@ func (c *AIClient) Recommend(ctx context.Context, req AIRecommendationRequest) (
 	return &result, nil
 }
 
+func pseudonymizeUserID(userID string) string {
+	sum := sha256.Sum256([]byte("muse-ai-user:" + strings.TrimSpace(userID)))
+	return "u_" + hex.EncodeToString(sum[:8])
+}
+
 // RerankOrFallback reorders candidate TrackItems using ai-service when available & healthy,
-// caching the result. If ai-service is unconfigured or fails, it returns the original
+// caching the result. It never sends user PII, enforces a bounded timeout, and preserves
+// artist diversity. If ai-service is unconfigured or fails, it returns the original
 // Go-computed slice unchanged.
 func (c *AIClient) RerankOrFallback(
 	ctx context.Context,
@@ -225,6 +231,17 @@ func (c *AIClient) RerankOrFallback(
 ) ([]TrackItem, bool) {
 	if c == nil || !c.enabled || len(items) == 0 {
 		return items, false
+	}
+
+	if limit <= 0 {
+		limit = len(items)
+	}
+
+	aiCtx := ctx
+	var cancel context.CancelFunc
+	if deadline, hasDeadline := ctx.Deadline(); !hasDeadline || time.Until(deadline) > aiRerankTimeout {
+		aiCtx, cancel = context.WithTimeout(ctx, aiRerankTimeout)
+		defer cancel()
 	}
 
 	candidates := make([]AITrackCandidate, 0, len(items))
@@ -259,8 +276,8 @@ func (c *AIClient) RerankOrFallback(
 	if strategy == "" {
 		strategy = "context_aware"
 	}
-	resp, err := c.Recommend(ctx, AIRecommendationRequest{
-		UserID:     userID,
+	resp, err := c.Recommend(aiCtx, AIRecommendationRequest{
+		UserID:     pseudonymizeUserID(userID),
 		SessionID:  "backend-default",
 		Strategy:   strategy,
 		Limit:      limit,
@@ -274,17 +291,17 @@ func (c *AIClient) RerankOrFallback(
 	seen := make(map[string]struct{}, len(resp.Tracks))
 	for _, rec := range resp.Tracks {
 		if t, ok := byID[rec.TrackID]; ok {
+			if _, dup := seen[rec.TrackID]; dup {
+				continue
+			}
 			ordered = append(ordered, t)
 			seen[rec.TrackID] = struct{}{}
 		}
 	}
 	for _, it := range items {
-		if len(ordered) >= limit {
-			break
-		}
 		if _, ok := seen[it.ID]; !ok {
 			ordered = append(ordered, it)
 		}
 	}
-	return ordered, true
+	return DiversifyByArtist(ordered, 2, limit), true
 }

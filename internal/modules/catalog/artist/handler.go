@@ -419,20 +419,7 @@ func (h *Handler) Related(c *gin.Context) {
 	}
 	resp := make([]RelatedArtistResponse, len(items))
 	for i, ra := range items {
-		resp[i] = RelatedArtistResponse{
-			ID:               ra.ID,
-			Name:             ra.Name,
-			Slug:             ra.Slug,
-			Bio:              ra.Bio,
-			ImageURL:         ra.ImageURL,
-			AvatarMediaID:    ra.AvatarMediaID,
-			BannerMediaID:    ra.BannerMediaID,
-			IsVerified:       ra.IsVerified,
-			MonthlyListeners: ra.MonthlyListeners,
-			RelatedScore:     ra.RelatedScore,
-			RelatedSource:    ra.RelatedSource,
-			RelatedAt:        ra.RelatedAt,
-		}
+		resp[i] = RelatedArtistResponse(ra)
 	}
 	c.JSON(http.StatusOK, resp)
 }
@@ -461,20 +448,7 @@ func (h *Handler) ReplaceRelated(c *gin.Context) {
 	}
 	resp := make([]RelatedArtistResponse, len(items))
 	for i, ra := range items {
-		resp[i] = RelatedArtistResponse{
-			ID:               ra.ID,
-			Name:             ra.Name,
-			Slug:             ra.Slug,
-			Bio:              ra.Bio,
-			ImageURL:         ra.ImageURL,
-			AvatarMediaID:    ra.AvatarMediaID,
-			BannerMediaID:    ra.BannerMediaID,
-			IsVerified:       ra.IsVerified,
-			MonthlyListeners: ra.MonthlyListeners,
-			RelatedScore:     ra.RelatedScore,
-			RelatedSource:    ra.RelatedSource,
-			RelatedAt:        ra.RelatedAt,
-		}
+		resp[i] = RelatedArtistResponse(ra)
 	}
 	c.JSON(http.StatusOK, resp)
 }

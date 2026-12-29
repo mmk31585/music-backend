@@ -71,7 +71,7 @@ func (c *openAIClient) GenerateEmbedding(ctx context.Context, input string) ([]f
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	respBody, _ := io.ReadAll(resp.Body)
 
@@ -155,7 +155,7 @@ func (c *openAIClient) AnalyzeMood(ctx context.Context, title, artist, genre str
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	respBody, _ := io.ReadAll(resp.Body)
 	var result openAIChatResp
@@ -235,7 +235,7 @@ Select up to 20 track IDs that best match the request.`, sanitizeUserPrompt(prom
 	if err != nil {
 		return nil, fmt.Errorf("api request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	respBody, _ := io.ReadAll(resp.Body)
 	var result openAIChatResp

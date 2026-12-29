@@ -525,10 +525,3 @@ func strPtrVal(s *string) string {
 	}
 	return *s
 }
-
-func uuidPtrVal(u *uuid.UUID) string {
-	if u == nil {
-		return ""
-	}
-	return u.String()
-}

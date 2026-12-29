@@ -13,12 +13,6 @@ import (
 // ErrInvalidCursor is returned when a cursor is malformed or tampered.
 var ErrInvalidCursor = fmt.Errorf("invalid cursor")
 
-// cursorPayload is the decoded contents of a base64 cursor.
-type cursorPayload struct {
-	PublishedAtUnixMicro int64
-	ID                   string
-}
-
 // EncodeCursor produces an opaque base64 cursor from (published_at, id).
 // Format: base64("<published_at_unix_micro>|<id>").
 func EncodeCursor(publishedAt time.Time, id string) string {

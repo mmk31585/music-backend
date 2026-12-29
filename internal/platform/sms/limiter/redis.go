@@ -208,28 +208,8 @@ func (s *redisStore) recordBreach(ctx context.Context, phone string) time.Durati
 	pipe.Set(ctx, key("phone", "lockout", phone), compositeLockout(bc, lockedUntil), dur)
 	pipe.Incr(ctx, key("phone", "breachcount", phone))
 	pipe.Expire(ctx, key("phone", "breachcount", phone), s.cfg.PerPhoneWindow)
-	pipe.Exec(ctx)
+	_, _ = pipe.Exec(ctx)
 	return dur
-}
-
-func (s *redisStore) lockoutState(ctx context.Context, phone string) (breachCount int, lockedUntil time.Time, err error) {
-	return s.stateForKey(ctx, key("phone", "lockout", phone))
-}
-
-func (s *redisStore) verifyfailState(ctx context.Context, phone string) (breachCount int, lockedUntil time.Time, err error) {
-	return s.stateForKey(ctx, key("phone", "verifyfail", phone))
-}
-
-func (s *redisStore) stateForKey(ctx context.Context, k string) (breachCount int, lockedUntil time.Time, err error) {
-	val, err := s.rdb.Get(ctx, k).Result()
-	if err == redis.Nil {
-		return 0, time.Time{}, nil
-	}
-	if err != nil {
-		return 0, time.Time{}, err
-	}
-	bc, lu := parseCompositeLockout(val)
-	return bc, lu, nil
 }
 
 func (s *redisStore) RecordSend(ctx context.Context, phone, deviceID, ip string) error {
@@ -278,7 +258,7 @@ func (s *redisStore) RecordSend(ctx context.Context, phone, deviceID, ip string)
 			expirePipe.Expire(ctx, c.key, c.ttl)
 		}
 	}
-	expirePipe.Exec(ctx)
+	_, _ = expirePipe.Exec(ctx)
 
 	over := -1
 	for i, c := range counters {

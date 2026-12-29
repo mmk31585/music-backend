@@ -3,7 +3,6 @@ package library
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"github.com/jmoiron/sqlx"
 )
@@ -182,7 +181,7 @@ func (r *Repository) ListLikedTracks(ctx context.Context, userID string, limit, 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	items := make([]LibraryTrackItem, 0)
 	for rows.Next() {
@@ -230,7 +229,7 @@ func (r *Repository) ListLikedAlbums(ctx context.Context, userID string, limit, 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	items := make([]LibraryAlbumItem, 0)
 	for rows.Next() {
@@ -270,7 +269,7 @@ func (r *Repository) ListFollowedArtists(ctx context.Context, userID string, lim
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	items := make([]LibraryArtistItem, 0)
 	for rows.Next() {
@@ -316,7 +315,7 @@ func (r *Repository) ListPlayHistory(ctx context.Context, userID string, limit i
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	items := make([]LibraryTrackItem, 0)
 	for rows.Next() {
@@ -374,7 +373,7 @@ func (r *Repository) ListRecentlyPlayed(ctx context.Context, userID string, limi
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	items := make([]LibraryTrackItem, 0)
 	for rows.Next() {
@@ -398,12 +397,4 @@ func (r *Repository) ListRecentlyPlayed(ctx context.Context, userID string, limi
 	}
 
 	return items, rows.Err()
-}
-
-func isUniqueViolation(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "duplicate key") || strings.Contains(msg, "unique constraint")
 }

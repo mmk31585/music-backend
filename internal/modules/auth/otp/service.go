@@ -14,9 +14,7 @@ import (
 )
 
 const (
-	// codeDigits is the length of the numeric OTP code.
-	codeDigits = 6
-	// codeMax is the exclusive upper bound for the code (10^codeDigits).
+	// codeMax is the exclusive upper bound for the code (10^6).
 	codeMax = 1000000
 	// randLimit is the largest multiple of codeMax not exceeding 2^32, used for
 	// rejection sampling so the code is uniform with no modulo bias.

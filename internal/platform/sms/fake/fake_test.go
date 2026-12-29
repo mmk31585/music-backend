@@ -69,7 +69,7 @@ func TestFake_Messages_ReturnsCopy(t *testing.T) {
 
 	// Mutating the returned slice must not affect the internal store.
 	msgs[0].Code = "tampered"
-	msgs = append(msgs, FakeMessage{})
+	_ = append(msgs, FakeMessage{})
 
 	again := f.Messages()
 	require.Len(t, again, 1)

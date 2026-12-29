@@ -273,6 +273,86 @@ func TestRecomputeProfile_SeedTracksFromPositiveSignals(t *testing.T) {
 	assert.NotContains(t, captured.SeedTrackIDs, testTrackID2)
 }
 
+func TestRecomputeProfile_SeedAffinityPreventsOneOffPinning(t *testing.T) {
+	mockRepo := new(mockTasteProfileRepo)
+	mockRepo.On("GetProfile", mock.Anything, testUUID).
+		Return(nil, errors.New("not found"))
+
+	now := time.Now()
+	tLiked := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa11"
+	tRepeated := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa12"
+	tPlaylist := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa13"
+	tOneOff := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa14"
+	tPlayThenSkip := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa15"
+
+	rows := []signalRow{
+		// Most recent is a 1-off listen (+1.2) — must NOT be promoted when >= 2 high-affinity tracks exist.
+		signalRowForTest(tOneOff, testArtistID1, testGenreID1, "complete_positive", now.Add(-1*time.Minute), false),
+		// Play then early skip (+1.2 - 1.5 = -0.3) — net negative, never seeded.
+		signalRowForTest(tPlayThenSkip, testArtistID1, testGenreID1, "complete_positive", now.Add(-2*time.Minute), false),
+		signalRowForTest(tPlayThenSkip, testArtistID1, testGenreID1, "skip_negative", now.Add(-1*time.Minute), false),
+		// Repeated track (2 completions = ~2.4 >= 1.8) — promoted.
+		signalRowForTest(tRepeated, testArtistID1, testGenreID1, "complete_positive", now.Add(-10*time.Minute), false),
+		signalRowForTest(tRepeated, testArtistID1, testGenreID1, "replay_strong", now.Add(-5*time.Minute), false),
+		// Playlist add (~2.5 >= 1.8) — promoted ahead of repeated.
+		signalRowForTest(tPlaylist, testArtistID2, testGenreID2, "playlist_add", now.Add(-20*time.Minute), false),
+		// Explicit like (~3.0 >= 1.8) — highest ranked seed.
+		signalRowForTest(tLiked, testArtistID2, testGenreID2, "complete_positive", now.Add(-30*time.Minute), true),
+	}
+	mockRepo.On("GetSignalRows", mock.Anything, testUUID, mock.Anything).
+		Return(rows, nil)
+
+	var captured *TasteProfile
+	mockRepo.On("UpsertProfile", mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			captured = args.Get(1).(*TasteProfile)
+		}).
+		Return(nil)
+
+	svc := &TasteProfileService{repo: mockRepo}
+	err := svc.RecomputeProfile(context.Background(), testUUID)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{tLiked, tPlaylist, tRepeated}, captured.SeedTrackIDs)
+	assert.NotContains(t, captured.SeedTrackIDs, tOneOff)
+	assert.NotContains(t, captured.SeedTrackIDs, tPlayThenSkip)
+}
+
+func TestRecomputeProfile_EnrichesWithLikesAndFollowedArtists(t *testing.T) {
+	mockTaste := new(mockTasteProfileRepo)
+	mRec := new(mockRepo)
+
+	mockTaste.On("GetProfile", mock.Anything, testUUID).
+		Return(&TasteProfile{
+			UserID:             testUUID,
+			OnboardingGenreIDs: []string{testGenreID2},
+			LastComputedAt:     time.Now().Add(-10 * time.Minute),
+		}, nil)
+	mockTaste.On("GetSignalRows", mock.Anything, testUUID, mock.Anything).
+		Return([]signalRow{}, nil)
+	mRec.On("GetLikedTrackIDs", mock.Anything, testUUID, 50).
+		Return([]string{testTrackID1}, nil)
+	mRec.On("GetFollowedArtistIDs", mock.Anything, testUUID, 20).
+		Return([]string{testArtistID2}, nil)
+
+	var captured *TasteProfile
+	mockTaste.On("UpsertProfile", mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			captured = args.Get(1).(*TasteProfile)
+		}).
+		Return(nil)
+
+	svc := NewTasteProfileService(mockTaste, nil, nil)
+	svc.SetRecommendationRepository(mRec)
+	err := svc.RecomputeProfile(context.Background(), testUUID)
+	require.NoError(t, err)
+
+	assert.Contains(t, captured.SeedTrackIDs, testTrackID1)
+	assert.Contains(t, captured.TopArtistIDs, testArtistID2)
+	assert.Contains(t, captured.TopGenreIDs, testGenreID2)
+	mRec.AssertExpectations(t)
+}
+
 func TestRecomputeProfile_DebouncesRapidSuccessiveSignals(t *testing.T) {
 	// This test verifies that when an existing profile was just computed
 	// and no history repo is available for counting new signals, the

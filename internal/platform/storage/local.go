@@ -52,7 +52,7 @@ func (s *LocalStorage) Upload(ctx context.Context, key string, reader io.Reader,
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	_, err = io.Copy(file, reader)
 	return err
@@ -199,7 +199,7 @@ func (s *LocalStorage) GetObjectRange(ctx context.Context, key string, start, le
 	if start > 0 {
 		_, err = f.Seek(start, io.SeekStart)
 		if err != nil {
-			f.Close()
+			_ = f.Close()
 			return nil, err
 		}
 	}
@@ -234,13 +234,13 @@ func (s *LocalStorage) Copy(ctx context.Context, srcKey, dstKey string) error {
 	if err != nil {
 		return err
 	}
-	defer src.Close()
+	defer func() { _ = src.Close() }()
 
 	dst, err := os.Create(dstPath)
 	if err != nil {
 		return err
 	}
-	defer dst.Close()
+	defer func() { _ = dst.Close() }()
 
 	_, err = io.Copy(dst, src)
 	return err

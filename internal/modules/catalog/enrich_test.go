@@ -53,13 +53,6 @@ func (m *mockLastFMClientForArtist) SearchArtist(ctx context.Context, name strin
 	return m.result, m.err
 }
 
-// mockCoverArtClient implements enrichment.CoverArtClient for testing
-type mockCoverArtClient struct{}
-
-func (m *mockCoverArtClient) SearchAlbumCover(ctx context.Context, title, artist string) (string, error) {
-	return "", nil
-}
-
 func TestEnrichArtist_PrioritySpotifyOverDeezer(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

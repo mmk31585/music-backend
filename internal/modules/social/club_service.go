@@ -16,7 +16,7 @@ var (
 	ErrNotClubMember    = errors.New("شما عضو این کلاب نیستید")
 	ErrClubNotFound     = errors.New("کلاب یافت نشد")
 	ErrAlreadyMember    = errors.New("شما قبلاً عضو این کلاب هستید")
-	ErrLaunchNotMember  = errors.New("فقط اعضای کلاب می‌تونن مهمونی شروع کنن")
+	ErrLaunchNotMember  = errors.New("فقط اعضای کلاب می\u200cتونن مهمونی شروع کنن")
 )
 
 // PlaylistCollaborator is the subset of playlist.Service that ClubService needs.
@@ -73,7 +73,7 @@ func (cs *ClubService) CreateClub(ctx context.Context, ownerID string, req Creat
 
 	// Create a collaborative playlist as the club's backing playlist
 	playlistName := req.Name + " — کلاب"
-	desc := fmt.Sprintf("پلی‌لیست مشترک کلاب %s", req.Name)
+	desc := fmt.Sprintf("پلی\u200cلیست مشترک کلاب %s", req.Name)
 	createReq := playlist.CreatePlaylistRequest{
 		Name:        playlistName,
 		Description: &desc,

@@ -283,7 +283,7 @@ func (r *Repository) SetRolePermissions(ctx context.Context, roleID int64, permi
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	// Clear existing
 	if _, err := tx.Exec(ctx, "DELETE FROM role_permissions WHERE role_id = $1", roleID); err != nil {

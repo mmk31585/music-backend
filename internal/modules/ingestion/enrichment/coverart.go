@@ -68,7 +68,7 @@ func (c *coverArtClient) searchRelease(ctx context.Context, albumTitle, artistNa
 	if err != nil {
 		return "", fmt.Errorf("musicbrainz request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("musicbrainz returned %d", resp.StatusCode)
@@ -101,7 +101,7 @@ func (c *coverArtClient) fetchCoverFromCAA(ctx context.Context, releaseID string
 	if err != nil {
 		return "", fmt.Errorf("caa request: %w", err)
 	}
-	caaResp.Body.Close()
+	_ = caaResp.Body.Close()
 
 	if loc := redirectLocation(caaResp); loc != "" {
 		return loc, nil

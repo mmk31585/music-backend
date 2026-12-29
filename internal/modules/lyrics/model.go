@@ -63,26 +63,13 @@ type LyricsByTrackResponse struct {
 }
 
 func ToLyricsResponse(l Lyrics) LyricsResponse {
-	return LyricsResponse{
-		ID:              l.ID,
-		TrackID:         l.TrackID,
-		Language:        l.Language,
-		Type:            l.Type,
-		Content:         l.Content,
-		Source:          l.Source,
-		ConfidenceScore: l.ConfidenceScore,
-		CreatedAt:       l.CreatedAt,
-		UpdatedAt:       l.UpdatedAt,
-	}
+	return LyricsResponse(l)
 }
 
 func ToLyricsByTrackResponse(l Lyrics, lines []LyricsLine) LyricsByTrackResponse {
 	lineResponses := make([]LyricsLineResponse, len(lines))
 	for i, line := range lines {
-		lineResponses[i] = LyricsLineResponse{
-			TimeSeconds: line.TimeSeconds,
-			Text:        line.Text,
-		}
+		lineResponses[i] = LyricsLineResponse(line)
 	}
 
 	return LyricsByTrackResponse{

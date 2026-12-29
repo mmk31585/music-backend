@@ -99,7 +99,7 @@ func (p *MusicBrainzProvider) Search(ctx context.Context, q SearchQuery) ([]Resu
 	if err != nil {
 		return nil, fmt.Errorf("musicbrainz: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("musicbrainz: status %d", resp.StatusCode)
@@ -137,7 +137,7 @@ func (p *MusicBrainzProvider) Search(ctx context.Context, q SearchQuery) ([]Resu
 				if json.NewDecoder(resp2.Body).Decode(&mr2) == nil {
 					mr.Recordings = append(mr.Recordings, mr2.Recordings...)
 				}
-				resp2.Body.Close()
+				_ = resp2.Body.Close()
 			}
 		}
 	}

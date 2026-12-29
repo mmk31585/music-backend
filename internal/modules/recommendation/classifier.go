@@ -16,7 +16,7 @@ var genreFamilies = []genreFamilyDef{
 		Family: "hip_hop_rap",
 		Aliases: []string{
 			"hip hop", "hip-hop", "hiphop", "rap", "pop rap", "trap", "drill",
-			"هیپ هاپ", "هیپ‌هاپ", "رپ",
+			"هیپ هاپ", "هیپ\u200cهاپ", "رپ",
 		},
 	},
 	{

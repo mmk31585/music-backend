@@ -141,7 +141,7 @@ func (r *Repository) ListPendingDrafts(ctx context.Context, source *string, limi
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var drafts []Draft
 	for rows.Next() {
@@ -184,7 +184,7 @@ func (r *Repository) ListUserDrafts(ctx context.Context, userID string, limit, o
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var drafts []Draft
 	for rows.Next() {
@@ -244,7 +244,7 @@ func (r *Repository) GetCoverAssets(ctx context.Context, draftID string) ([]Draf
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var assets []DraftCoverAsset
 	for rows.Next() {
@@ -295,7 +295,7 @@ func (r *Repository) GetCoUploaders(ctx context.Context, trackID int64) ([]CoUpl
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var cos []CoUploader
 	for rows.Next() {
@@ -320,7 +320,7 @@ func (r *Repository) GetUserCoUploads(ctx context.Context, userID string) ([]CoU
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var cos []CoUploader
 	for rows.Next() {

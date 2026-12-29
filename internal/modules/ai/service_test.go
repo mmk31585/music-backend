@@ -13,12 +13,6 @@ import (
 	"go.uber.org/zap"
 )
 
-type mockRepoClient struct {
-	aiClient
-	mock sqlmock.Sqlmock
-	db   *sqlx.DB
-}
-
 type aiClient struct {
 	embedding []float64
 	embedErr  error

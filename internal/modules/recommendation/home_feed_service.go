@@ -3,7 +3,9 @@ package recommendation
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -30,7 +32,108 @@ func dedupeTracks(tracks []TrackItem, seen map[string]struct{}) []TrackItem {
 	return out
 }
 
+func timeOfDayBucket(hour int) string {
+	switch {
+	case hour >= 5 && hour < 12:
+		return "morning"
+	case hour >= 12 && hour < 17:
+		return "afternoon"
+	case hour >= 17 && hour < 21:
+		return "evening"
+	default:
+		return "night"
+	}
+}
+
+func forYouTitleFa(bucket string) string {
+	switch bucket {
+	case "morning":
+		return "انتخاب\u200cهای صبحگاهی برای تو"
+	case "afternoon":
+		return "انتخاب\u200cهای نیم\u200cروز برای تو"
+	case "evening":
+		return "انتخاب\u200cهای عصرگاهی برای تو"
+	default:
+		return "انتخاب\u200cهای شبانه برای تو"
+	}
+}
+
+func stableSeedHash(parts ...string) uint64 {
+	h := fnv.New64a()
+	for _, p := range parts {
+		_, _ = h.Write([]byte(p))
+		_, _ = h.Write([]byte{0})
+	}
+	return h.Sum64()
+}
+
+func rotateStrings(items []string, offset int) []string {
+	n := len(items)
+	if n <= 1 {
+		return append([]string(nil), items...)
+	}
+	shift := offset % n
+	if shift < 0 {
+		shift += n
+	}
+	out := make([]string, n)
+	for i := 0; i < n; i++ {
+		out[i] = items[(i+shift)%n]
+	}
+	return out
+}
+
+func effectiveHour(opts HomeFeedOptions, now time.Time) int {
+	if opts.Hour != nil && *opts.Hour >= 0 && *opts.Hour <= 23 {
+		return *opts.Hour
+	}
+	return now.Hour()
+}
+
+func buildRotationHash(userID string, opts HomeFeedOptions, now time.Time) (string, uint64) {
+	bucket := timeOfDayBucket(effectiveHour(opts, now))
+	parts := []string{userID, now.Format("2006-01-02"), bucket, opts.Seed}
+	if opts.Refresh && opts.Seed == "" {
+		parts = append(parts, fmt.Sprintf("%d", now.UnixNano()))
+	}
+	return bucket, stableSeedHash(parts...)
+}
+
+func isOutsideTopGenre(track TrackItem, topGenre string) bool {
+	if track.Genre == nil || strings.TrimSpace(*track.Genre) == "" {
+		return false
+	}
+	topTrimmed := strings.ToLower(strings.TrimSpace(topGenre))
+	if topTrimmed == "" {
+		return true
+	}
+	trackGenre := strings.ToLower(strings.TrimSpace(*track.Genre))
+	topFamilies := ClassifyGenreFamilies(topGenre)
+	trackFamilies := ClassifyGenreFamilies(*track.Genre)
+	if len(topFamilies) == 0 || len(trackFamilies) == 0 {
+		return trackGenre != topTrimmed
+	}
+	topSet := make(map[string]struct{}, len(topFamilies))
+	for _, f := range topFamilies {
+		topSet[f] = struct{}{}
+	}
+	for _, f := range trackFamilies {
+		if _, ok := topSet[f]; ok {
+			return false
+		}
+	}
+	return true
+}
+
 func (h *HomeFeedService) BuildFeed(ctx context.Context, userID string) (*HomeFeedResponse, error) {
+	return h.BuildFeedWithOptions(ctx, userID, HomeFeedOptions{})
+}
+
+func (h *HomeFeedService) BuildFeedWithOptions(ctx context.Context, userID string, opts HomeFeedOptions) (*HomeFeedResponse, error) {
+	now := time.Now()
+	bucket, rotHash := buildRotationHash(userID, opts, now)
+	ctx = withHomeFeedOptions(ctx, opts)
+
 	var profile *TasteProfile
 	if h.profileSvc != nil {
 		profile, _ = h.profileSvc.GetOrInitProfile(ctx, userID)
@@ -52,68 +155,118 @@ func (h *HomeFeedService) BuildFeed(ctx context.Context, userID string) (*HomeFe
 		profile = &TasteProfile{}
 	}
 
-	var sections []HomeFeedSection
-	seen := make(map[string]struct{})
+	shownInPrimaryShelves := make(map[string]struct{})
+	var recentSection *HomeFeedSection
+	var forYouSection *HomeFeedSection
+	var middleSections []HomeFeedSection
 
-	// 1. Recently played
+	// 1. Recently played (anchored first)
 	recent, recentErr := h.repo.GetRecentTracks(ctx, userID, 10)
 	if recentErr == nil && len(recent) > 0 {
-		sections = append(sections, HomeFeedSection{
-			ID: "recently_played", Title: "Recently Played", Subtitle: "Continue where you left off",
-			Type: "track", Items: recent,
-		})
+		recent = dedupeTracks(recent, shownInPrimaryShelves)
+		if len(recent) > 0 {
+			recentSection = &HomeFeedSection{
+				ID:         "recently_played",
+				Title:      "Recently Played",
+				TitleFa:    "پخش\u200cشده\u200cهای اخیر",
+				Subtitle:   "Continue where you left off",
+				Type:       "track",
+				ReasonCode: "recent_history",
+				Items:      recent,
+			}
+		}
+	}
+
+	// Track top recently played IDs so "Because you listened to..." avoids repeating them.
+	recentTop := make(map[string]struct{}, 2)
+	for i := 0; i < len(recent) && i < 2; i++ {
+		recentTop[recent[i].ID] = struct{}{}
 	}
 
 	// 2. Trending
+	var rawPopular []TrackItem
 	if popular, err := h.repo.GetPopularTracks(ctx, 10); err == nil && len(popular) > 0 {
-		popular = dedupeTracks(popular, seen)
+		rawPopular = append([]TrackItem(nil), popular...)
+		popular = dedupeTracks(DiversifyByArtist(popular, 2, 10), shownInPrimaryShelves)
 		if len(popular) > 0 {
-			sections = append(sections, HomeFeedSection{
-				ID: "trending", Title: "Trending", Subtitle: "Popular right now",
-				Type: "track", Items: popular,
+			middleSections = append(middleSections, HomeFeedSection{
+				ID:         "trending",
+				Title:      "Trending",
+				TitleFa:    "داغ\u200cترین\u200cهای این لحظه",
+				Subtitle:   "Popular right now",
+				Type:       "track",
+				ReasonCode: "trending",
+				Items:      popular,
 			})
 		}
 	}
 
-	// 3. For You
+	// 3. For You (time-of-day aware)
+	var rawForYou []TrackItem
 	if forYou, err := h.svc.ForYou(ctx, userID, 10); err == nil && len(forYou) > 0 {
-		forYou = dedupeTracks(DiversifyByArtist(forYou, 2, 10), seen)
+		rawForYou = append([]TrackItem(nil), forYou...)
+		forYou = dedupeTracks(DiversifyByArtist(forYou, 2, 10), shownInPrimaryShelves)
 		if len(forYou) > 0 {
-			sections = append(sections, HomeFeedSection{
-				ID: "for_you", Title: "For You", Subtitle: "Personalized picks",
-				Type: "track", Items: forYou,
-			})
+			forYouSection = &HomeFeedSection{
+				ID:         "for_you",
+				Title:      "For You",
+				TitleFa:    forYouTitleFa(bucket),
+				Subtitle:   "Personalized picks",
+				Type:       "track",
+				ReasonCode: "personalized_for_you",
+				Items:      forYou,
+			}
 		}
 	}
 
 	// 4. From your favorite artists (taste profile TopArtistIDs)
 	if len(profile.TopArtistIDs) > 0 {
 		if artistTracks, err := h.repo.GetTracksFromArtists(ctx, profile.TopArtistIDs, 10); err == nil && len(artistTracks) > 0 {
-			artistTracks = dedupeTracks(artistTracks, seen)
+			artistTracks = dedupeTracks(DiversifyByArtist(artistTracks, 2, 10), shownInPrimaryShelves)
 			if len(artistTracks) > 0 {
-				sections = append(sections, HomeFeedSection{
-					ID: "from_your_artists", Title: "More from your favorite artists", Subtitle: "Based on your listening",
-					Type: "track", Items: artistTracks,
+				middleSections = append(middleSections, HomeFeedSection{
+					ID:         "from_your_artists",
+					Title:      "More from your favorite artists",
+					TitleFa:    "بیشتر از هنرمندان محبوبت",
+					Subtitle:   "Based on your listening",
+					Type:       "track",
+					ReasonCode: "favorite_artists",
+					Items:      artistTracks,
 				})
 			}
 		}
 	}
 
-	// 5. Because you listened to X (seed track similarity)
-	seedIDs := profile.SeedTrackIDs
-	if len(seedIDs) == 0 {
+	// 5. Because you listened to X (rotated high-affinity seed tracks)
+	seedPool := append([]string(nil), profile.SeedTrackIDs...)
+	if len(seedPool) == 0 {
 		if likedIDs, err := h.repo.GetLikedTrackIDs(ctx, userID, 3); err == nil && len(likedIDs) > 0 {
-			seedIDs = likedIDs
+			seedPool = likedIDs
 		} else if len(recent) > 0 {
 			for i := 0; i < len(recent) && i < 3; i++ {
-				seedIDs = append(seedIDs, recent[i].ID)
+				seedPool = append(seedPool, recent[i].ID)
 			}
 		}
 	}
 
+	// Prefer seeds not already at the top of Recently Played.
+	filteredSeeds := make([]string, 0, len(seedPool))
+	for _, id := range seedPool {
+		if _, isTop := recentTop[id]; !isTop {
+			filteredSeeds = append(filteredSeeds, id)
+		}
+	}
+	if len(filteredSeeds) > 0 {
+		seedPool = filteredSeeds
+	}
+	if len(seedPool) > 1 {
+		seedPool = rotateStrings(seedPool, int(rotHash%uint64(len(seedPool))))
+	}
+
 	maxSeeds := 2
-	for i, seedID := range seedIDs {
-		if i >= maxSeeds {
+	addedSeeds := 0
+	for _, seedID := range seedPool {
+		if addedSeeds >= maxSeeds {
 			break
 		}
 
@@ -152,39 +305,110 @@ func (h *HomeFeedService) BuildFeed(ctx context.Context, userID string) (*HomeFe
 		}
 
 		if len(similar) > 0 {
-			similar = dedupeTracks(DiversifyByArtist(similar, 2, 10), seen)
+			similar = dedupeTracks(DiversifyByArtist(similar, 2, 10), shownInPrimaryShelves)
 			if len(similar) > 0 {
 				shortID := seedID
 				if len(shortID) > 8 {
 					shortID = shortID[:8]
 				}
-				sections = append(sections, HomeFeedSection{
-					ID:        fmt.Sprintf("because_of_%s", shortID),
-					Title:     fmt.Sprintf("Because you listened to %s", seedTrack.Title),
-					Type:      "track",
-					Items:     similar,
-					SeedTrack: &seedTrack,
+				artistName := ""
+				if seedTrack.ArtistName != nil {
+					artistName = *seedTrack.ArtistName
+				}
+				middleSections = append(middleSections, HomeFeedSection{
+					ID:             fmt.Sprintf("because_of_%s", shortID),
+					Title:          fmt.Sprintf("Because you listened to %s", seedTrack.Title),
+					TitleFa:        fmt.Sprintf("چون «%s» را گوش دادی", seedTrack.Title),
+					Subtitle:       "Tracks with a similar vibe",
+					Type:           "track",
+					ReasonCode:     "seed_similarity",
+					SeedTrackTitle: seedTrack.Title,
+					SeedArtistName: artistName,
+					Items:          similar,
+					SeedTrack:      &seedTrack,
 				})
+				addedSeeds++
 			}
 		}
 	}
 
 	// 6. Popular in your genres
+	var topGenre string
 	if genres, err := h.repo.GetTopGenres(ctx, userID, 5); err == nil && len(genres) > 0 {
+		topGenre = genres[0]
 		if genreTracks, err := h.repo.GetTracksFromGenres(ctx, genres, 10); err == nil && len(genreTracks) > 0 {
-			genreTracks = dedupeTracks(DiversifyByArtist(genreTracks, 2, 10), seen)
+			genreTracks = dedupeTracks(DiversifyByArtist(genreTracks, 2, 10), shownInPrimaryShelves)
 			if len(genreTracks) > 0 {
-				sections = append(sections, HomeFeedSection{
-					ID: "your_genres", Title: "Popular in your genres",
-					Type: "track", Items: genreTracks,
+				middleSections = append(middleSections, HomeFeedSection{
+					ID:         "your_genres",
+					Title:      "Popular in your genres",
+					TitleFa:    "محبوب در سبک\u200cهای تو",
+					Subtitle:   "Favorites across your sound",
+					Type:       "track",
+					ReasonCode: "top_genres",
+					Items:      genreTracks,
 				})
 			}
 		}
 	}
 
-	if sections == nil {
-		sections = []HomeFeedSection{}
+	// 7. Taste breaker — exploration shelf outside user's top-1 genre
+	var tasteBreakerCandidates []TrackItem
+	for _, pool := range [][]TrackItem{rawPopular, rawForYou} {
+		for _, t := range pool {
+			if _, used := shownInPrimaryShelves[t.ID]; used {
+				continue
+			}
+			if isOutsideTopGenre(t, topGenre) {
+				tasteBreakerCandidates = append(tasteBreakerCandidates, t)
+			}
+		}
 	}
+	if len(tasteBreakerCandidates) < 4 {
+		if best, err := h.repo.GetBestTracks(ctx, 20); err == nil {
+			for _, t := range best {
+				if _, used := shownInPrimaryShelves[t.ID]; used {
+					continue
+				}
+				if isOutsideTopGenre(t, topGenre) {
+					tasteBreakerCandidates = append(tasteBreakerCandidates, t)
+				}
+			}
+		}
+	}
+	if len(tasteBreakerCandidates) > 0 {
+		tasteBreaker := dedupeTracks(DiversifyByArtist(tasteBreakerCandidates, 2, 10), shownInPrimaryShelves)
+		if len(tasteBreaker) > 0 {
+			middleSections = append(middleSections, HomeFeedSection{
+				ID:         "taste_breaker",
+				Title:      "Step Outside Your Usual",
+				TitleFa:    "کشف تازه بیرون از عادت",
+				Subtitle:   "Fresh picks beyond your top genre",
+				Type:       "track",
+				ReasonCode: "taste_breaker",
+				Items:      tasteBreaker,
+			})
+		}
+	}
+
+	// Dynamically interleave middle shelves by time-bucket / refresh hash
+	if len(middleSections) > 1 {
+		shift := int((rotHash >> 8) % uint64(len(middleSections)))
+		rotated := make([]HomeFeedSection, len(middleSections))
+		for i := range middleSections {
+			rotated[i] = middleSections[(i+shift)%len(middleSections)]
+		}
+		middleSections = rotated
+	}
+
+	sections := make([]HomeFeedSection, 0, len(middleSections)+2)
+	if recentSection != nil {
+		sections = append(sections, *recentSection)
+	}
+	if forYouSection != nil {
+		sections = append(sections, *forYouSection)
+	}
+	sections = append(sections, middleSections...)
 
 	return &HomeFeedResponse{Sections: sections}, nil
 }

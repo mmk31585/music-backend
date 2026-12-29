@@ -81,7 +81,7 @@ func (r *Repository) BulkGetCounts(ctx context.Context, targetIDs []string, targ
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	result := make(map[string]int)
 	for rows.Next() {

@@ -88,8 +88,8 @@ func (s *Service) RevokeDevice(ctx context.Context, userID, deviceID string) err
 	}
 
 	// Mark offline in presence and DB.
-	s.presence.Remove(ctx, userID, deviceID)
-	s.repo.SetDeviceOnline(ctx, deviceID, false)
+	_ = s.presence.Remove(ctx, userID, deviceID)
+	_ = s.repo.SetDeviceOnline(ctx, deviceID, false)
 
 	return nil
 }
@@ -101,7 +101,7 @@ func (s *Service) RevokeAllDevices(ctx context.Context, userID, currentDeviceID 
 	}
 
 	// Mark all offline for user except current.
-	s.repo.MarkAllDevicesOfflineForUser(ctx, userID)
+	_ = s.repo.MarkAllDevicesOfflineForUser(ctx, userID)
 
 	return RevokeAllDevicesResponse{Revoked: int(count)}, nil
 }

@@ -44,7 +44,7 @@ func (p *LocalProvider) Search(ctx context.Context, q SearchQuery) ([]Result, er
 	if err != nil {
 		return nil, fmt.Errorf("local search: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var results []Result
 	for rows.Next() {

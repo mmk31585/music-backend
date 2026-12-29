@@ -67,7 +67,7 @@ func (c *deezerClient) SearchArtistImage(ctx context.Context, name string) (stri
 	if err != nil {
 		return "", fmt.Errorf("deezer request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("deezer: status %d", resp.StatusCode)
@@ -121,7 +121,7 @@ func (c *deezerClient) SearchAlbumCover(ctx context.Context, albumTitle, artistN
 	if err != nil {
 		return "", fmt.Errorf("deezer album request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("deezer album: status %d", resp.StatusCode)

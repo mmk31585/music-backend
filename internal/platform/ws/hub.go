@@ -28,7 +28,6 @@ type Client struct {
 	Conn   *websocket.Conn
 	Hub    *Hub
 	Send   chan []byte
-	mu     sync.Mutex
 }
 
 type Subscription struct {
@@ -107,7 +106,7 @@ func (h *Hub) StartRedisSubscriber(ctx context.Context) {
 		return
 	}
 	pubsub := h.redisClient.Subscribe(ctx, redisBroadcastChannel)
-	defer pubsub.Close()
+	defer func() { _ = pubsub.Close() }()
 
 	go func() {
 		for {
@@ -383,7 +382,7 @@ func (h *Hub) CloseClientForUser(userID uuid.UUID) {
 	h.mu.RUnlock()
 	if ok {
 		close(oldClient.Send)
-		oldClient.Conn.Close()
+		_ = oldClient.Conn.Close()
 	}
 }
 
@@ -433,7 +432,7 @@ func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request, userID uui
 		}
 		close(oldClient.Send)
 		h.mu.Unlock()
-		oldClient.Conn.Close()
+		_ = oldClient.Conn.Close()
 		h.logger.Info("ws replaced previous connection",
 			zap.String("user_id", userID.String()),
 		)
@@ -457,13 +456,13 @@ func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request, userID uui
 func (c *Client) readPump() {
 	defer func() {
 		c.Hub.unregister <- c
-		c.Conn.Close()
+		_ = c.Conn.Close()
 	}()
 
 	c.Conn.SetReadLimit(4096)
-	c.Conn.SetReadDeadline(time.Now().Add(60 * time.Second))
+	_ = c.Conn.SetReadDeadline(time.Now().Add(60 * time.Second))
 	c.Conn.SetPongHandler(func(string) error {
-		c.Conn.SetReadDeadline(time.Now().Add(60 * time.Second))
+		_ = c.Conn.SetReadDeadline(time.Now().Add(60 * time.Second))
 		return nil
 	})
 
@@ -505,23 +504,23 @@ func (c *Client) writePump() {
 	ticker := time.NewTicker(30 * time.Second)
 	defer func() {
 		ticker.Stop()
-		c.Conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, "shutdown"))
-		c.Conn.Close()
+		_ = c.Conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, "shutdown"))
+		_ = c.Conn.Close()
 	}()
 
 	for {
 		select {
 		case message, ok := <-c.Send:
 			if !ok {
-				c.Conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, "hub shutting down"))
+				_ = c.Conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, "hub shutting down"))
 				return
 			}
-			c.Conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			_ = c.Conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 			if err := c.Conn.WriteMessage(websocket.TextMessage, message); err != nil {
 				return
 			}
 		case <-ticker.C:
-			c.Conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			_ = c.Conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 			if err := c.Conn.WriteMessage(websocket.PingMessage, nil); err != nil {
 				return
 			}

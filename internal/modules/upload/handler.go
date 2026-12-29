@@ -107,7 +107,7 @@ func (h *Handler) UploadDraftFile(c *gin.Context) error {
 	if err != nil {
 		return apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "no audio file provided in 'audio' field", err)
 	}
-	defer audioFile.Close()
+	defer func() { _ = audioFile.Close() }()
 
 	buf := make([]byte, 512)
 	if _, err := io.ReadFull(audioFile, buf); err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
@@ -147,7 +147,7 @@ func (h *Handler) UploadDraftFile(c *gin.Context) error {
 	var coverWidth, coverHeight *int
 
 	if coverFile, coverHeader, err := c.Request.FormFile("cover"); err == nil {
-		defer coverFile.Close()
+		defer func() { _ = coverFile.Close() }()
 
 		if coverHeader.Size > maxCoverSize {
 			return apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "cover image too large; max 10 MB", nil)

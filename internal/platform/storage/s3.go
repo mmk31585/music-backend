@@ -68,7 +68,7 @@ func NewS3Storage(ctx context.Context, cfg S3Config) (*S3Storage, error) {
 	// instead of hanging on the IMDS endpoint. Our OIDC provider (or static keys)
 	// fully replaces the default chain.
 	_ = os.Setenv("AWS_EC2_METADATA_DISABLED", "true")
-	defer os.Unsetenv("AWS_EC2_METADATA_DISABLED")
+	defer func() { _ = os.Unsetenv("AWS_EC2_METADATA_DISABLED") }()
 
 	loadOptions := []func(*awsconfig.LoadOptions) error{
 		awsconfig.WithRegion(cfg.Region),
@@ -229,11 +229,7 @@ func isS3NotFound(err error) bool {
 	}
 
 	var noSuchKey *types.NoSuchKey
-	if errors.As(err, &noSuchKey) {
-		return true
-	}
-
-	return false
+	return errors.As(err, &noSuchKey)
 }
 
 // Stat returns metadata for an S3 object. It returns ErrNotFound when the
@@ -302,7 +298,7 @@ func (s *S3Storage) Get(ctx context.Context, key string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer result.Body.Close()
+	defer func() { _ = result.Body.Close() }()
 
 	return io.ReadAll(result.Body)
 }

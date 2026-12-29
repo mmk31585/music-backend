@@ -3,7 +3,6 @@ package finalization
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -503,7 +502,7 @@ func (s *Service) generateUniqueSlug(ctx context.Context, tx *sqlx.Tx, artistID 
 	if err != nil {
 		return "", err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	existing := make(map[string]bool)
 	for rows.Next() {
@@ -760,35 +759,6 @@ func (s *Service) ensureGenresTx(ctx context.Context, tx *sqlx.Tx, names []strin
 	return ids, nil
 }
 
-func (s *Service) ensureGenreTx(ctx context.Context, tx *sqlx.Tx, name string) (uuid.UUID, error) {
-	name = strings.TrimSpace(name)
-	slug := genreSlug(name)
-
-	var id uuid.UUID
-	err := tx.GetContext(ctx, &id, `SELECT id FROM genres WHERE slug = $1 OR name = $2 LIMIT 1`, slug, name)
-	if err == nil {
-		return id, nil
-	}
-	if err != sql.ErrNoRows {
-		return uuid.Nil, err
-	}
-
-	err = tx.GetContext(ctx, &id, `
-		INSERT INTO genres (id, name, slug)
-		VALUES ($1, $2, $3)
-		ON CONFLICT DO NOTHING
-		RETURNING id
-	`, uuid.New(), name, slug)
-	if err == sql.ErrNoRows {
-		// Concurrent insert or name/slug conflict: re-fetch existing row
-		err = tx.GetContext(ctx, &id, `SELECT id FROM genres WHERE slug = $1 OR name = $2 LIMIT 1`, slug, name)
-	}
-	if err != nil {
-		return uuid.Nil, common.MapPGError(err)
-	}
-	return id, nil
-}
-
 func (s *Service) updateDraftResultTx(ctx context.Context, tx *sqlx.Tx, draftID string, artistID, albumID, trackID uuid.UUID) error {
 	var albumIDArg interface{}
 	if albumID != uuid.Nil {
@@ -885,8 +855,8 @@ func normalizeGenreName(s string) string {
 		return "Hip-Hop"
 	case "r&b", "rnb", "r & b", "rhythm and blues":
 		return "R&B"
-	case "هیپ هاپ", "هیپ‌هاپ":
-		return "هیپ‌هاپ"
+	case "هیپ هاپ", "هیپ\u200cهاپ":
+		return "هیپ\u200cهاپ"
 	default:
 		return s
 	}
@@ -1006,52 +976,6 @@ func looksLikeLRC(content string) bool {
 	return false
 }
 
-// plainToApproximateLRC converts plain text lyrics to approximate LRC format
-// by evenly distributing lines across the track duration.
-func plainToApproximateLRC(plain string, durationSeconds int) string {
-	lines := strings.Split(plain, "\n")
-	if len(lines) == 0 {
-		return ""
-	}
-
-	// Strip trailing empty lines
-	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
-		lines = lines[:len(lines)-1]
-	}
-	if len(lines) == 0 {
-		return ""
-	}
-
-	// Only count non-empty lines for timing, but keep all lines for structure
-	lineCount := 0
-	for _, line := range lines {
-		if strings.TrimSpace(line) != "" {
-			lineCount++
-		}
-	}
-	if lineCount == 0 {
-		return ""
-	}
-
-	interval := float64(durationSeconds) / float64(lineCount)
-	var b strings.Builder
-	lineIdx := 0
-	for _, line := range lines {
-		text := strings.TrimSpace(line)
-		if text == "" {
-			b.WriteString("\n")
-			continue
-		}
-		sec := float64(lineIdx) * interval
-		min := int(sec) / 60
-		s := int(sec) % 60
-		cs := int((sec - float64(int(sec))) * 100)
-		b.WriteString(fmt.Sprintf("[%02d:%02d.%02d]%s\n", min, s, cs, text))
-		lineIdx++
-	}
-	return b.String()
-}
-
 func (s *Service) isExternalURL(rawURL string) bool {
 	baseURL := s.getBaseURLPrefix(context.Background())
 	if baseURL == "" {
@@ -1094,7 +1018,7 @@ func (s *Service) rehostExternalImage(ctx context.Context, imageURL, draftID, en
 	if err != nil {
 		return "", fmt.Errorf("download: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("download returned status %d", resp.StatusCode)

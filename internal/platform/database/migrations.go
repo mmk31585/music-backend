@@ -35,7 +35,7 @@ func RunMigrations(databaseURL string) error {
 	if err != nil {
 		return fmt.Errorf("open migration db: %w", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	// Hold a Postgres advisory lock on a dedicated session so concurrent
 	// instances (e.g. serverless cold starts, multiple replicas) serialize
@@ -45,7 +45,7 @@ func RunMigrations(databaseURL string) error {
 	if err != nil {
 		return fmt.Errorf("acquire migration lock conn: %w", err)
 	}
-	defer lockConn.Close()
+	defer func() { _ = lockConn.Close() }()
 
 	if _, err := lockConn.ExecContext(ctx, "SELECT pg_advisory_lock($1)", migrationAdvisoryLockID); err != nil {
 		return fmt.Errorf("acquire migration advisory lock: %w", err)

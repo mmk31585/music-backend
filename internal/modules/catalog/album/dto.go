@@ -62,13 +62,7 @@ func AlbumToResponse(a *Album) *AlbumResponse {
 	}
 	artists := make([]AlbumArtistResponse, len(a.Artists))
 	for i, ar := range a.Artists {
-		artists[i] = AlbumArtistResponse{
-			ArtistID: ar.ArtistID,
-			Name:     ar.Name,
-			Slug:     ar.Slug,
-			Role:     ar.Role,
-			Position: ar.Position,
-		}
+		artists[i] = AlbumArtistResponse(ar)
 	}
 
 	var artistName *string
@@ -105,13 +99,7 @@ func AlbumListToResponse(items []Album) []AlbumResponse {
 func AlbumArtistListToResponse(items []AlbumArtist) []AlbumArtistResponse {
 	res := make([]AlbumArtistResponse, len(items))
 	for i, ar := range items {
-		res[i] = AlbumArtistResponse{
-			ArtistID: ar.ArtistID,
-			Name:     ar.Name,
-			Slug:     ar.Slug,
-			Role:     ar.Role,
-			Position: ar.Position,
-		}
+		res[i] = AlbumArtistResponse(ar)
 	}
 	return res
 }

@@ -131,7 +131,7 @@ func (p *Provider) sendOnce(ctx context.Context, phone, code, requestID string) 
 	if err != nil {
 		return sms.SendResult{}, p.classifyTransportError(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {

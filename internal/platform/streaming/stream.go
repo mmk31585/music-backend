@@ -196,7 +196,7 @@ func Serve(w http.ResponseWriter, r *http.Request, source Source, opts ServeOpts
 	}
 
 	seeker := NewRangeReadSeeker(source.Storage, source.Key, source.Info.Size, ctx)
-	defer seeker.Close()
+	defer func() { _ = seeker.Close() }()
 
 	contentType := opts.ContentType
 	if contentType == "" {

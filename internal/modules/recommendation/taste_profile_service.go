@@ -19,16 +19,30 @@ import (
 const (
 	debounceDuration  = 2 * time.Minute
 	debounceBatchSize = 2
+
+	minSeedTrackAffinity       = 1.8
+	trackAffinityLike          = 3.0
+	trackAffinityPlaylistAdd   = 2.5
+	trackAffinityPlayComplete  = 1.2
+	trackAffinityEarlySkip     = -1.5
+	followedArtistProfileBoost = 2.0
 )
 
 type TasteProfileService struct {
 	repo        TasteProfileRepository
 	historyRepo *history.Repository
 	mlClient    *SimilarityMLClient // optional; if nil, avg_tempo_preference won't be populated
+	recRepo     Repository          // optional; enriches recompute with likes & followed artists
 }
 
 func NewTasteProfileService(repo TasteProfileRepository, historyRepo *history.Repository, mlClient *SimilarityMLClient) *TasteProfileService {
 	return &TasteProfileService{repo: repo, historyRepo: historyRepo, mlClient: mlClient}
+}
+
+// SetRecommendationRepository attaches an optional recommendation Repository
+// so RecomputeProfile can incorporate explicit likes and followed artists.
+func (s *TasteProfileService) SetRecommendationRepository(recRepo Repository) {
+	s.recRepo = recRepo
 }
 
 // RecomputeProfile rebuilds the user's taste profile from recent signal
@@ -70,8 +84,10 @@ func (s *TasteProfileService) RecomputeProfile(ctx context.Context, userID strin
 	now := time.Now()
 	genreScores := make(map[string]float64)
 	artistScores := make(map[string]float64)
-	seenReplays := make(map[string]bool)
-	var positiveTrackIDs []string
+	trackAffinity := make(map[string]float64)
+	trackPlays := make(map[string]int)
+	trackLastPlayed := make(map[string]time.Time)
+	explicitLikedInRows := make(map[string]bool)
 
 	// Seed gentle onboarding genre prior so cold-start users retain onboarding identity.
 	if existing != nil {
@@ -84,15 +100,51 @@ func (s *TasteProfileService) RecomputeProfile(ctx context.Context, userID strin
 
 	const shortTermHalfLifeDays = 7.0
 	for _, row := range rows {
-		weight := signalBaseWeight(row.SignalType, row.IsExplicitLike)
-		if weight == 0 {
-			continue
-		}
-
 		daysAgo := now.Sub(row.PlayedAt).Hours() / 24
+		if daysAgo < 0 {
+			daysAgo = 0
+		}
 		longDecay := math.Exp(-math.Ln2 * daysAgo / ProfileDecayHalfLifeDays)
 		shortDecay := math.Exp(-math.Ln2 * daysAgo / shortTermHalfLifeDays)
 		decay := 0.65*longDecay + 0.35*shortDecay
+
+		// Accumulate per-track affinity to avoid pinning 1-off listens as seeds.
+		isLikeRow := row.IsExplicitLike || row.SignalType == "like" || row.SignalType == "favorite"
+		isPlaylistAdd := row.SignalType == "playlist_add" || row.SignalType == "save"
+		switch {
+		case isLikeRow:
+			explicitLikedInRows[row.TrackID] = true
+			trackAffinity[row.TrackID] += trackAffinityLike * math.Max(decay, 0.65)
+			if row.PlayedAt.After(trackLastPlayed[row.TrackID]) {
+				trackLastPlayed[row.TrackID] = row.PlayedAt
+			}
+		case isPlaylistAdd:
+			trackAffinity[row.TrackID] += trackAffinityPlaylistAdd * math.Max(decay, 0.75)
+			if row.PlayedAt.After(trackLastPlayed[row.TrackID]) {
+				trackLastPlayed[row.TrackID] = row.PlayedAt
+			}
+		case row.SignalType == "complete_positive" || row.SignalType == "replay_strong":
+			trackAffinity[row.TrackID] += trackAffinityPlayComplete * decay
+			trackPlays[row.TrackID]++
+			if row.PlayedAt.After(trackLastPlayed[row.TrackID]) {
+				trackLastPlayed[row.TrackID] = row.PlayedAt
+			}
+		case row.SignalType == "skip_negative":
+			trackAffinity[row.TrackID] += trackAffinityEarlySkip * decay
+		}
+
+		weight := signalBaseWeight(row.SignalType, row.IsExplicitLike)
+		if weight == 0 {
+			switch {
+			case isLikeRow:
+				weight = SignalWeightExplicitLike
+			case isPlaylistAdd:
+				weight = SignalWeightReplayStrong
+			default:
+				continue
+			}
+		}
+
 		effectiveWeight := weight * decay
 
 		if row.ArtistID != nil && *row.ArtistID != "" {
@@ -106,14 +158,29 @@ func (s *TasteProfileService) RecomputeProfile(ctx context.Context, userID strin
 				}
 			}
 		}
+	}
 
-		if weight > 0 && !seenReplays[row.TrackID] {
-			seenReplays[row.TrackID] = true
-			positiveTrackIDs = append(positiveTrackIDs, row.TrackID)
+	// Enrich with liked tracks and followed artists when recommendation repo is wired.
+	if s.recRepo != nil {
+		if likedIDs, err := s.recRepo.GetLikedTrackIDs(ctx, userID, 50); err == nil {
+			for _, id := range likedIDs {
+				if id == "" || explicitLikedInRows[id] {
+					continue
+				}
+				trackAffinity[id] += trackAffinityLike
+			}
+		}
+		if followedIDs, err := s.recRepo.GetFollowedArtistIDs(ctx, userID, 20); err == nil {
+			for _, aid := range followedIDs {
+				if aid == "" {
+					continue
+				}
+				artistScores[aid] += followedArtistProfileBoost
+			}
 		}
 	}
 
-	seedTrackIDs := uniqueFirstN(positiveTrackIDs, MaxSeedTracks)
+	seedTrackIDs := selectSeedTracks(trackAffinity, trackPlays, trackLastPlayed, MaxSeedTracks)
 
 	// Populate avg_tempo_preference from ml-service if available.
 	var avgTempo *float64
@@ -426,18 +493,81 @@ func topNByScore(scores map[string]float64, n int) []string {
 	return result
 }
 
-func uniqueFirstN(items []string, n int) []string {
-	seen := make(map[string]struct{})
-	var result []string
-	for _, item := range items {
-		if _, ok := seen[item]; ok {
+func selectSeedTracks(
+	trackAffinity map[string]float64,
+	trackPlays map[string]int,
+	trackLastPlayed map[string]time.Time,
+	maxSeeds int,
+) []string {
+	if maxSeeds <= 0 || len(trackAffinity) == 0 {
+		return []string{}
+	}
+
+	type seedCandidate struct {
+		id         string
+		affinity   float64
+		plays      int
+		lastPlayed time.Time
+	}
+
+	var high []seedCandidate
+	var fallback []seedCandidate
+	for id, aff := range trackAffinity {
+		if id == "" || aff <= 0 {
 			continue
 		}
-		seen[item] = struct{}{}
-		result = append(result, item)
-		if len(result) >= n {
-			break
+		cand := seedCandidate{
+			id:         id,
+			affinity:   aff,
+			plays:      trackPlays[id],
+			lastPlayed: trackLastPlayed[id],
+		}
+		if aff >= minSeedTrackAffinity {
+			high = append(high, cand)
+		} else {
+			fallback = append(fallback, cand)
 		}
 	}
+
+	sort.Slice(high, func(i, j int) bool {
+		if high[i].affinity != high[j].affinity {
+			return high[i].affinity > high[j].affinity
+		}
+		if high[i].plays != high[j].plays {
+			return high[i].plays > high[j].plays
+		}
+		if !high[i].lastPlayed.Equal(high[j].lastPlayed) {
+			return high[i].lastPlayed.After(high[j].lastPlayed)
+		}
+		return high[i].id < high[j].id
+	})
+
+	result := make([]string, 0, maxSeeds)
+	for _, c := range high {
+		result = append(result, c.id)
+		if len(result) >= maxSeeds {
+			return result
+		}
+	}
+
+	// Only fall back to recent positive completions when fewer than 2 high-affinity seeds exist.
+	if len(high) < 2 && len(fallback) > 0 {
+		sort.Slice(fallback, func(i, j int) bool {
+			if !fallback[i].lastPlayed.Equal(fallback[j].lastPlayed) {
+				return fallback[i].lastPlayed.After(fallback[j].lastPlayed)
+			}
+			if fallback[i].affinity != fallback[j].affinity {
+				return fallback[i].affinity > fallback[j].affinity
+			}
+			return fallback[i].id < fallback[j].id
+		})
+		for _, c := range fallback {
+			result = append(result, c.id)
+			if len(result) >= maxSeeds {
+				break
+			}
+		}
+	}
+
 	return result
 }

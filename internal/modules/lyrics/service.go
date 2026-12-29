@@ -212,12 +212,12 @@ func fetchLRCLib(ctx context.Context, trackName, artistName string, duration int
 				if resp.StatusCode == http.StatusOK {
 					var result lrclibResult
 					if json.NewDecoder(resp.Body).Decode(&result) == nil {
-						resp.Body.Close()
+						_ = resp.Body.Close()
 						return &result, nil
 					}
-					resp.Body.Close()
+					_ = resp.Body.Close()
 				} else {
-					resp.Body.Close()
+					_ = resp.Body.Close()
 				}
 			}
 		}
@@ -244,7 +244,7 @@ func fetchLRCLib(ctx context.Context, trackName, artistName string, duration int
 	if err != nil {
 		return nil, nil // silent fallback
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, nil

@@ -96,7 +96,7 @@ func (p *SpotifyProvider) getToken(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var tr spotifyTokenResponse
 	if err := json.NewDecoder(resp.Body).Decode(&tr); err != nil {
@@ -132,7 +132,7 @@ func (p *SpotifyProvider) Search(ctx context.Context, q SearchQuery) ([]Result, 
 	if err != nil {
 		return nil, fmt.Errorf("spotify search: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("spotify: status %d", resp.StatusCode)

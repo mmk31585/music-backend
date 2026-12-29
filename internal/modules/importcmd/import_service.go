@@ -180,14 +180,14 @@ func (s *ImportService) importSync(ctx context.Context, url, userID string) (*Im
 
 	f, err := os.Open(localPath)
 	if err != nil {
-		os.Remove(localPath)
+		_ = os.Remove(localPath)
 		return nil, err
 	}
 
 	stat, err := f.Stat()
 	if err != nil {
-		f.Close()
-		os.Remove(localPath)
+		_ = f.Close()
+		_ = os.Remove(localPath)
 		return nil, err
 	}
 
@@ -201,8 +201,8 @@ func (s *ImportService) importSync(ctx context.Context, url, userID string) (*Im
 	}
 
 	result, err := s.ingestionSvc.Upload(ctx, f, header, userID)
-	f.Close()
-	os.Remove(localPath)
+	_ = f.Close()
+	_ = os.Remove(localPath)
 
 	if err != nil {
 		return nil, err

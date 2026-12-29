@@ -162,7 +162,7 @@ func (r *Repository) ListReports(ctx context.Context, filter ListReportsFilter) 
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	items := make([]Report, 0)
 	for rows.Next() {
@@ -212,7 +212,7 @@ func (r *Repository) GetTargetsByReportID(ctx context.Context, reportID string) 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	targets := make([]ReportTarget, 0)
 	for rows.Next() {
@@ -238,7 +238,7 @@ func (r *Repository) GetHistoryByReportID(ctx context.Context, reportID string) 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	history := make([]ReportStatusHistory, 0)
 	for rows.Next() {

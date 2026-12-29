@@ -680,6 +680,7 @@ func (c *Container) buildTasteProfile(a *App) {
 	tasteRepo := recommendation.NewTasteProfileRepository(c.SQLX)
 	mlClient := recommendation.NewSimilarityMLClient(a.Config.MLService)
 	c.TasteProfileService = recommendation.NewTasteProfileService(tasteRepo, c.HistoryService.GetRepo(), mlClient)
+	c.TasteProfileService.SetRecommendationRepository(recommendation.NewRepository(c.SQLX))
 	c.ProfileEventHandler = recommendation.NewProfileEventHandler(c.TasteProfileService, c.HistoryService)
 	c.OnboardingHandler = recommendation.NewOnboardingHandler(c.TasteProfileService)
 }

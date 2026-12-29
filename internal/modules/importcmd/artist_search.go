@@ -67,14 +67,6 @@ type mbRecording struct {
 	} `json:"releases"`
 }
 
-type mbArtistReleases struct {
-	Recordings []mbRecording `json:"recordings"`
-	Releases   []struct {
-		ID    string `json:"id"`
-		Title string `json:"title"`
-	} `json:"releases"`
-}
-
 // ── Public types ──────────────────────────────────────────────────
 
 type ArtistDiscography struct {
@@ -347,6 +339,7 @@ func (as *ArtistSearcher) searchDeezer(ctx context.Context, name string) (*Artis
 
 	// Collect results
 	albumGroups := make([]AlbumGroup, 0, len(albums))
+collectLoop:
 	for i := 0; i < len(albums); i++ {
 		select {
 		case res := <-resultCh:
@@ -362,7 +355,7 @@ func (as *ArtistSearcher) searchDeezer(ctx context.Context, name string) (*Artis
 			as.logger.Warn("deezer album track fetching cancelled",
 				zap.Duration("elapsed", time.Since(start)),
 			)
-			break
+			break collectLoop
 		}
 	}
 
@@ -390,7 +383,7 @@ func (as *ArtistSearcher) findDeezerArtist(ctx context.Context, name string) (*d
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("deezer: status %d", resp.StatusCode)
@@ -429,7 +422,7 @@ func (as *ArtistSearcher) getDeezerAlbums(ctx context.Context, artistID int) ([]
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("deezer albums: status %d", resp.StatusCode)
@@ -455,7 +448,7 @@ func (as *ArtistSearcher) getDeezerAlbumTracks(ctx context.Context, albumID int)
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("deezer tracks: status %d", resp.StatusCode)
@@ -606,7 +599,7 @@ func (as *ArtistSearcher) findMBArtist(ctx context.Context, name string) (*mbArt
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("musicbrainz: status %d", resp.StatusCode)
@@ -657,7 +650,7 @@ func (as *ArtistSearcher) getMBRecordings(ctx context.Context, artistID string) 
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("musicbrainz releases: status %d", resp.StatusCode)
@@ -727,7 +720,7 @@ func (as *ArtistSearcher) getCoverArtURL(ctx context.Context, releaseID string) 
 	if err != nil {
 		return ""
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode == http.StatusSeeOther || resp.StatusCode == http.StatusTemporaryRedirect || resp.StatusCode == http.StatusFound {
 		if loc := resp.Header.Get("Location"); loc != "" {
@@ -765,7 +758,7 @@ func (as *ArtistSearcher) searchiTunes(ctx context.Context, name string) (*Artis
 	if err != nil {
 		return nil, fmt.Errorf("itunes request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("itunes: status %d", resp.StatusCode)
@@ -827,7 +820,7 @@ func (as *ArtistSearcher) searchiTunes(ctx context.Context, name string) (*Artis
 	if err != nil {
 		return nil, fmt.Errorf("itunes lookup request: %w", err)
 	}
-	defer lookupResp.Body.Close()
+	defer func() { _ = lookupResp.Body.Close() }()
 
 	if lookupResp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("itunes lookup: status %d", lookupResp.StatusCode)
@@ -898,7 +891,7 @@ func (as *ArtistSearcher) getiTunesAlbumTracks(ctx context.Context, albumID int)
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("itunes tracks: status %d", resp.StatusCode)

@@ -110,7 +110,7 @@ func (r *Repository) ListByUser(ctx context.Context, userID string, limit, offse
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var items []Contribution
 	for rows.Next() {
@@ -157,7 +157,7 @@ func (r *Repository) ListPendingFiltered(ctx context.Context, contributionType, 
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	items := make([]Contribution, 0)
 	for rows.Next() {
@@ -206,7 +206,7 @@ func (r *Repository) ListByStatusFiltered(ctx context.Context, status, contribut
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var items []Contribution
 	for rows.Next() {
@@ -230,7 +230,7 @@ func (r *Repository) ListByTarget(ctx context.Context, targetType, targetID stri
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var items []Contribution
 	for rows.Next() {
@@ -254,7 +254,7 @@ func (r *Repository) Review(ctx context.Context, id, moderatorID string, action,
 	if err != nil {
 		return Contribution{}, fmt.Errorf("failed to begin tx: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	var currentStatus, contributionType string
 	err = tx.QueryRowContext(ctx, `SELECT status, contribution_type FROM contributions WHERE id = $1 FOR UPDATE`, id).Scan(&currentStatus, &contributionType)
@@ -323,7 +323,7 @@ func (r *Repository) GetHistory(ctx context.Context, contributionID string) ([]C
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var items []ContributionHistory
 	for rows.Next() {
@@ -348,7 +348,7 @@ func (r *Repository) GetContentVersions(ctx context.Context, targetType, targetI
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var items []ContentVersion
 	for rows.Next() {
@@ -385,7 +385,7 @@ func (r *Repository) GetLeaderboard(ctx context.Context, limit int) ([]Contribut
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var items []ContributorStats
 	rank := 1

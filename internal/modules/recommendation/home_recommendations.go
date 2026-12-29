@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"time"
 )
 
 type HomeRecommendationService struct {
@@ -17,6 +18,10 @@ func NewHomeRecommendationService(profileService *TasteProfileService, mlClient 
 }
 
 func (s *HomeRecommendationService) GetPersonalizedTracks(ctx context.Context, userID string, limit int) ([]TrackItem, error) {
+	return s.GetPersonalizedTracksWithOptions(ctx, userID, limit, HomeFeedOptions{})
+}
+
+func (s *HomeRecommendationService) GetPersonalizedTracksWithOptions(ctx context.Context, userID string, limit int, opts HomeFeedOptions) ([]TrackItem, error) {
 	profile, err := s.profileService.GetOrInitProfile(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("get profile: %w", err)
@@ -25,7 +30,12 @@ func (s *HomeRecommendationService) GetPersonalizedTracks(ctx context.Context, u
 	excludeIDs := s.collectExcludeIDs(ctx, userID)
 
 	if len(profile.SeedTrackIDs) > 0 {
-		return s.fromSeedTracks(ctx, profile.SeedTrackIDs, limit, excludeIDs)
+		seeds := profile.SeedTrackIDs
+		if len(seeds) > 1 {
+			_, rotHash := buildRotationHash(userID, opts, time.Now())
+			seeds = rotateStrings(seeds, int(rotHash%uint64(len(seeds))))
+		}
+		return s.fromSeedTracks(ctx, seeds, limit, excludeIDs)
 	}
 
 	if len(profile.OnboardingGenreIDs) > 0 {

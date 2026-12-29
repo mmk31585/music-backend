@@ -402,7 +402,7 @@ func (r *Repository) GetTrackCovers(ctx context.Context, trackIDs []uuid.UUID) (
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	result := make(map[uuid.UUID]*string, len(trackIDs))
 	for rows.Next() {

@@ -171,7 +171,7 @@ func (r *Repository) GetLyricsByTrackID(ctx context.Context, trackID string) ([]
 	if err != nil {
 		return nil, fmt.Errorf("failed to get lyrics by track id: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	lyricsList := make([]Lyrics, 0)
 	for rows.Next() {

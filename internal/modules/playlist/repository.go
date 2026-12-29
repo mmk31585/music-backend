@@ -168,7 +168,7 @@ func (r *Repository) ListPlaylistTracks(ctx context.Context, playlistID uuid.UUI
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	items := make([]PlaylistTrackItem, 0)
 	for rows.Next() {
@@ -216,7 +216,7 @@ func (r *Repository) ListPublicPlaylists(ctx context.Context) ([]PlaylistListIte
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	items := make([]PlaylistListItemResponse, 0)
 	for rows.Next() {
@@ -265,7 +265,7 @@ func (r *Repository) ListUserPlaylists(ctx context.Context, userID uuid.UUID) ([
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	items := make([]PlaylistListItemResponse, 0)
 	for rows.Next() {

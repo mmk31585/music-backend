@@ -65,7 +65,7 @@ func (s *Service) CreateDraft(ctx context.Context, userID string, req CreateUplo
 	// Publish event
 	if s.bus != nil {
 		uid, _ := uuid.Parse(userID)
-		s.bus.Publish(ctx, events.TrackUploadedEvent{
+		_ = s.bus.Publish(ctx, events.TrackUploadedEvent{
 			BaseEvent: events.NewBaseEvent(),
 			UserID:    uid,
 			DraftID:   created.ID,
@@ -129,7 +129,7 @@ func (s *Service) ReviewDraft(ctx context.Context, draftID string, reviewerID st
 	// Publish event for accepted uploads
 	if s.bus != nil && newStatus == "accepted" {
 		uid, _ := uuid.Parse(draft.UploadedBy)
-		s.bus.Publish(ctx, events.UploadPublishedEvent{
+		_ = s.bus.Publish(ctx, events.UploadPublishedEvent{
 			BaseEvent: events.NewBaseEvent(),
 			UserID:    uid,
 			DraftID:   draft.ID,

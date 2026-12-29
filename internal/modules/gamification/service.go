@@ -81,7 +81,7 @@ func (s *Service) AddXP(ctx context.Context, userID string, amount int, source s
 	}
 
 	if awarded {
-		s.repo.CheckAndAwardBadges(ctx, userID)
+		_, _ = s.repo.CheckAndAwardBadges(ctx, userID)
 	}
 
 	return newBalance, nil
@@ -105,7 +105,7 @@ func (s *Service) AddXPWithIdempotency(
 		return 0, false, err
 	}
 	if awarded {
-		s.repo.CheckAndAwardBadges(ctx, userID)
+		_, _ = s.repo.CheckAndAwardBadges(ctx, userID)
 	}
 	return newBalance, awarded, nil
 }
@@ -207,7 +207,7 @@ func (s *Service) CheckIn(ctx context.Context, userID string) (*CheckInResponse,
 
 	if awarded {
 		_ = s.IncrementChallengeProgress(ctx, userID, "login")
-		s.repo.CheckAndAwardBadges(ctx, userID)
+		_, _ = s.repo.CheckAndAwardBadges(ctx, userID)
 	}
 
 	level, _, _, _ := CalculateLevel(newBalance)

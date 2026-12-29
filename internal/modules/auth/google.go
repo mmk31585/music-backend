@@ -210,7 +210,7 @@ func (v *GoogleJWKSVerifier) refreshKeys(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("fetch google certs: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("google certs returned status %d", resp.StatusCode)

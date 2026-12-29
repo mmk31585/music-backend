@@ -38,10 +38,6 @@ type lfmTrack struct {
 	MBID string `json:"mbid"`
 }
 
-type lfmResults struct {
-	TrackMatches []lfmTrack `json:"trackmatches"`
-}
-
 type lfmResponse struct {
 	Results struct {
 		TrackMatches struct {
@@ -74,7 +70,7 @@ func (p *LastFMProvider) Search(ctx context.Context, q SearchQuery) ([]Result, e
 	if err != nil {
 		return nil, fmt.Errorf("lastfm: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("lastfm: status %d", resp.StatusCode)
@@ -89,7 +85,7 @@ func (p *LastFMProvider) Search(ctx context.Context, q SearchQuery) ([]Result, e
 	for _, t := range lr.Results.TrackMatches.Track {
 		duration := 0
 		if t.Duration != "" {
-			fmt.Sscanf(t.Duration, "%d", &duration)
+			_, _ = fmt.Sscanf(t.Duration, "%d", &duration)
 		}
 
 		thumbnail := ""

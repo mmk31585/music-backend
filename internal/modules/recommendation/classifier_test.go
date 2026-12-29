@@ -29,7 +29,7 @@ func TestClassifyGenreFamilies(t *testing.T) {
 		{name: "lo-fi", raw: "lo-fi", expected: []string{"electronic"}},
 		{name: "rock", raw: "alt-rock", expected: []string{"rock"}},
 		{name: "traditional persian", raw: "Persian Classical", expected: []string{"traditional_persian"}},
-		{name: "persian hip hop with zwnj", raw: "هیپ‌هاپ", expected: []string{"hip_hop_rap"}},
+		{name: "persian hip hop with zwnj", raw: "هیپ\u200cهاپ", expected: []string{"hip_hop_rap"}},
 		{name: "persian hip hop with space", raw: "هیپ هاپ", expected: []string{"hip_hop_rap"}},
 		{name: "persian pop", raw: "پاپ", expected: []string{"pop"}},
 		{name: "persian traditional", raw: "سنتی", expected: []string{"traditional_persian"}},
@@ -64,7 +64,7 @@ func TestExpandGenreSynonyms(t *testing.T) {
 		assert.Contains(t, expanded, "hip-hop")
 		assert.Contains(t, expanded, "rap")
 		assert.Contains(t, expanded, "pop rap")
-		assert.Contains(t, expanded, "هیپ‌هاپ")
+		assert.Contains(t, expanded, "هیپ\u200cهاپ")
 		assert.Contains(t, expanded, "رپ")
 	})
 

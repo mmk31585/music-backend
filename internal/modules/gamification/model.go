@@ -133,15 +133,15 @@ func DefaultMissionTemplates() []MissionTemplate {
 			Window:        "daily",
 		},
 		{
-			Title:         "دل‌بسته موسیقی",
-			Description:   "۳ آهنگ مورد علاقه‌ات را لایک کن",
+			Title:         "دل\u200cبسته موسیقی",
+			Description:   "۳ آهنگ مورد علاقه\u200cات را لایک کن",
 			ChallengeType: "likes",
 			TargetCount:   3,
 			XPReward:      35,
 			Window:        "daily",
 		},
 		{
-			Title:         "پخش‌کننده لحظه‌ها",
+			Title:         "پخش\u200cکننده لحظه\u200cها",
 			Description:   "۱ آهنگ را با دوستانت به اشتراک بگذار",
 			ChallengeType: "shares",
 			TargetCount:   1,
@@ -157,8 +157,8 @@ func DefaultMissionTemplates() []MissionTemplate {
 			Window:        "weekly",
 		},
 		{
-			Title:         "مجموعه‌دار لایک",
-			Description:   "۱۰ آهنگ این هفته را به علاقه‌مندی‌ها اضافه کن",
+			Title:         "مجموعه\u200cدار لایک",
+			Description:   "۱۰ آهنگ این هفته را به علاقه\u200cمندی\u200cها اضافه کن",
 			ChallengeType: "likes",
 			TargetCount:   10,
 			XPReward:      120,
@@ -276,16 +276,16 @@ func CalculateLevel(xp int64) (level int, title, titlePersian string, nextXP int
 		Title        string
 		TitlePersian string
 	}{
-		{1, 0, "Novice Listener", "شنونده تازه‌کار"},
+		{1, 0, "Novice Listener", "شنونده تازه\u200cکار"},
 		{2, 100, "Curious Ear", "گوش کنجکاو"},
 		{3, 520, "Melody Seeker", "جوینده ملودی"},
-		{4, 1600, "Rhythm Catcher", "ریتم‌گیر"},
+		{4, 1600, "Rhythm Catcher", "ریتم\u200cگیر"},
 		{5, 3900, "Harmony Lover", "عاشق هارمونی"},
 		{6, 8000, "Tone Explorer", "کاوشگر نغمه"},
 		{7, 14000, "Music Wanderer", "سرگردان موسیقی"},
-		{8, 22000, "Note Collector", "جمع‌آورنده نت"},
+		{8, 22000, "Note Collector", "جمع\u200cآورنده نت"},
 		{9, 33000, "Groove Master", "استاد گروو"},
-		{10, 48000, "Beat Connoisseur", "خبره ضرب‌آهنگ"},
+		{10, 48000, "Beat Connoisseur", "خبره ضرب\u200cآهنگ"},
 		{11, 66000, "Vocal Virtuoso", "استاد آواز"},
 		{12, 88000, "Lyric Sage", "فرزانه شعر"},
 		{13, 115000, "Dastgah Navigator", "راهبر دستگاه"},
@@ -294,7 +294,7 @@ func CalculateLevel(xp int64) (level int, title, titlePersian string, nextXP int
 		{16, 230000, "Melody Architect", "معمار ملودی"},
 		{17, 283000, "Music Scholar", "دانشور موسیقی"},
 		{18, 345000, "Sound Alchemist", "کیمیاگر صدا"},
-		{19, 417000, "Legendary Listener", "شنونده افسانه‌ای"},
+		{19, 417000, "Legendary Listener", "شنونده افسانه\u200cای"},
 		{20, 500000, "Persian Gem", "گوهر پارسی"},
 	}
 
@@ -307,5 +307,5 @@ func CalculateLevel(xp int64) (level int, title, titlePersian string, nextXP int
 			return l.Level, l.Title, l.TitlePersian, l.XPRequired
 		}
 	}
-	return 1, "Novice Listener", "شنونده تازه‌کار", levels[1].XPRequired
+	return 1, "Novice Listener", "شنونده تازه\u200cکار", levels[1].XPRequired
 }

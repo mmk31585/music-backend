@@ -2,11 +2,26 @@ package recommendation
 
 import (
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/mmk31585/music-backend/internal/platform/web"
 )
+
+func parseHomeFeedOptions(c *gin.Context) HomeFeedOptions {
+	var opts HomeFeedOptions
+	refreshRaw := strings.ToLower(strings.TrimSpace(c.Query("refresh")))
+	opts.Refresh = refreshRaw == "1" || refreshRaw == "true" || refreshRaw == "yes"
+	opts.Seed = strings.TrimSpace(c.Query("seed"))
+	if hourRaw := strings.TrimSpace(c.Query("hour")); hourRaw != "" {
+		if h, err := strconv.Atoi(hourRaw); err == nil && h >= 0 && h <= 23 {
+			opts.Hour = &h
+		}
+	}
+	return opts
+}
 
 func (h *Handler) HomeFeed(c *gin.Context) {
 	userID, ok := web.GetUserIDString(c)
@@ -15,7 +30,8 @@ func (h *Handler) HomeFeed(c *gin.Context) {
 		return
 	}
 
-	feed, err := h.homeFeedSvc.BuildFeed(c.Request.Context(), userID)
+	opts := parseHomeFeedOptions(c)
+	feed, err := h.homeFeedSvc.BuildFeedWithOptions(c.Request.Context(), userID, opts)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "failed to build home feed"})
 		return
