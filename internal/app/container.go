@@ -970,8 +970,9 @@ func (c *Container) buildImport() {
 
 	spotifyID := os.Getenv("SPOTIFY_CLIENT_ID")
 	spotifySecret := os.Getenv("SPOTIFY_CLIENT_SECRET")
-	if spotifyID != "" && spotifySecret != "" {
-		discoveryProviders = append(discoveryProviders, importsearch.NewSpotifyProvider(spotifyID, spotifySecret))
+	spotifyProvider := importsearch.NewSpotifyProvider(spotifyID, spotifySecret)
+	if spotifyProvider.IsConfigured() {
+		discoveryProviders = append(discoveryProviders, spotifyProvider)
 	}
 
 	discoveryProviders = append(discoveryProviders, importsearch.NewMusicBrainzProvider())
@@ -1007,6 +1008,13 @@ func (c *Container) buildImport() {
 	c.ImportArtistSearch = importcmd.NewArtistSearcher(zap.L())
 
 	c.ImportHandler = importcmd.NewHandler(c.ImportSvc, c.ImportArtistSearch)
+	c.ImportHandler.SetSpotifyMetadataImporter(
+		importcmd.NewSpotifyMetadataImporter(
+			zap.L(),
+			spotifyProvider,
+			importcmd.NewSQLSpotifyDraftStore(c.SQLX),
+		),
+	)
 }
 
 func (c *Container) subscribeEvents() {

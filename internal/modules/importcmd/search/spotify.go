@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,22 +13,53 @@ import (
 	"time"
 )
 
+const (
+	defaultSpotifyAuthURL    = "https://accounts.spotify.com/api/token"
+	defaultSpotifyAPIBaseURL = "https://api.spotify.com"
+	defaultSpotifyTimeout    = 10 * time.Second
+)
+
+// ErrSpotifyNotConfigured is returned when SPOTIFY_CLIENT_ID or SPOTIFY_CLIENT_SECRET is missing.
+var ErrSpotifyNotConfigured = errors.New("spotify client credentials not configured")
+
 type SpotifyProvider struct {
 	clientID     string
 	clientSecret string
+	authURL      string
+	apiBaseURL   string
 	httpClient   *http.Client
 
-	mu        sync.RWMutex
-	token     string
-	tokenTime time.Time
+	mu          sync.RWMutex
+	token       string
+	tokenExpiry time.Time
 }
 
 func NewSpotifyProvider(clientID, clientSecret string) *SpotifyProvider {
 	return &SpotifyProvider{
-		clientID:     clientID,
-		clientSecret: clientSecret,
-		httpClient:   &http.Client{Timeout: 10 * time.Second},
+		clientID:     strings.TrimSpace(clientID),
+		clientSecret: strings.TrimSpace(clientSecret),
+		authURL:      defaultSpotifyAuthURL,
+		apiBaseURL:   defaultSpotifyAPIBaseURL,
+		httpClient:   &http.Client{Timeout: defaultSpotifyTimeout},
 	}
+}
+
+func (p *SpotifyProvider) IsConfigured() bool {
+	return p != nil && p.clientID != "" && p.clientSecret != ""
+}
+
+func (p *SpotifyProvider) resolvedAuthURL() string {
+	if p.authURL != "" {
+		return p.authURL
+	}
+	return defaultSpotifyAuthURL
+}
+
+func (p *SpotifyProvider) resolvedAPIBaseURL() string {
+	if p.apiBaseURL != "" {
+		return strings.TrimRight(p.apiBaseURL, "/")
+	}
+	return defaultSpotifyAPIBaseURL
 }
 
 func (p *SpotifyProvider) Name() string { return "spotify" }
@@ -68,8 +100,12 @@ type spotifySearchResponse struct {
 }
 
 func (p *SpotifyProvider) getToken(ctx context.Context) (string, error) {
+	if !p.IsConfigured() {
+		return "", ErrSpotifyNotConfigured
+	}
+
 	p.mu.RLock()
-	if p.token != "" && time.Since(p.tokenTime) < 50*time.Minute {
+	if p.token != "" && time.Now().Before(p.tokenExpiry) {
 		t := p.token
 		p.mu.RUnlock()
 		return t, nil
@@ -79,13 +115,12 @@ func (p *SpotifyProvider) getToken(ctx context.Context) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	if p.token != "" && time.Since(p.tokenTime) < 50*time.Minute {
+	if p.token != "" && time.Now().Before(p.tokenExpiry) {
 		return p.token, nil
 	}
 
-	u := "https://accounts.spotify.com/api/token"
 	form := url.Values{"grant_type": {"client_credentials"}}.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, io.NopCloser(strings.NewReader(form)))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.resolvedAuthURL(), io.NopCloser(strings.NewReader(form)))
 	if err != nil {
 		return "", err
 	}
@@ -98,13 +133,27 @@ func (p *SpotifyProvider) getToken(ctx context.Context) (string, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("spotify token endpoint returned status %d", resp.StatusCode)
+	}
+
 	var tr spotifyTokenResponse
 	if err := json.NewDecoder(resp.Body).Decode(&tr); err != nil {
 		return "", err
 	}
+	if tr.AccessToken == "" {
+		return "", fmt.Errorf("spotify token endpoint returned empty access token")
+	}
+
+	ttl := 50 * time.Minute
+	if tr.ExpiresIn > 60 {
+		ttl = time.Duration(tr.ExpiresIn-60) * time.Second
+	} else if tr.ExpiresIn > 0 {
+		ttl = time.Duration(tr.ExpiresIn) * time.Second
+	}
 
 	p.token = tr.AccessToken
-	p.tokenTime = time.Now()
+	p.tokenExpiry = time.Now().Add(ttl)
 	return p.token, nil
 }
 
@@ -119,7 +168,10 @@ func (p *SpotifyProvider) Search(ctx context.Context, q SearchQuery) ([]Result, 
 		return nil, fmt.Errorf("spotify auth: %w", err)
 	}
 
-	u, _ := url.Parse("https://api.spotify.com/v1/search")
+	u, err := url.Parse(p.resolvedAPIBaseURL() + "/v1/search")
+	if err != nil {
+		return nil, fmt.Errorf("spotify search url: %w", err)
+	}
 	u.RawQuery = url.Values{"q": {query}, "type": {"track"}, "limit": {"10"}}.Encode()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)

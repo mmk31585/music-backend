@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"mime/multipart"
+	"net/http"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	appErr "github.com/mmk31585/music-backend/internal/common/errors"
 	"github.com/mmk31585/music-backend/internal/modules/importcmd/acquisition"
 	"github.com/mmk31585/music-backend/internal/modules/importcmd/search"
 	"github.com/mmk31585/music-backend/internal/modules/importcmd/worker"
@@ -83,7 +85,22 @@ func (s *ImportService) fallbackSearch(ctx context.Context, query string) ([]sea
 	return converted, nil
 }
 
+// ErrServerlessAudioImportUnsupported is returned when audio download import is requested on Vercel serverless.
+var ErrServerlessAudioImportUnsupported = appErr.New(
+	http.StatusNotImplemented,
+	"AUDIO_IMPORT_UNSUPPORTED_ON_SERVERLESS",
+	"audio download import is not supported on Vercel serverless; use POST /api/v1/admin/import/spotify-metadata for metadata-only import or run audio download jobs via the dedicated worker",
+	nil,
+)
+
+func isVercelServerless() bool {
+	return os.Getenv("VERCEL") == "1"
+}
+
 func (s *ImportService) Import(ctx context.Context, url, source, title, artist, album string, externalIDs map[string]string, userID string) (*ImportResponse, error) {
+	if isVercelServerless() {
+		return nil, ErrServerlessAudioImportUnsupported
+	}
 	if s.importWorker == nil {
 		return s.importSync(ctx, url, userID)
 	}
@@ -143,11 +160,9 @@ func (s *ImportService) Import(ctx context.Context, url, source, title, artist, 
 		UserID: userID,
 	}
 
-	// On serverless (Vercel) no background worker process runs, so queued
-	// jobs would never be picked up. Fall back to synchronous import so the
-	// user gets a result instead of a job stuck in "queued" forever.
-	if os.Getenv("VERCEL") == "1" {
-		return s.importSync(ctx, downloadURL, userID)
+	// On serverless (Vercel) no background worker process runs and yt-dlp is unavailable.
+	if isVercelServerless() {
+		return nil, ErrServerlessAudioImportUnsupported
 	}
 
 	if s.importWorker != nil {
@@ -169,6 +184,9 @@ func (s *ImportService) Import(ctx context.Context, url, source, title, artist, 
 }
 
 func (s *ImportService) importSync(ctx context.Context, url, userID string) (*ImportResponse, error) {
+	if isVercelServerless() {
+		return nil, ErrServerlessAudioImportUnsupported
+	}
 	if err := os.MkdirAll(s.downloadDir, 0755); err != nil {
 		return nil, err
 	}
@@ -227,6 +245,9 @@ func (s *ImportService) GetProgress(ctx context.Context, jobID string) (*worker.
 // ── Batch Import ─────────────────────────────────────────────────
 
 func (s *ImportService) BatchImport(ctx context.Context, items []BatchImportItem, userID string) (*BatchImportResponse, error) {
+	if isVercelServerless() {
+		return nil, ErrServerlessAudioImportUnsupported
+	}
 	batchID := uuid.New().String()
 	results := make([]BatchJobResult, 0, len(items))
 
@@ -292,20 +313,9 @@ func (s *ImportService) enqueueJob(ctx context.Context, title, artist, album, ur
 		UserID: userID,
 	}
 
-	// On serverless (Vercel) no background worker process runs.
-	if os.Getenv("VERCEL") == "1" {
-		resp, err := s.importSync(ctx, url, userID)
-		if err != nil {
-			return nil, err
-		}
-		return &ImportResponse{
-			JobID:    jobID,
-			DraftID:  resp.DraftID,
-			Title:    resp.Title,
-			Artist:   resp.Artist,
-			Duration: resp.Duration,
-			Message:  "track imported successfully",
-		}, nil
+	// On serverless (Vercel) no background worker process runs and yt-dlp is unavailable.
+	if isVercelServerless() {
+		return nil, ErrServerlessAudioImportUnsupported
 	}
 
 	if s.importWorker != nil {

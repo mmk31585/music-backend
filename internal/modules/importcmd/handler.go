@@ -1,6 +1,7 @@
 package importcmd
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -12,10 +13,15 @@ import (
 type Handler struct {
 	importSvc      *ImportService
 	artistSearcher *ArtistSearcher
+	spotifyMeta    *SpotifyMetadataImporter
 }
 
 func NewHandler(importSvc *ImportService, artistSearcher *ArtistSearcher) *Handler {
 	return &Handler{importSvc: importSvc, artistSearcher: artistSearcher}
+}
+
+func (h *Handler) SetSpotifyMetadataImporter(importer *SpotifyMetadataImporter) {
+	h.spotifyMeta = importer
 }
 
 func (h *Handler) Search(c *gin.Context) {
@@ -82,11 +88,53 @@ func (h *Handler) Import(c *gin.Context) {
 
 	resp, err := h.importSvc.Import(c.Request.Context(), req.URL, req.Source, req.Title, req.Artist, req.Album, req.ExternalIDs, userID)
 	if err != nil {
+		var ae *appErr.AppError
+		if errors.As(err, &ae) {
+			response.Error(c, ae)
+			return
+		}
 		response.Error(c, appErr.New(http.StatusInternalServerError, appErr.CodeInternal, "import failed: "+err.Error(), err))
 		return
 	}
 
 	response.Success(c, http.StatusCreated, "track import initiated", resp)
+}
+
+func (h *Handler) ImportSpotifyMetadata(c *gin.Context) {
+	var req SpotifyMetadataImportRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, appErr.New(http.StatusBadRequest, appErr.CodeBadRequest, "invalid request body: 'url' is required", err))
+		return
+	}
+
+	userID := getUserID(c)
+	if userID == "" {
+		response.Error(c, appErr.New(http.StatusUnauthorized, appErr.CodeUnauthorized, "user not authenticated", nil))
+		return
+	}
+
+	if h.spotifyMeta == nil {
+		response.Error(c, appErr.New(
+			http.StatusServiceUnavailable,
+			"SPOTIFY_NOT_CONFIGURED",
+			"Spotify credentials (SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET) are not configured",
+			nil,
+		))
+		return
+	}
+
+	resp, err := h.spotifyMeta.Import(c.Request.Context(), req.URL, req.Limit, userID)
+	if err != nil {
+		var ae *appErr.AppError
+		if errors.As(err, &ae) {
+			response.Error(c, ae)
+			return
+		}
+		response.Error(c, appErr.New(http.StatusInternalServerError, appErr.CodeInternal, "spotify metadata import failed: "+err.Error(), err))
+		return
+	}
+
+	response.Success(c, http.StatusOK, "spotify metadata import completed", resp)
 }
 
 func (h *Handler) GetProgress(c *gin.Context) {
@@ -172,6 +220,11 @@ func (h *Handler) BatchImport(c *gin.Context) {
 
 	resp, err := h.importSvc.BatchImport(c.Request.Context(), req.Tracks, userID)
 	if err != nil {
+		var ae *appErr.AppError
+		if errors.As(err, &ae) {
+			response.Error(c, ae)
+			return
+		}
 		response.Error(c, appErr.New(http.StatusInternalServerError, appErr.CodeInternal, "batch import failed: "+err.Error(), err))
 		return
 	}

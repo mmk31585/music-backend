@@ -10,6 +10,7 @@ func RegisterAdminRoutes(rg *gin.RouterGroup, h *Handler, authMW gin.HandlerFunc
 	{
 		admin.GET("/search", h.Search)
 		admin.POST("/import", h.Import)
+		admin.POST("/spotify-metadata", h.ImportSpotifyMetadata)
 
 		// Artist discography search
 		admin.GET("/artist", h.SearchArtist)
