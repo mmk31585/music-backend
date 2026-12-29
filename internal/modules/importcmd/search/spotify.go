@@ -14,9 +14,11 @@ import (
 )
 
 const (
-	defaultSpotifyAuthURL    = "https://accounts.spotify.com/api/token"
-	defaultSpotifyAPIBaseURL = "https://api.spotify.com"
-	defaultSpotifyTimeout    = 10 * time.Second
+	defaultSpotifyAuthURL      = "https://accounts.spotify.com/api/token"
+	defaultSpotifyAPIBaseURL   = "https://api.spotify.com"
+	defaultSpotifyEmbedBaseURL = "https://open.spotify.com"
+	defaultSpotifyTimeout      = 10 * time.Second
+	spotifyErrorBodyLimit      = 256
 )
 
 // ErrSpotifyNotConfigured is returned when SPOTIFY_CLIENT_ID or SPOTIFY_CLIENT_SECRET is missing.
@@ -27,6 +29,7 @@ type SpotifyProvider struct {
 	clientSecret string
 	authURL      string
 	apiBaseURL   string
+	embedBaseURL string
 	httpClient   *http.Client
 
 	mu          sync.RWMutex
@@ -40,6 +43,7 @@ func NewSpotifyProvider(clientID, clientSecret string) *SpotifyProvider {
 		clientSecret: strings.TrimSpace(clientSecret),
 		authURL:      defaultSpotifyAuthURL,
 		apiBaseURL:   defaultSpotifyAPIBaseURL,
+		embedBaseURL: defaultSpotifyEmbedBaseURL,
 		httpClient:   &http.Client{Timeout: defaultSpotifyTimeout},
 	}
 }
@@ -60,6 +64,80 @@ func (p *SpotifyProvider) resolvedAPIBaseURL() string {
 		return strings.TrimRight(p.apiBaseURL, "/")
 	}
 	return defaultSpotifyAPIBaseURL
+}
+
+func (p *SpotifyProvider) resolvedEmbedBaseURL() string {
+	if p.embedBaseURL != "" {
+		return strings.TrimRight(p.embedBaseURL, "/")
+	}
+	return defaultSpotifyEmbedBaseURL
+}
+
+type spotifyAPIError struct {
+	StatusCode int
+	Message    string
+}
+
+func (e *spotifyAPIError) Error() string {
+	if e.Message != "" {
+		return fmt.Sprintf("spotify api returned status %d: %s", e.StatusCode, e.Message)
+	}
+	return fmt.Sprintf("spotify api returned status %d", e.StatusCode)
+}
+
+func (e *spotifyAPIError) Unwrap() error {
+	if e.StatusCode == http.StatusNotFound {
+		return ErrSpotifyNotFound
+	}
+	return nil
+}
+
+func truncateSpotifyErrorSnippet(s string) string {
+	collapsed := strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
+	runes := []rune(collapsed)
+	if len(runes) > spotifyErrorBodyLimit {
+		return string(runes[:spotifyErrorBodyLimit])
+	}
+	return collapsed
+}
+
+func parseSpotifyAPIError(resp *http.Response) *spotifyAPIError {
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	msg := extractSpotifyErrorMessage(body)
+	return &spotifyAPIError{
+		StatusCode: resp.StatusCode,
+		Message:    msg,
+	}
+}
+
+func extractSpotifyErrorMessage(body []byte) string {
+	if len(body) == 0 {
+		return ""
+	}
+
+	var envelope struct {
+		Error            json.RawMessage `json:"error"`
+		ErrorDescription string          `json:"error_description"`
+	}
+	if err := json.Unmarshal(body, &envelope); err == nil {
+		if desc := strings.TrimSpace(envelope.ErrorDescription); desc != "" {
+			return truncateSpotifyErrorSnippet(desc)
+		}
+		if len(envelope.Error) > 0 {
+			var objErr struct {
+				Message string `json:"message"`
+			}
+			if err := json.Unmarshal(envelope.Error, &objErr); err == nil && strings.TrimSpace(objErr.Message) != "" {
+				return truncateSpotifyErrorSnippet(objErr.Message)
+			}
+			var strErr string
+			if err := json.Unmarshal(envelope.Error, &strErr); err == nil && strings.TrimSpace(strErr) != "" {
+				return truncateSpotifyErrorSnippet(strErr)
+			}
+		}
+	}
+
+	return truncateSpotifyErrorSnippet(string(body))
 }
 
 func (p *SpotifyProvider) Name() string { return "spotify" }
@@ -134,7 +212,11 @@ func (p *SpotifyProvider) getToken(ctx context.Context) (string, error) {
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("spotify token endpoint returned status %d", resp.StatusCode)
+		apiErr := parseSpotifyAPIError(resp)
+		if apiErr.Message != "" {
+			return "", fmt.Errorf("spotify token endpoint returned status %d: %s", apiErr.StatusCode, apiErr.Message)
+		}
+		return "", fmt.Errorf("spotify token endpoint returned status %d", apiErr.StatusCode)
 	}
 
 	var tr spotifyTokenResponse
@@ -187,7 +269,7 @@ func (p *SpotifyProvider) Search(ctx context.Context, q SearchQuery) ([]Result, 
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("spotify: status %d", resp.StatusCode)
+		return nil, parseSpotifyAPIError(resp)
 	}
 
 	var sr spotifySearchResponse
