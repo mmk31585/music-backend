@@ -1,0 +1,23 @@
+# Local Go build & runtime artifacts (keep docs/ for swaggo import)
+api
+worker
+bin/
+tmp/
+log/
+uploads/
+
+# Non-runtime tooling & docs
+.github/
+.githooks/
+.air.toml
+Makefile
+Dockerfile
+docker-compose.yml
+fly.toml
+AGENTS.md
+TODO.md
+spec.md
+
+# Environment files
+.env
+.env.*
