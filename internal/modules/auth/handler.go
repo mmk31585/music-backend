@@ -741,20 +741,36 @@ func (h *Handler) UpdateProfile(c *gin.Context) {
 // @Failure 404 {object} response.ErrorResponse
 // @Failure 500 {object} response.ErrorResponse
 // @Router /users/{id}/profile [get]
+type publicProfileWithStatsService interface {
+	GetPublicProfileResponse(ctx context.Context, id, viewerID string) (PublicProfileResponse, error)
+}
+
 func (h *Handler) GetPublicProfile(c *gin.Context) {
-	user, err := h.service.GetPublicProfile(c.Request.Context(), c.Param("id"))
+	targetID := c.Param("id")
+	if svc, ok := h.service.(publicProfileWithStatsService); ok {
+		profile, err := svc.GetPublicProfileResponse(c.Request.Context(), targetID, UserIDFromContext(c))
+		if err != nil {
+			response.Error(c, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "user not found", nil))
+			return
+		}
+		response.Success(c, http.StatusOK, "ok", profile)
+		return
+	}
+
+	user, err := h.service.GetPublicProfile(c.Request.Context(), targetID)
 	if err != nil {
 		response.Error(c, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "user not found", nil))
 		return
 	}
 
 	response.Success(c, http.StatusOK, "ok", PublicProfileResponse{
-		ID:        user.ID,
-		Username:  user.Username,
-		FullName:  user.DisplayName,
-		AvatarURL: user.AvatarURL,
-		CreatedAt: user.CreatedAt,
-		UpdatedAt: user.UpdatedAt,
+		ID:          user.ID,
+		Username:    user.Username,
+		DisplayName: user.DisplayName,
+		FullName:    user.DisplayName,
+		AvatarURL:   user.AvatarURL,
+		CreatedAt:   user.CreatedAt,
+		UpdatedAt:   user.UpdatedAt,
 	})
 }
 

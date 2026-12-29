@@ -3,6 +3,7 @@ package player
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -287,15 +288,31 @@ func (h *Handler) StreamCoverTrack(c *gin.Context) {
 		return
 	}
 
-	log.Debug("stream cover track: playback track resolved", zap.String("cover_url", derefString(track.CoverURL)))
+	log.Debug("stream cover track: playback track resolved",
+		zap.String("cover_url", derefString(track.CoverURL)),
+		zap.String("cover_key", derefString(track.CoverKey)),
+	)
 
-	if track.CoverURL == nil || *track.CoverURL == "" {
-		log.Debug("stream cover track: no cover URL")
+	coverSource := derefString(track.CoverKey)
+	if coverSource == "" {
+		coverSource = derefString(track.CoverURL)
+	}
+	if coverSource == "" {
+		log.Debug("stream cover track: no cover URL or key")
 		response.Error(c, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "track has no cover image", nil))
 		return
 	}
 
-	key, err := h.service.ResolveAudioStorageKey(*track.CoverURL)
+	// If cover is a non-presigned external URL (not a known storage object key),
+	// redirect directly so external album art renders without a 404.
+	if (strings.HasPrefix(coverSource, "https://") || strings.HasPrefix(coverSource, "http://")) &&
+		!platformstorage.IsPresignedURL(coverSource) &&
+		platformstorage.ExtractCoverObjectKey(coverSource) == "" {
+		c.Redirect(http.StatusFound, coverSource)
+		return
+	}
+
+	key, err := h.service.ResolveAudioStorageKey(coverSource)
 	if err != nil {
 		log.Debug("stream cover track: resolve storage key failed", zap.Error(err))
 		response.Error(c, err)

@@ -1,6 +1,7 @@
 package playlist
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -21,8 +22,34 @@ type UpdatePlaylistRequest struct {
 }
 
 type AddTrackRequest struct {
-	TrackID         uuid.UUID `json:"track_id" binding:"required"`
+	TrackID         uuid.UUID `json:"track_id"`
 	ExpectedVersion *int      `json:"expected_version,omitempty"`
+}
+
+// UnmarshalJSON accepts track_id, trackId, or id so Web and Android clients
+// can use either naming convention seamlessly.
+func (r *AddTrackRequest) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		TrackID         *uuid.UUID `json:"track_id"`
+		TrackIDCamel    *uuid.UUID `json:"trackId"`
+		ID              *uuid.UUID `json:"id"`
+		ExpectedVersion *int       `json:"expected_version"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	switch {
+	case raw.TrackID != nil && *raw.TrackID != uuid.Nil:
+		r.TrackID = *raw.TrackID
+	case raw.TrackIDCamel != nil && *raw.TrackIDCamel != uuid.Nil:
+		r.TrackID = *raw.TrackIDCamel
+	case raw.ID != nil && *raw.ID != uuid.Nil:
+		r.TrackID = *raw.ID
+	default:
+		r.TrackID = uuid.Nil
+	}
+	r.ExpectedVersion = raw.ExpectedVersion
+	return nil
 }
 
 type ReorderTrackRequest struct {
@@ -44,7 +71,7 @@ type PlaylistResponse struct {
 	Permissions     *PlaylistPermissions   `json:"permissions,omitempty"`
 	CreatedAt       time.Time              `json:"created_at"`
 	UpdatedAt       time.Time              `json:"updated_at"`
-	Tracks          []PlaylistTrackItem    `json:"tracks,omitempty"`
+	Tracks          []PlaylistTrackItem    `json:"tracks"`
 }
 
 type SetCollaborativeRequest struct {
@@ -64,6 +91,30 @@ type PlaylistListItemResponse struct {
 	UpdatedAt       time.Time `json:"updated_at"`
 }
 
+func normalizePlaylistTracks(tracks []PlaylistTrackItem) []PlaylistTrackItem {
+	if tracks == nil {
+		return []PlaylistTrackItem{}
+	}
+	out := make([]PlaylistTrackItem, len(tracks))
+	for i, t := range tracks {
+		if t.ID == uuid.Nil {
+			t.ID = t.TrackID
+		}
+		if t.TrackID == uuid.Nil {
+			t.TrackID = t.ID
+		}
+		if t.DurationSec == nil && t.DurationSeconds != nil {
+			v := *t.DurationSeconds
+			t.DurationSec = &v
+		} else if t.DurationSeconds == nil && t.DurationSec != nil {
+			v := *t.DurationSec
+			t.DurationSeconds = &v
+		}
+		out[i] = t
+	}
+	return out
+}
+
 func ToPlaylistResponse(p Playlist, tracks []PlaylistTrackItem) PlaylistResponse {
 	version := p.Version
 	if version <= 0 {
@@ -80,7 +131,7 @@ func ToPlaylistResponse(p Playlist, tracks []PlaylistTrackItem) PlaylistResponse
 		Version:         version,
 		CreatedAt:       p.CreatedAt,
 		UpdatedAt:       p.UpdatedAt,
-		Tracks:          tracks,
+		Tracks:          normalizePlaylistTracks(tracks),
 	}
 }
 

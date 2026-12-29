@@ -45,6 +45,18 @@ func (h *Handler) resolveItems(ctx context.Context, items []TrackItem) {
 	}
 }
 
+func (h *Handler) resolveRadioItems(ctx context.Context, items []RadioTrackItem) {
+	for i := range items {
+		if h.storage != nil {
+			items[i].CoverURL = platformstorage.ResolveCoverURLPtr(ctx, h.storage, nil, items[i].CoverURL)
+		}
+		if items[i].AudioURL != nil && platformstorage.IsPresignedURL(*items[i].AudioURL) {
+			streamPath := "/api/v1/player/tracks/" + items[i].ID + "/stream"
+			items[i].AudioURL = &streamPath
+		}
+	}
+}
+
 func (h *Handler) SetRadioService(rs *RadioService) {
 	h.radioService = rs
 }

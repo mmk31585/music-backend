@@ -12,6 +12,9 @@ var knownCoverPrefixes = []string{
 	"track-covers/",
 	"album-covers/",
 	"artist-images/",
+	"avatars/",
+	"user-avatars/",
+	"profile-images/",
 }
 
 // IsPresignedURL reports whether raw looks like a time-limited S3 presigned URL

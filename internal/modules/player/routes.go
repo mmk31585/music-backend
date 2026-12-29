@@ -9,7 +9,7 @@ func RegisterPublicRoutes(router *gin.RouterGroup, handler *Handler, authMW gin.
 	{
 		playerGroup.GET("/tracks/:id", handler.GetPlaybackTrack)
 		playerGroup.GET("/tracks/:id/stream", optionalAuthMW, handler.StreamTrack)
-		playerGroup.GET("/tracks/:id/cover", authMW, handler.StreamCoverTrack)
+		playerGroup.GET("/tracks/:id/cover", optionalAuthMW, handler.StreamCoverTrack)
 	}
 }
 

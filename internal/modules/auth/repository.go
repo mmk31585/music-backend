@@ -614,6 +614,85 @@ func (r *Repository) FindPublicUser(ctx context.Context, id string) (User, error
 	return r.scanUser(r.db.QueryRow(ctx, query, id))
 }
 
+// GetUserProfileStats returns follower/following/liked/playlist counts and the
+// user's active listening track (respecting the 10-minute freshness window and
+// public/followers/private visibility for viewerID).
+func (r *Repository) GetUserProfileStats(ctx context.Context, userID, viewerID string) (UserProfileStats, error) {
+	var stats UserProfileStats
+	var viewerArg any
+	if strings.TrimSpace(viewerID) != "" {
+		if _, err := uuid.Parse(viewerID); err == nil {
+			viewerArg = viewerID
+		}
+	}
+
+	err := r.db.QueryRow(ctx, `
+		SELECT
+			(SELECT COUNT(*) FROM user_follows WHERE followee_id = $1::uuid),
+			(SELECT COUNT(*) FROM user_follows WHERE follower_id = $1::uuid),
+			(SELECT COUNT(*) FROM liked_tracks WHERE user_id = $1::uuid),
+			(SELECT COUNT(*) FROM playlists WHERE user_id = $1::uuid AND ($2::uuid = $1::uuid OR is_public = TRUE))
+	`, userID, viewerArg).Scan(
+		&stats.FollowerCount,
+		&stats.FollowingCount,
+		&stats.LikedCount,
+		&stats.PlaylistCount,
+	)
+	if err != nil {
+		return UserProfileStats{}, err
+	}
+
+	// Best-effort lookup of currently playing track from user_music_status.
+	var ct CurrentTrackSummary
+	var updatedAt sql.NullTime
+	statusErr := r.db.QueryRow(ctx, `
+		SELECT
+			t.id::text,
+			t.title,
+			t.artist_id::text,
+			ar.name,
+			COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, '')),
+			COALESCE(NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')),
+			ums.updated_at
+		FROM user_music_status ums
+		JOIN tracks t ON t.id = ums.current_track_id
+		LEFT JOIN artists ar ON ar.id = t.artist_id
+		LEFT JOIN albums al ON al.id = t.album_id
+		WHERE ums.user_id = $1::uuid
+		  AND ums.current_track_id IS NOT NULL
+		  AND ums.updated_at >= NOW() - INTERVAL '10 minutes'
+		  AND (
+			$2::uuid = $1::uuid
+			OR ums.visibility = 'public'
+			OR (
+				ums.visibility = 'followers'
+				AND $2::uuid IS NOT NULL
+				AND EXISTS(
+					SELECT 1 FROM user_follows uf
+					WHERE uf.follower_id = $2::uuid AND uf.followee_id = $1::uuid
+				)
+			)
+		  )
+		LIMIT 1
+	`, userID, viewerArg).Scan(
+		&ct.ID,
+		&ct.Title,
+		&ct.ArtistID,
+		&ct.ArtistName,
+		&ct.CoverURL,
+		&ct.CoverKey,
+		&updatedAt,
+	)
+	if statusErr == nil && ct.ID != "" {
+		if updatedAt.Valid {
+			ct.UpdatedAt = updatedAt.Time
+		}
+		stats.CurrentTrack = &ct
+	}
+
+	return stats, nil
+}
+
 func (r *Repository) ListUsers(ctx context.Context, params ListUsersParams) ([]User, int, error) {
 	where := "WHERE 1=1"
 	args := make([]any, 0)

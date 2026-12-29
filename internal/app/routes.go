@@ -83,7 +83,7 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 	publicmedia.RegisterPublicRoutes(public, c.PublicMediaHandler, c.RDB)
 	dashboard.RegisterRoutes(api, c.DashboardHandler)
 	c.AuthHandler.WithOTPFlow(c.OTPFlow, trustedProxies(a.Config.Auth.TrustedProxies))
-	auth.RegisterRoutes(api, c.AuthHandler, c.AuthMW, c.AdminMW, c.RDB)
+	auth.RegisterRoutes(api, c.AuthHandler, c.AuthMW, c.AdminMW, c.RDB, c.OptionalAuthMW)
 
 	// Phone+OTP auth endpoints.
 	auth.RegisterOTPRoutes(api, c.AuthHandler, c.RDB)

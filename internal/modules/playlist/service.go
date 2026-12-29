@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/mmk31585/music-backend/internal/platform/events"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 
 	"github.com/google/uuid"
 )
@@ -35,9 +36,14 @@ type RepositoryInterface interface {
 	ListCollaborators(ctx context.Context, playlistID string) ([]CollaboratorResponse, error)
 }
 
+type enrichedTracksRepo interface {
+	ListPlaylistTracksForUser(ctx context.Context, playlistID uuid.UUID, userID *uuid.UUID) ([]PlaylistTrackItem, error)
+}
+
 type Service struct {
 	repo      RepositoryInterface
 	publisher events.Publisher
+	storage   platformstorage.Storage
 }
 
 func NewService(repo RepositoryInterface) *Service {
@@ -48,6 +54,38 @@ func NewService(repo RepositoryInterface) *Service {
 // emitted to the bus/outbox (analytics + notifications).
 func NewServiceWithPublisher(repo RepositoryInterface, publisher events.Publisher) *Service {
 	return &Service{repo: repo, publisher: publisher}
+}
+
+// SetStorage wires object storage so cover keys and legacy presigned URLs are
+// resolved into fresh loadable URLs at read time.
+func (s *Service) SetStorage(st platformstorage.Storage) {
+	s.storage = st
+}
+
+func (s *Service) resolvePlaylistTracks(ctx context.Context, tracks []PlaylistTrackItem) []PlaylistTrackItem {
+	for i := range tracks {
+		if tracks[i].ID == uuid.Nil {
+			tracks[i].ID = tracks[i].TrackID
+		}
+		if tracks[i].TrackID == uuid.Nil {
+			tracks[i].TrackID = tracks[i].ID
+		}
+		if tracks[i].DurationSec == nil && tracks[i].DurationSeconds != nil {
+			v := *tracks[i].DurationSeconds
+			tracks[i].DurationSec = &v
+		} else if tracks[i].DurationSeconds == nil && tracks[i].DurationSec != nil {
+			v := *tracks[i].DurationSec
+			tracks[i].DurationSeconds = &v
+		}
+		if s.storage != nil {
+			tracks[i].CoverURL = platformstorage.ResolveCoverURLPtr(ctx, s.storage, tracks[i].CoverKey, tracks[i].CoverURL)
+		}
+		if tracks[i].AudioURL != nil && platformstorage.IsPresignedURL(*tracks[i].AudioURL) {
+			streamPath := "/api/v1/player/tracks/" + tracks[i].TrackID.String() + "/stream"
+			tracks[i].AudioURL = &streamPath
+		}
+	}
+	return tracks
 }
 
 func (s *Service) CreatePlaylist(ctx context.Context, req CreatePlaylistRequest, userID uuid.UUID) (Playlist, error) {
@@ -119,15 +157,22 @@ func (s *Service) GetPlaylist(ctx context.Context, playlistID uuid.UUID, request
 		}
 	}
 
-	tracks, err := s.repo.ListPlaylistTracks(ctx, playlistID)
-	if cr, ok := s.repo.(CollabRepository); ok && err == nil {
-		if attributed, attrErr := cr.ListPlaylistTracksWithAttribution(ctx, playlistID); attrErr == nil {
-			tracks = attributed
-		}
+	var tracks []PlaylistTrackItem
+	if er, ok := s.repo.(enrichedTracksRepo); ok {
+		tracks, err = er.ListPlaylistTracksForUser(ctx, playlistID, requesterID)
+	} else if cr, ok := s.repo.(CollabRepository); ok {
+		tracks, err = cr.ListPlaylistTracksWithAttribution(ctx, playlistID)
+	} else {
+		tracks, err = s.repo.ListPlaylistTracks(ctx, playlistID)
 	}
 	if err != nil {
 		return Playlist{}, nil, err
 	}
+
+	if s.storage != nil {
+		p.CoverURL = platformstorage.ResolveCoverURLPtr(ctx, s.storage, nil, p.CoverURL)
+	}
+	tracks = s.resolvePlaylistTracks(ctx, tracks)
 
 	return p, tracks, nil
 }
@@ -471,5 +516,9 @@ func (s *Service) ListPlaylistTracks(ctx context.Context, playlistID string) ([]
 	if err != nil {
 		return nil, err
 	}
-	return s.repo.ListPlaylistTracks(ctx, pid)
+	tracks, err := s.repo.ListPlaylistTracks(ctx, pid)
+	if err != nil {
+		return nil, err
+	}
+	return s.resolvePlaylistTracks(ctx, tracks), nil
 }

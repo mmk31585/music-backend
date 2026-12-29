@@ -8,9 +8,12 @@ import (
 )
 
 type UserFollow struct {
-	FollowerID uuid.UUID `db:"follower_id" json:"follower_id"`
-	FolloweeID uuid.UUID `db:"followee_id" json:"followed_id"`
-	CreatedAt  time.Time `db:"created_at" json:"created_at"`
+	FollowerID  uuid.UUID `db:"follower_id" json:"follower_id"`
+	FolloweeID  uuid.UUID `db:"followee_id" json:"followed_id"`
+	Username    string    `db:"username" json:"username,omitempty"`
+	DisplayName string    `db:"display_name" json:"display_name,omitempty"`
+	AvatarURL   *string   `db:"avatar_url" json:"avatar_url,omitempty"`
+	CreatedAt   time.Time `db:"created_at" json:"created_at"`
 }
 
 type Activity struct {

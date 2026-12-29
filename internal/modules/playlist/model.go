@@ -59,15 +59,22 @@ type PlaylistTrack struct {
 }
 
 type PlaylistTrackItem struct {
+	ID              uuid.UUID  `json:"id"`
 	PlaylistTrackID uuid.UUID  `json:"playlist_track_id"`
 	TrackID         uuid.UUID  `json:"track_id"`
 	Position        int        `json:"position"`
 	Title           string     `json:"title"`
+	ArtistID        *uuid.UUID `json:"artist_id,omitempty"`
 	ArtistName      *string    `json:"artist_name,omitempty"`
+	AlbumID         *uuid.UUID `json:"album_id,omitempty"`
 	AlbumTitle      *string    `json:"album_title,omitempty"`
 	CoverURL        *string    `json:"cover_url,omitempty"`
+	CoverKey        *string    `json:"-"`
 	AudioURL        *string    `json:"audio_url,omitempty"`
 	DurationSeconds *int       `json:"duration_seconds,omitempty"`
+	DurationSec     *int       `json:"duration_sec,omitempty"`
+	Genre           *string    `json:"genre,omitempty"`
+	IsLiked         bool       `json:"is_liked"`
 	AddedBy         *uuid.UUID `json:"added_by,omitempty"`
 	AddedByUsername *string    `json:"added_by_username,omitempty"`
 }

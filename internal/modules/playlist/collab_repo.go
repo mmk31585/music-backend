@@ -29,6 +29,7 @@ var (
 type CollabRepository interface {
 	GetPlaylistVersion(ctx context.Context, playlistID uuid.UUID) (int, error)
 	ListPlaylistTracksWithAttribution(ctx context.Context, playlistID uuid.UUID) ([]PlaylistTrackItem, error)
+	ListPlaylistTracksForUser(ctx context.Context, playlistID uuid.UUID, userID *uuid.UUID) ([]PlaylistTrackItem, error)
 	GetMemberRoleAndStatus(ctx context.Context, playlistID, userID uuid.UUID) (role string, status string, err error)
 	SetCollaborativeWithAudit(ctx context.Context, playlistID, actorID uuid.UUID, collab bool) error
 	AddTrackVersioned(ctx context.Context, playlistID, trackID, actorID uuid.UUID, expectedVersion *int) (int, error)
@@ -167,17 +168,39 @@ func (r *Repository) GetPlaylistVersion(ctx context.Context, playlistID uuid.UUI
 }
 
 func (r *Repository) ListPlaylistTracksWithAttribution(ctx context.Context, playlistID uuid.UUID) ([]PlaylistTrackItem, error) {
+	return r.ListPlaylistTracksForUser(ctx, playlistID, nil)
+}
+
+func (r *Repository) ListPlaylistTracksForUser(ctx context.Context, playlistID uuid.UUID, userID *uuid.UUID) ([]PlaylistTrackItem, error) {
 	query := `
 		SELECT
 			pt.id,
 			pt.track_id,
 			pt.position,
 			t.title,
+			t.artist_id,
 			ar.name,
+			t.album_id,
 			al.title,
-			t.cover_url,
+			COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, '')) AS cover_url,
+			COALESCE(NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')) AS cover_key,
 			t.audio_url,
 			t.duration_seconds,
+			(
+				SELECT g.name
+				FROM track_genres tg
+				JOIN genres g ON g.id = tg.genre_id
+				WHERE tg.track_id = t.id
+				ORDER BY g.name ASC
+				LIMIT 1
+			) AS genre,
+			CASE
+				WHEN $2::uuid IS NOT NULL THEN EXISTS(
+					SELECT 1 FROM liked_tracks lt
+					WHERE lt.user_id = $2::uuid AND lt.track_id = t.id
+				)
+				ELSE FALSE
+			END AS is_liked,
 			pt.added_by,
 			u.username
 		FROM playlist_tracks pt
@@ -188,7 +211,11 @@ func (r *Repository) ListPlaylistTracksWithAttribution(ctx context.Context, play
 		WHERE pt.playlist_id = $1
 		ORDER BY pt.position ASC
 	`
-	rows, err := r.db.QueryContext(ctx, query, playlistID)
+	var uidArg any
+	if userID != nil && *userID != uuid.Nil {
+		uidArg = *userID
+	}
+	rows, err := r.db.QueryContext(ctx, query, playlistID, uidArg)
 	if err != nil {
 		return nil, err
 	}
@@ -202,16 +229,23 @@ func (r *Repository) ListPlaylistTracksWithAttribution(ctx context.Context, play
 			&item.TrackID,
 			&item.Position,
 			&item.Title,
+			&item.ArtistID,
 			&item.ArtistName,
+			&item.AlbumID,
 			&item.AlbumTitle,
 			&item.CoverURL,
+			&item.CoverKey,
 			&item.AudioURL,
 			&item.DurationSeconds,
+			&item.Genre,
+			&item.IsLiked,
 			&item.AddedBy,
 			&item.AddedByUsername,
 		); err != nil {
 			return nil, err
 		}
+		item.ID = item.TrackID
+		item.DurationSec = item.DurationSeconds
 		items = append(items, item)
 	}
 	return items, rows.Err()

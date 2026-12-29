@@ -310,6 +310,10 @@ func NewGoogleAuthServiceWithVerifier(
 	}
 }
 
+type googleProfileSyncRepo interface {
+	BackfillUserProfileFromGoogle(ctx context.Context, userID string, identity GoogleIdentity) (User, error)
+}
+
 func (s *GoogleAuthService) LoginWithGoogle(ctx context.Context, idToken, userAgent, ipAddress string) (*GoogleAuthResponse, error) {
 	if !s.configured || s.verify == nil {
 		return nil, apperrors.New(http.StatusServiceUnavailable, apperrors.CodeInternal, "Google login is not configured", nil)
@@ -344,6 +348,12 @@ func (s *GoogleAuthService) LoginWithGoogle(ctx context.Context, idToken, userAg
 					zap.L().Warn("failed to publish user.registered event for google signup", zap.Error(pubErr))
 				}
 			}
+		}
+	} else if syncRepo, ok := s.googleRepo.(googleProfileSyncRepo); ok {
+		// Backfill Google picture/name only when the user does not have a custom avatar
+		// or display name yet. Never overwrite existing custom profile fields.
+		if updated, uerr := syncRepo.BackfillUserProfileFromGoogle(ctx, user.ID, *identity); uerr == nil {
+			user = updated
 		}
 	}
 
@@ -526,6 +536,45 @@ func (r *Repository) CreateUserWithGoogle(ctx context.Context, identity GoogleId
 		return User{}, err
 	}
 	return user, nil
+}
+
+// BackfillUserProfileFromGoogle fills in missing avatar_url or placeholder
+// display_name from verified Google claims without overwriting custom values.
+func (r *Repository) BackfillUserProfileFromGoogle(ctx context.Context, userID string, identity GoogleIdentity) (User, error) {
+	pic := strings.TrimSpace(identity.Picture)
+	if !strings.HasPrefix(pic, "https://") && !strings.HasPrefix(pic, "http://") {
+		pic = ""
+	}
+	name := strings.TrimSpace(identity.Name)
+	if pic == "" && name == "" {
+		return r.FindUserByID(ctx, userID)
+	}
+
+	query := `
+		UPDATE users
+		SET
+			avatar_url = CASE
+				WHEN (avatar_url IS NULL OR BTRIM(avatar_url) = '') AND $2 <> '' THEN $2
+				ELSE avatar_url
+			END,
+			display_name = CASE
+				WHEN (display_name IS NULL OR BTRIM(display_name) = '' OR display_name = username) AND $3 <> '' THEN $3
+				ELSE display_name
+			END,
+			updated_at = NOW()
+		WHERE id = $1
+		  AND (
+			((avatar_url IS NULL OR BTRIM(avatar_url) = '') AND $2 <> '')
+			OR ((display_name IS NULL OR BTRIM(display_name) = '' OR display_name = username) AND $3 <> '')
+		  )
+		RETURNING id, email, username, display_name, password_hash, avatar_url, role, is_active,
+		          email_verified_at, phone, phone_verified_at, status, created_at, updated_at
+	`
+	updated, err := r.scanUser(r.db.QueryRow(ctx, query, userID, pic, name))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return r.FindUserByID(ctx, userID)
+	}
+	return updated, err
 }
 
 func (r *Repository) ListAuthProviders(ctx context.Context, userID string) ([]AuthProviderView, error) {

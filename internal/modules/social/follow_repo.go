@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 )
 
 // --- Follow ---
@@ -45,13 +46,20 @@ func (r *repository) GetFollowers(ctx context.Context, userID uuid.UUID, limit, 
 
 	var items []UserFollow
 	if err := r.db.SelectContext(ctx, &items, `
-		SELECT follower_id, followee_id, created_at
-		FROM user_follows
-		WHERE followee_id = $1
-		ORDER BY created_at DESC
+		SELECT uf.follower_id, uf.followee_id, uf.created_at,
+		       COALESCE(u.username, '') AS username,
+		       COALESCE(u.display_name, '') AS display_name,
+		       NULLIF(u.avatar_url, '') AS avatar_url
+		FROM user_follows uf
+		LEFT JOIN users u ON u.id = uf.follower_id
+		WHERE uf.followee_id = $1
+		ORDER BY uf.created_at DESC
 		LIMIT $2 OFFSET $3
 	`, userID, limit, offset); err != nil {
 		return nil, 0, err
+	}
+	for i := range items {
+		items[i].AvatarURL = platformstorage.ResolveCoverURLPtr(ctx, r.storage, nil, items[i].AvatarURL)
 	}
 
 	return items, total, nil
@@ -66,13 +74,20 @@ func (r *repository) GetFollowing(ctx context.Context, userID uuid.UUID, limit, 
 
 	var items []UserFollow
 	if err := r.db.SelectContext(ctx, &items, `
-		SELECT follower_id, followee_id, created_at
-		FROM user_follows
-		WHERE follower_id = $1
-		ORDER BY created_at DESC
+		SELECT uf.follower_id, uf.followee_id, uf.created_at,
+		       COALESCE(u.username, '') AS username,
+		       COALESCE(u.display_name, '') AS display_name,
+		       NULLIF(u.avatar_url, '') AS avatar_url
+		FROM user_follows uf
+		LEFT JOIN users u ON u.id = uf.followee_id
+		WHERE uf.follower_id = $1
+		ORDER BY uf.created_at DESC
 		LIMIT $2 OFFSET $3
 	`, userID, limit, offset); err != nil {
 		return nil, 0, err
+	}
+	for i := range items {
+		items[i].AvatarURL = platformstorage.ResolveCoverURLPtr(ctx, r.storage, nil, items[i].AvatarURL)
 	}
 
 	return items, total, nil

@@ -267,7 +267,7 @@ func (h *Handler) AddTrack(c *gin.Context) {
 	}
 
 	var req AddTrackRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := c.ShouldBindJSON(&req); err != nil || req.TrackID == uuid.Nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
 		return
 	}

@@ -8,8 +8,12 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFunc, adminMW gin.HandlerFunc, rdb *redis.Client) {
-	rg.GET("/users/:id/profile", handler.GetPublicProfile)
+func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFunc, adminMW gin.HandlerFunc, rdb *redis.Client, optionalAuthMW ...gin.HandlerFunc) {
+	if len(optionalAuthMW) > 0 && optionalAuthMW[0] != nil {
+		rg.GET("/users/:id/profile", optionalAuthMW[0], handler.GetPublicProfile)
+	} else {
+		rg.GET("/users/:id/profile", handler.GetPublicProfile)
+	}
 
 	authGroup := rg.Group("/auth")
 	{
@@ -31,6 +35,7 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFun
 	users := rg.Group("/users")
 	users.Use(authMW)
 	{
+		users.GET("/me", handler.Me)
 		users.PUT("/me/profile", handler.UpdateProfile)
 	}
 

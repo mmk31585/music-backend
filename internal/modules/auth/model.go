@@ -91,11 +91,36 @@ type ListUsersParams struct {
 	IsActive  *bool
 }
 
+type CurrentTrackSummary struct {
+	ID         string    `json:"id"`
+	Title      string    `json:"title"`
+	ArtistID   *string   `json:"artist_id,omitempty"`
+	ArtistName *string   `json:"artist_name,omitempty"`
+	CoverURL   *string   `json:"cover_url,omitempty"`
+	CoverKey   *string   `json:"-"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+type UserProfileStats struct {
+	FollowerCount  int                  `json:"follower_count"`
+	FollowingCount int                  `json:"following_count"`
+	LikedCount     int                  `json:"liked_count"`
+	PlaylistCount  int                  `json:"playlist_count"`
+	CurrentTrack   *CurrentTrackSummary `json:"current_track,omitempty"`
+}
+
 type AuthUser struct {
-	ID          string  `json:"id"`
-	Phone       string  `json:"phone"`
-	Username    string  `json:"username"`
-	DisplayName string  `json:"displayName,omitempty"`
-	AvatarURL   *string `json:"avatarUrl,omitempty"`
-	Role        string  `json:"role"`
+	ID             string               `json:"id"`
+	Phone          string               `json:"phone"`
+	Username       string               `json:"username"`
+	DisplayName    string               `json:"displayName,omitempty"`
+	DisplayNameSN  string               `json:"display_name,omitempty"`
+	AvatarURL      *string              `json:"avatarUrl,omitempty"`
+	AvatarURLSN    *string              `json:"avatar_url,omitempty"`
+	Role           string               `json:"role"`
+	FollowerCount  int                  `json:"follower_count"`
+	FollowingCount int                  `json:"following_count"`
+	LikedCount     int                  `json:"liked_count"`
+	PlaylistCount  int                  `json:"playlist_count"`
+	CurrentTrack   *CurrentTrackSummary `json:"current_track,omitempty"`
 }

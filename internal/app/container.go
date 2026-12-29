@@ -387,6 +387,7 @@ func (c *Container) buildAuth(a *App) {
 
 	authRepo := auth.NewRepository(a.DB)
 	c.AuthService = auth.NewServiceWithAudit(authRepo, tokenManager, c.Bus, a.Config.Auth.MaxActiveSessions, a.Config.Auth.RefreshReuseGraceSeconds, auditRecorder)
+	c.AuthService.SetStorage(c.Storage)
 	googleAuthSvc := auth.NewGoogleAuthService(c.AuthService, authRepo, authRepo, a.Config.Auth.GoogleWebClientID, c.Bus)
 	c.AuthHandler = auth.NewHandler(c.AuthService, a.Validator).WithGoogleAuth(googleAuthSvc)
 
@@ -631,6 +632,7 @@ func (c *Container) buildCovers(a *App) {
 func (c *Container) buildPlaylist() {
 	playlistRepo := playlist.NewRepository(c.SQLX)
 	c.PlaylistService = playlist.NewServiceWithPublisher(playlistRepo, c.Bus)
+	c.PlaylistService.SetStorage(c.Storage)
 	c.PlaylistHandler = playlist.NewHandler(c.PlaylistService)
 }
 

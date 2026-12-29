@@ -33,7 +33,17 @@ type AuthResponse struct {
 }
 
 type MeResponse struct {
-	User AuthUser `json:"user"`
+	User           AuthUser             `json:"user"`
+	ID             string               `json:"id,omitempty"`
+	Username       string               `json:"username,omitempty"`
+	DisplayName    string               `json:"display_name,omitempty"`
+	AvatarURL      *string              `json:"avatar_url,omitempty"`
+	Role           string               `json:"role,omitempty"`
+	FollowerCount  int                  `json:"follower_count"`
+	FollowingCount int                  `json:"following_count"`
+	LikedCount     int                  `json:"liked_count"`
+	PlaylistCount  int                  `json:"playlist_count"`
+	CurrentTrack   *CurrentTrackSummary `json:"current_track,omitempty"`
 }
 
 type AdminUserItem struct {
@@ -89,12 +99,18 @@ type RevokedSessionsResponse struct {
 }
 
 type PublicProfileResponse struct {
-	ID        string    `json:"id"`
-	Username  string    `json:"username"`
-	FullName  string    `json:"full_name"`
-	AvatarURL *string   `json:"avatar_url"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID             string               `json:"id"`
+	Username       string               `json:"username"`
+	DisplayName    string               `json:"display_name"`
+	FullName       string               `json:"full_name"`
+	AvatarURL      *string              `json:"avatar_url"`
+	FollowerCount  int                  `json:"follower_count"`
+	FollowingCount int                  `json:"following_count"`
+	LikedCount     int                  `json:"liked_count"`
+	PlaylistCount  int                  `json:"playlist_count"`
+	CurrentTrack   *CurrentTrackSummary `json:"current_track,omitempty"`
+	CreatedAt      time.Time            `json:"created_at"`
+	UpdatedAt      time.Time            `json:"updated_at"`
 }
 
 type LinkPhoneRequest struct {

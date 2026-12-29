@@ -36,6 +36,7 @@ func (h *Handler) StartRadio(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
 		return
 	}
+	h.resolveRadioItems(c.Request.Context(), tracks)
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -89,6 +90,7 @@ func (h *Handler) GetNextRadioBatch(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
 		return
 	}
+	h.resolveRadioItems(c.Request.Context(), tracks)
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,

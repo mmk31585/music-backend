@@ -10,20 +10,80 @@ import (
 
 	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
 	"github.com/mmk31585/music-backend/internal/platform/events"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"go.uber.org/zap"
 )
 
+type profileStatsRepo interface {
+	GetUserProfileStats(ctx context.Context, userID, viewerID string) (UserProfileStats, error)
+}
+
 type Service struct {
 	repo                RepositoryInterface
 	tokens              *TokenManager
 	publisher           events.Publisher
 	auditRecorder       AuditRecorder
+	storage             platformstorage.Storage
 	maxActiveSessions   int
 	refreshReuseSeconds int
 	inviteCode          string
+}
+
+// SetStorage wires object storage so avatar object keys and legacy presigned
+// URLs are resolved into fresh loadable URLs at read time.
+func (s *Service) SetStorage(st platformstorage.Storage) {
+	s.storage = st
+}
+
+// ResolveUserAvatar resolves an avatar value into a loadable URL (preset path,
+// non-expiring HTTP/HTTPS URL, or freshly presigned storage URL). Raw
+// un-presigned S3 object keys are never returned to clients.
+func (s *Service) ResolveUserAvatar(ctx context.Context, raw *string) *string {
+	return ResolveAvatarURL(ctx, s.storage, raw)
+}
+
+// ResolveAvatarURL turns a stored avatar reference into a client-loadable URL:
+//   - Preset paths (/assets/avatars/...) are kept verbatim.
+//   - Expiring presigned URLs are re-signed via storage when possible.
+//   - Raw S3 object keys are signed via storage; nil is returned if signing is
+//     unavailable or fails so raw keys never leak.
+//   - Non-expiring http/https URLs (e.g. Google profile pictures) pass through.
+func ResolveAvatarURL(ctx context.Context, st platformstorage.Storage, raw *string) *string {
+	if raw == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*raw)
+	if trimmed == "" {
+		return nil
+	}
+	if strings.HasPrefix(trimmed, "/assets/avatars/") && !strings.Contains(trimmed, "..") {
+		return &trimmed
+	}
+	if strings.HasPrefix(trimmed, "https://") || strings.HasPrefix(trimmed, "http://") {
+		if platformstorage.IsPresignedURL(trimmed) {
+			resolved := platformstorage.ResolveCoverURL(ctx, st, "", trimmed)
+			if resolved == "" {
+				return nil
+			}
+			return &resolved
+		}
+		return &trimmed
+	}
+	if strings.HasPrefix(trimmed, "/") {
+		return &trimmed
+	}
+	// Raw storage object key — never leak unsigned.
+	if st == nil {
+		return nil
+	}
+	signed, err := st.GetURL(ctx, trimmed)
+	if err != nil || strings.TrimSpace(signed) == "" {
+		return nil
+	}
+	return &signed
 }
 
 func NewService(repo RepositoryInterface, tokens *TokenManager) *Service {
@@ -311,7 +371,7 @@ func (s *Service) Refresh(ctx context.Context, req RefreshRequest, userAgent, ip
 	}
 
 	return AuthResponse{
-		User:         ToAuthUser(user),
+		User:         s.buildAuthUser(ctx, user, nil),
 		AccessToken:  accessToken,
 		RefreshToken: refreshToken,
 		TokenType:    "Bearer",
@@ -381,14 +441,59 @@ func (s *Service) ForgotPassword(ctx context.Context, email string) error {
 	return nil
 }
 
+func (s *Service) buildAuthUser(ctx context.Context, user User, stats *UserProfileStats) AuthUser {
+	user.AvatarURL = s.ResolveUserAvatar(ctx, user.AvatarURL)
+	authUser := ToAuthUser(user)
+	if stats != nil {
+		authUser.FollowerCount = stats.FollowerCount
+		authUser.FollowingCount = stats.FollowingCount
+		authUser.LikedCount = stats.LikedCount
+		authUser.PlaylistCount = stats.PlaylistCount
+		if stats.CurrentTrack != nil {
+			ct := *stats.CurrentTrack
+			if s.storage != nil {
+				ct.CoverURL = platformstorage.ResolveCoverURLPtr(ctx, s.storage, ct.CoverKey, ct.CoverURL)
+			}
+			authUser.CurrentTrack = &ct
+		}
+	}
+	return authUser
+}
+
+func (s *Service) fetchProfileStats(ctx context.Context, userID, viewerID string) UserProfileStats {
+	psr, ok := s.repo.(profileStatsRepo)
+	if !ok {
+		return UserProfileStats{}
+	}
+	stats, err := psr.GetUserProfileStats(ctx, userID, viewerID)
+	if err != nil {
+		zap.L().Warn("failed to fetch user profile stats", zap.String("user_id", userID), zap.Error(err))
+		return UserProfileStats{}
+	}
+	return stats
+}
+
 func (s *Service) Me(ctx context.Context, userID string) (MeResponse, error) {
 	user, err := s.repo.FindUserByID(ctx, userID)
 	if err != nil {
 		return MeResponse{}, err
 	}
 
+	stats := s.fetchProfileStats(ctx, userID, userID)
+	authUser := s.buildAuthUser(ctx, user, &stats)
+
 	return MeResponse{
-		User: ToAuthUser(user),
+		User:           authUser,
+		ID:             authUser.ID,
+		Username:       authUser.Username,
+		DisplayName:    authUser.DisplayName,
+		AvatarURL:      authUser.AvatarURL,
+		Role:           authUser.Role,
+		FollowerCount:  authUser.FollowerCount,
+		FollowingCount: authUser.FollowingCount,
+		LikedCount:     authUser.LikedCount,
+		PlaylistCount:  authUser.PlaylistCount,
+		CurrentTrack:   authUser.CurrentTrack,
 	}, nil
 }
 
@@ -648,7 +753,7 @@ func (s *Service) createAuthResponse(ctx context.Context, repo RepositoryInterfa
 	}
 
 	return AuthResponse{
-		User:         ToAuthUser(user),
+		User:         s.buildAuthUser(ctx, user, nil),
 		AccessToken:  accessToken,
 		RefreshToken: refreshToken,
 		TokenType:    "Bearer",
@@ -805,7 +910,39 @@ func (s *Service) GetPublicProfile(ctx context.Context, id string) (*User, error
 	if err != nil {
 		return nil, err
 	}
+	user.AvatarURL = s.ResolveUserAvatar(ctx, user.AvatarURL)
 	return &user, nil
+}
+
+func (s *Service) GetPublicProfileResponse(ctx context.Context, id, viewerID string) (PublicProfileResponse, error) {
+	user, err := s.repo.FindPublicUser(ctx, id)
+	if err != nil {
+		return PublicProfileResponse{}, err
+	}
+	stats := s.fetchProfileStats(ctx, id, viewerID)
+	avatarURL := s.ResolveUserAvatar(ctx, user.AvatarURL)
+	var currentTrack *CurrentTrackSummary
+	if stats.CurrentTrack != nil {
+		ct := *stats.CurrentTrack
+		if s.storage != nil {
+			ct.CoverURL = platformstorage.ResolveCoverURLPtr(ctx, s.storage, ct.CoverKey, ct.CoverURL)
+		}
+		currentTrack = &ct
+	}
+	return PublicProfileResponse{
+		ID:             user.ID,
+		Username:       user.Username,
+		DisplayName:    user.DisplayName,
+		FullName:       user.DisplayName,
+		AvatarURL:      avatarURL,
+		FollowerCount:  stats.FollowerCount,
+		FollowingCount: stats.FollowingCount,
+		LikedCount:     stats.LikedCount,
+		PlaylistCount:  stats.PlaylistCount,
+		CurrentTrack:   currentTrack,
+		CreatedAt:      user.CreatedAt,
+		UpdatedAt:      user.UpdatedAt,
+	}, nil
 }
 
 func (s *Service) AdminDeleteUser(ctx context.Context, id string) error {
@@ -840,11 +977,13 @@ func ToAuthUser(user User) AuthUser {
 		phone = *user.Phone
 	}
 	return AuthUser{
-		ID:          user.ID,
-		Phone:       phone,
-		Username:    user.Username,
-		DisplayName: user.DisplayName,
-		AvatarURL:   user.AvatarURL,
-		Role:        user.Role,
+		ID:            user.ID,
+		Phone:         phone,
+		Username:      user.Username,
+		DisplayName:   user.DisplayName,
+		DisplayNameSN: user.DisplayName,
+		AvatarURL:     user.AvatarURL,
+		AvatarURLSN:   user.AvatarURL,
+		Role:          user.Role,
 	}
 }

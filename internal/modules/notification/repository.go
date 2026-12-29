@@ -254,6 +254,8 @@ func (r *Repository) Delete(ctx context.Context, userID, notificationID string) 
 
 // NotifyArtistFollowersForTrack fans out a Persian "new_release" notification
 // to every follower of the track's artist(s) in a single SQL INSERT...SELECT.
+// Checks both artist_follows (follow module) and followed_artists (library module),
+// and matches both track_artists join rows and tracks.artist_id.
 func (r *Repository) NotifyArtistFollowersForTrack(ctx context.Context, trackID, trackTitle string) error {
 	if trackID == "" {
 		return nil
@@ -264,11 +266,18 @@ func (r *Repository) NotifyArtistFollowersForTrack(ctx context.Context, trackID,
 	}
 	_, err := r.db.ExecContext(ctx, `
 		INSERT INTO notifications (user_id, type, title, body, entity_type, entity_id, payload)
-		SELECT DISTINCT af.user_id, 'new_release', 'آهنگ جدید منتشر شد', $2, 'track', $1,
+		SELECT DISTINCT followers.user_id, 'new_release', 'آهنگ جدید منتشر شد', $2, 'track', $1,
 		       jsonb_build_object('trackId', $1, 'title', $3)
-		FROM artist_follows af
-		JOIN track_artists ta ON ta.artist_id = af.artist_id
-		WHERE ta.track_id = $1::uuid
+		FROM (
+			SELECT user_id, artist_id FROM artist_follows
+			UNION
+			SELECT user_id, artist_id FROM followed_artists
+		) followers
+		JOIN (
+			SELECT artist_id FROM track_artists WHERE track_id = $1::uuid
+			UNION
+			SELECT artist_id FROM tracks WHERE id = $1::uuid AND artist_id IS NOT NULL
+		) ta ON ta.artist_id = followers.artist_id
 	`, trackID, body, trackTitle)
 	return err
 }

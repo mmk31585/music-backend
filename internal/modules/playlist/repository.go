@@ -151,11 +151,22 @@ func (r *Repository) ListPlaylistTracks(ctx context.Context, playlistID uuid.UUI
 			pt.track_id,
 			pt.position,
 			t.title,
+			t.artist_id,
 			ar.name,
+			t.album_id,
 			al.title,
-			t.cover_url,
+			COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, '')) AS cover_url,
+			COALESCE(NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')) AS cover_key,
 			t.audio_url,
-			t.duration_seconds
+			t.duration_seconds,
+			(
+				SELECT g.name
+				FROM track_genres tg
+				JOIN genres g ON g.id = tg.genre_id
+				WHERE tg.track_id = t.id
+				ORDER BY g.name ASC
+				LIMIT 1
+			) AS genre
 		FROM playlist_tracks pt
 		JOIN tracks t ON t.id = pt.track_id
 		LEFT JOIN artists ar ON ar.id = t.artist_id
@@ -178,14 +189,20 @@ func (r *Repository) ListPlaylistTracks(ctx context.Context, playlistID uuid.UUI
 			&item.TrackID,
 			&item.Position,
 			&item.Title,
+			&item.ArtistID,
 			&item.ArtistName,
+			&item.AlbumID,
 			&item.AlbumTitle,
 			&item.CoverURL,
+			&item.CoverKey,
 			&item.AudioURL,
 			&item.DurationSeconds,
+			&item.Genre,
 		); err != nil {
 			return nil, err
 		}
+		item.ID = item.TrackID
+		item.DurationSec = item.DurationSeconds
 		items = append(items, item)
 	}
 
