@@ -211,3 +211,91 @@ func TestUpdateDraftCoverURL_MarshalsJSONSafely(t *testing.T) {
 		t.Fatalf("unmet expectations: %v", err)
 	}
 }
+
+func TestListDrafts_SortReview_WithSpotifyMetadataNulls(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+
+	sqlxDB := sqlx.NewDb(db, "pgx")
+	repo := NewRepository(sqlxDB)
+
+	now := time.Now()
+	coverURL := "https://i.scdn.co/image/ab67616d0000b273example"
+	extracted := `{"source":"spotify_metadata","title":"Persian Track","artist":"Test Artist","format":"spotify_metadata","hasCoverArt":true,"coverUrl":"https://i.scdn.co/image/ab67616d0000b273example"}`
+
+	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM ingestion_drafts`).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
+	mock.ExpectQuery(`COALESCE\(d\.file_hash, ''\) AS file_hash.+ORDER BY CASE d\.status\s+WHEN 'review' THEN 0.+LIMIT \$1\s+OFFSET \$2`).
+		WithArgs(50, 0).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "original_filename", "file_size", "format",
+			"duration_seconds", "status", "file_hash", "stale",
+			"extracted_metadata", "created_at", "cover_art_url",
+		}).
+			AddRow("draft_spotify-1", "Test Artist - Persian Track.spotify", int64(0), "spotify_metadata", nil, DraftStatusReview, nil, false, extracted, now, coverURL).
+			AddRow("draft_audio-1", "track.mp3", int64(12345), "mp3", float64(180), DraftStatusPending, "deadbeef", false, `{"title":"Audio Track"}`, now, nil))
+
+	rows, total, err := repo.ListDrafts(context.Background(), ListDraftsParams{
+		Sort:   "review",
+		Limit:  50,
+		Offset: 0,
+	})
+	if err != nil {
+		t.Fatalf("ListDrafts failed: %v", err)
+	}
+	if total != 2 || len(rows) != 2 {
+		t.Fatalf("expected total=2 len=2, got total=%d len=%d", total, len(rows))
+	}
+	if rows[0].FileHash != nil {
+		t.Fatalf("expected nil file_hash for spotify metadata draft, got %q", *rows[0].FileHash)
+	}
+	if rows[0].Format != "spotify_metadata" || rows[0].CoverArtURL == nil || *rows[0].CoverArtURL != coverURL {
+		t.Fatalf("unexpected spotify draft row: %+v", rows[0])
+	}
+	if rows[1].FileHash == nil || *rows[1].FileHash != "deadbeef" {
+		t.Fatalf("expected non-empty file_hash for audio draft, got %v", rows[1].FileHash)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+func TestGetDraftByID_CoalescesNullableFileHash(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+
+	sqlxDB := sqlx.NewDb(db, "pgx")
+	repo := NewRepository(sqlxDB)
+
+	now := time.Now()
+	mock.ExpectQuery(`COALESCE\(file_hash, ''\) AS file_hash.+FROM ingestion_drafts\s+WHERE id = \$1`).
+		WithArgs("draft_spotify-1").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "uploaded_by", "original_filename", "file_path", "file_size",
+			"duration_seconds", "bitrate", "format", "file_hash", "stale", "status",
+			"extracted_metadata", "enriched_metadata", "final_metadata",
+			"artist_id", "album_id", "track_id", "created_at", "updated_at",
+		}).AddRow(
+			"draft_spotify-1", "user-1", "Test Artist - Track.spotify", "", int64(0),
+			nil, nil, "spotify_metadata", "", false, DraftStatusReview,
+			`{"source":"spotify_metadata","title":"Track","artist":"Test Artist"}`, nil, nil,
+			nil, nil, nil, now, now,
+		))
+
+	draft, err := repo.GetDraftByID(context.Background(), "draft_spotify-1")
+	if err != nil {
+		t.Fatalf("GetDraftByID failed: %v", err)
+	}
+	if draft == nil || draft.ID != "draft_spotify-1" || draft.FileHash != "" || draft.Format != "spotify_metadata" {
+		t.Fatalf("unexpected draft: %+v", draft)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}

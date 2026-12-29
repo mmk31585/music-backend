@@ -867,6 +867,10 @@ func (s *Service) ListDrafts(ctx context.Context, status string, page, limit int
 	items := make([]DraftListItem, 0, len(rows))
 	for _, row := range rows {
 		tags := parseExtractedTags(row.ExtractedMetadata)
+		fileHash := ""
+		if row.FileHash != nil {
+			fileHash = *row.FileHash
+		}
 		item := DraftListItem{
 			ID:               row.ID,
 			OriginalFilename: row.OriginalFilename,
@@ -874,7 +878,7 @@ func (s *Service) ListDrafts(ctx context.Context, status string, page, limit int
 			Format:           row.Format,
 			DurationSeconds:  row.DurationSeconds,
 			Status:           row.Status,
-			FileHash:         row.FileHash,
+			FileHash:         fileHash,
 			Stale:            row.Stale,
 			Title:            tags.Title,
 			Artist:           tags.Artist,

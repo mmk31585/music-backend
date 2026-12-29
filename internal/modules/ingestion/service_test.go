@@ -629,10 +629,10 @@ func TestListDrafts_SortReviewQueue(t *testing.T) {
 			"duration_seconds", "status", "file_hash", "stale",
 			"extracted_metadata", "created_at", "cover_art_url",
 		}).
-			AddRow("d-review", "r.mp3", int64(100), "mp3", nil, DraftStatusReview, "", false, `{}`, now, nil).
-			AddRow("d-pending", "p.mp3", int64(100), "mp3", nil, DraftStatusPending, "", false, `{}`, now, nil))
+			AddRow("d-review", "r.mp3", int64(100), "mp3", nil, DraftStatusReview, nil, false, `{}`, now, nil).
+			AddRow("d-pending", "p.mp3", int64(100), "mp3", nil, DraftStatusPending, "abc123", false, `{}`, now, nil))
 
-	res, err := svc.ListDrafts(context.Background(), "", 1, 20, "ready_for_review")
+	res, err := svc.ListDrafts(context.Background(), "", 1, 20, "review")
 	if err != nil {
 		t.Fatalf("ListDrafts failed: %v", err)
 	}
@@ -641,6 +641,12 @@ func TestListDrafts_SortReviewQueue(t *testing.T) {
 	}
 	if res.Items[0].ID != "d-review" {
 		t.Fatalf("expected review draft first, got %s", res.Items[0].ID)
+	}
+	if res.Items[0].FileHash != "" {
+		t.Fatalf("expected empty file hash for NULL row, got %q", res.Items[0].FileHash)
+	}
+	if res.Items[1].FileHash != "abc123" {
+		t.Fatalf("expected file hash abc123, got %q", res.Items[1].FileHash)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)

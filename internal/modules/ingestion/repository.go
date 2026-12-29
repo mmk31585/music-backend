@@ -45,7 +45,7 @@ func (r *Repository) CreateDraft(ctx context.Context, params CreateDraftParams) 
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
 		RETURNING
 			id, uploaded_by, original_filename, file_path, file_size,
-			duration_seconds, bitrate, format, file_hash, stale, status,
+			duration_seconds, bitrate, format, COALESCE(file_hash, '') AS file_hash, stale, status,
 			extracted_metadata::text AS extracted_metadata,
 			enriched_metadata::text AS enriched_metadata,
 			final_metadata::text AS final_metadata,
@@ -104,7 +104,7 @@ func (r *Repository) GetDraftByID(ctx context.Context, id string) (*IngestionDra
 	err := r.db.GetContext(ctx, &draft, `
 		SELECT
 			id, uploaded_by, original_filename, file_path, file_size,
-			duration_seconds, bitrate, format, file_hash, stale, status,
+			duration_seconds, bitrate, format, COALESCE(file_hash, '') AS file_hash, stale, status,
 			extracted_metadata::text AS extracted_metadata,
 			enriched_metadata::text AS enriched_metadata,
 			final_metadata::text AS final_metadata,
@@ -154,7 +154,7 @@ type ListDraftsRow struct {
 	Format            string      `db:"format"`
 	DurationSeconds   *float64    `db:"duration_seconds"`
 	Status            DraftStatus `db:"status"`
-	FileHash          string      `db:"file_hash"`
+	FileHash          *string     `db:"file_hash"`
 	Stale             bool        `db:"stale"`
 	ExtractedMetadata string      `db:"extracted_metadata"`
 	CreatedAt         time.Time   `db:"created_at"`
@@ -202,7 +202,7 @@ func (r *Repository) ListDrafts(ctx context.Context, params ListDraftsParams) ([
 	query := `
 		SELECT
 			d.id, d.original_filename, d.file_size, d.format,
-			d.duration_seconds, d.status, d.file_hash, d.stale,
+			d.duration_seconds, d.status, COALESCE(d.file_hash, '') AS file_hash, d.stale,
 			d.extracted_metadata::text AS extracted_metadata,
 			d.created_at,
 			a.url AS cover_art_url
@@ -299,7 +299,7 @@ func (r *Repository) ListStaleDrafts(ctx context.Context, cutoff time.Time) ([]I
 	err := r.db.SelectContext(ctx, &drafts, `
 		SELECT
 			id, uploaded_by, original_filename, file_path, file_size,
-			duration_seconds, bitrate, format, file_hash, stale, status,
+			duration_seconds, bitrate, format, COALESCE(file_hash, '') AS file_hash, stale, status,
 			extracted_metadata::text AS extracted_metadata,
 			enriched_metadata::text AS enriched_metadata,
 			final_metadata::text AS final_metadata,
@@ -385,7 +385,7 @@ func (r *Repository) SearchByFileHash(ctx context.Context, hash string) ([]Inges
 	err := r.db.SelectContext(ctx, &drafts, `
 		SELECT
 			d.id, d.uploaded_by, d.original_filename, d.file_path, d.file_size,
-			d.duration_seconds, d.bitrate, d.format, d.file_hash, d.stale, d.status,
+			d.duration_seconds, d.bitrate, d.format, COALESCE(d.file_hash, '') AS file_hash, d.stale, d.status,
 			d.extracted_metadata::text AS extracted_metadata,
 			d.enriched_metadata::text AS enriched_metadata,
 			d.final_metadata::text AS final_metadata,

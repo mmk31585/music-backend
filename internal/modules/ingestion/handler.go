@@ -232,6 +232,7 @@ func (h *Handler) GetDraft(c *gin.Context) {
 			response.Error(c, appErr.New(http.StatusNotFound, appErr.CodeNotFound, "draft not found", nil))
 			return
 		}
+		zap.L().Error("failed to get draft", zap.String("draft_id", id), zap.Error(err))
 		response.Error(c, appErr.New(http.StatusInternalServerError, appErr.CodeInternal, "failed to get draft", err))
 		return
 	}
@@ -251,6 +252,13 @@ func (h *Handler) ListDrafts(c *gin.Context) {
 			response.Error(c, appErr.New(http.StatusBadRequest, appErr.CodeBadRequest, "invalid status filter", err))
 			return
 		}
+		zap.L().Error("failed to list drafts",
+			zap.String("status", status),
+			zap.String("sort", sort),
+			zap.Int("page", p.Page),
+			zap.Int("limit", p.Limit),
+			zap.Error(err),
+		)
 		response.Error(c, appErr.New(http.StatusInternalServerError, appErr.CodeInternal, "failed to list drafts", err))
 		return
 	}
@@ -465,6 +473,7 @@ func (h *Handler) FinalizeDraft(c *gin.Context) {
 			response.Error(c, appErr.New(http.StatusNotFound, appErr.CodeNotFound, "draft not found", nil))
 			return
 		}
+		zap.L().Error("failed to get draft", zap.String("draft_id", id), zap.Error(err))
 		response.Error(c, appErr.New(http.StatusInternalServerError, appErr.CodeInternal, "failed to get draft", err))
 		return
 	}
