@@ -784,8 +784,12 @@ func (s *Service) GetDraftByID(ctx context.Context, id string) (*DraftDetailResp
 		return nil, err
 	}
 
-	assetResponses := make([]AssetResponse, 0, len(assets))
+	assetResponses := make([]AssetResponse, 0, len(assets)+1)
+	hasAudioAsset := false
 	for _, a := range assets {
+		if a.AssetType == "audio" && strings.TrimSpace(a.URL) != "" {
+			hasAudioAsset = true
+		}
 		assetResponses = append(assetResponses, AssetResponse{
 			ID:        a.ID,
 			AssetType: a.AssetType,
@@ -793,6 +797,19 @@ func (s *Service) GetDraftByID(ctx context.Context, id string) (*DraftDetailResp
 			Source:    a.Source,
 			CreatedAt: a.CreatedAt,
 		})
+	}
+	// Synthesize an audio preview asset from draft.FilePath when ingestion_draft_assets
+	// does not store an explicit audio row (all standard & S3-presigned uploads).
+	if !hasAudioAsset && strings.TrimSpace(draft.FilePath) != "" && !strings.EqualFold(strings.TrimSpace(draft.Format), "spotify_metadata") {
+		if audioURL := s.resolveAssetURL(ctx, draft.FilePath); audioURL != "" {
+			assetResponses = append(assetResponses, AssetResponse{
+				ID:        draft.ID + "-audio",
+				AssetType: "audio",
+				URL:       audioURL,
+				Source:    "upload",
+				CreatedAt: draft.CreatedAt,
+			})
+		}
 	}
 
 	tags := parseExtractedTags(draft.ExtractedMetadata)
