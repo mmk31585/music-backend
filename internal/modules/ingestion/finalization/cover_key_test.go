@@ -41,7 +41,7 @@ func TestUpsertArtistTx_NeverStoresPresignedURL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sqlmock.New: %v", err)
 	}
-	defer rawDB.Close()
+	defer func() { _ = rawDB.Close() }()
 
 	db := sqlx.NewDb(rawDB, "sqlmock")
 	svc := NewService(db, &mockStorage{}, zap.NewNop())
@@ -82,7 +82,7 @@ func TestInsertTrackTx_StoresCoverKeyWithoutPresignedURL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sqlmock.New: %v", err)
 	}
-	defer rawDB.Close()
+	defer func() { _ = rawDB.Close() }()
 
 	db := sqlx.NewDb(rawDB, "sqlmock")
 	svc := NewService(db, &mockStorage{}, zap.NewNop())

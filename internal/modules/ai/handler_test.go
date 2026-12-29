@@ -77,7 +77,7 @@ func TestHandler_AnalyzeMood_InvalidRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	sqlxDB := sqlx.NewDb(db, "postgres")
 
 	repo := NewRepository(sqlxDB)
@@ -101,7 +101,7 @@ func TestHandler_GetMood_NotFound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	sqlxDB := sqlx.NewDb(db, "postgres")
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT track_id, mood_tags, energy, valence, tempo`)).
@@ -128,7 +128,7 @@ func TestHandler_SimilarByMood(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	sqlxDB := sqlx.NewDb(db, "postgres")
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT t.id, t.title FROM tracks t`)).
@@ -155,7 +155,7 @@ func TestHandler_SimilarByEmbedding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	sqlxDB := sqlx.NewDb(db, "postgres")
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT track_id, embedding, model_version, updated_at FROM track_embeddings_text`)).

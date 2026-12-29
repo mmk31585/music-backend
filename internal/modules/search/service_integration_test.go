@@ -51,10 +51,10 @@ func TestSearch_WithMockOS_EmptyResults(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == http.MethodGet {
-			fmt.Fprint(w, `{"name":"test-cluster","version":{"number":"7.10.0","distribution":"opensearch"}}`)
+			_, _ = fmt.Fprint(w, `{"name":"test-cluster","version":{"number":"7.10.0","distribution":"opensearch"}}`)
 			return
 		}
-		fmt.Fprint(w, `{"took":1,"timed_out":false,"hits":{"total":{"value":0},"hits":[]}}`)
+		_, _ = fmt.Fprint(w, `{"took":1,"timed_out":false,"hits":{"total":{"value":0},"hits":[]}}`)
 	}))
 	defer ts.Close()
 
@@ -74,12 +74,12 @@ func TestSearch_WithMockOS_RankedQueryBuilt(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == http.MethodGet {
-			fmt.Fprint(w, `{"name":"test-cluster","version":{"number":"7.10.0","distribution":"opensearch"}}`)
+			_, _ = fmt.Fprint(w, `{"name":"test-cluster","version":{"number":"7.10.0","distribution":"opensearch"}}`)
 			return
 		}
 		bodyBytes, _ := io.ReadAll(r.Body)
 		requestBodies = append(requestBodies, string(bodyBytes))
-		fmt.Fprint(w, `{"took":1,"timed_out":false,"hits":{"total":{"value":0},"hits":[]}}`)
+		_, _ = fmt.Fprint(w, `{"took":1,"timed_out":false,"hits":{"total":{"value":0},"hits":[]}}`)
 	}))
 	defer ts.Close()
 
@@ -107,11 +107,11 @@ func TestSearch_WithMockOS_ServerError(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == http.MethodGet {
-			fmt.Fprint(w, `{"name":"test-cluster","version":{"number":"7.10.0","distribution":"opensearch"}}`)
+			_, _ = fmt.Fprint(w, `{"name":"test-cluster","version":{"number":"7.10.0","distribution":"opensearch"}}`)
 			return
 		}
 		w.WriteHeader(http.StatusInternalServerError)
-		fmt.Fprint(w, `{"error":"internal"}`)
+		_, _ = fmt.Fprint(w, `{"error":"internal"}`)
 	}))
 	defer ts.Close()
 
@@ -135,12 +135,12 @@ func newMockOSServer(t *testing.T) *httptest.Server {
 		w.Header().Set("Content-Type", "application/json")
 
 		if r.Method == http.MethodGet {
-			fmt.Fprint(w, `{"name":"test-cluster","version":{"number":"7.10.0","distribution":"opensearch"}}`)
+			_, _ = fmt.Fprint(w, `{"name":"test-cluster","version":{"number":"7.10.0","distribution":"opensearch"}}`)
 			return
 		}
 
 		index := extractIndex(r.URL.Path)
-		fmt.Fprint(w, buildSearchResponse(index))
+		_, _ = fmt.Fprint(w, buildSearchResponse(index))
 	}))
 }
 

@@ -16,7 +16,7 @@ func TestCleanupService_FlagStaleDrafts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -66,7 +66,7 @@ func TestCleanupService_FlagStaleDrafts_None(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -95,7 +95,7 @@ func TestCleanupService_FlagStaleDrafts_MarkError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)

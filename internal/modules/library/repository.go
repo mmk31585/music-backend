@@ -111,31 +111,66 @@ func (r *Repository) UnlikeAlbum(ctx context.Context, userID, albumID string) er
 }
 
 func (r *Repository) FollowArtist(ctx context.Context, userID, artistID string) error {
-	_, err := r.db.ExecContext(ctx,
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO followed_artists (user_id, artist_id) VALUES ($1::uuid, $2::uuid)
 		 ON CONFLICT (user_id, artist_id) DO NOTHING`,
 		userID, artistID,
-	)
-	return err
+	); err != nil {
+		return err
+	}
+
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO artist_follows (user_id, artist_id) VALUES ($1::uuid, $2::uuid)
+		 ON CONFLICT (user_id, artist_id) DO NOTHING`,
+		userID, artistID,
+	); err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }
 
 func (r *Repository) UnfollowArtist(ctx context.Context, userID, artistID string) error {
-	res, err := r.db.ExecContext(ctx,
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res1, err := tx.ExecContext(ctx,
 		`DELETE FROM followed_artists WHERE user_id = $1::uuid AND artist_id = $2::uuid`,
 		userID, artistID,
 	)
 	if err != nil {
 		return err
 	}
-
-	rows, err := res.RowsAffected()
+	rows1, err := res1.RowsAffected()
 	if err != nil {
 		return err
 	}
-	if rows == 0 {
+
+	res2, err := tx.ExecContext(ctx,
+		`DELETE FROM artist_follows WHERE user_id = $1::uuid AND artist_id = $2::uuid`,
+		userID, artistID,
+	)
+	if err != nil {
+		return err
+	}
+	rows2, err := res2.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if rows1 == 0 && rows2 == 0 {
 		return ErrFollowedArtistNotFound
 	}
-	return nil
+	return tx.Commit()
 }
 
 func (r *Repository) AddPlayHistory(ctx context.Context, userID, trackID string, duration *int, completed *bool) error {
@@ -253,15 +288,23 @@ func (r *Repository) ListLikedAlbums(ctx context.Context, userID string, limit, 
 
 func (r *Repository) ListFollowedArtists(ctx context.Context, userID string, limit, offset int) ([]LibraryArtistItem, error) {
 	query := `
+		WITH all_follows AS (
+			SELECT artist_id, MAX(created_at) AS created_at
+			FROM (
+				SELECT artist_id, created_at FROM followed_artists WHERE user_id = $1::uuid
+				UNION ALL
+				SELECT artist_id, created_at FROM artist_follows WHERE user_id = $1::uuid
+			) combined
+			GROUP BY artist_id
+		)
 		SELECT
 			ar.id,
 			ar.name,
 			ar.image_url AS cover_url,
-			fa.created_at
-		FROM followed_artists fa
-		JOIN artists ar ON ar.id = fa.artist_id
-		WHERE fa.user_id = $1::uuid
-		ORDER BY fa.created_at DESC
+			af.created_at
+		FROM all_follows af
+		JOIN artists ar ON ar.id = af.artist_id
+		ORDER BY af.created_at DESC
 		LIMIT $2 OFFSET $3
 	`
 

@@ -73,7 +73,7 @@ func TestLocalStorage_GetObjectRange_WholeFile(t *testing.T) {
 
 	rc, err := s.GetObjectRange(context.Background(), key, 0, 0) // length <= 0 → to EOF
 	require.NoError(t, err)
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 
 	data, err := io.ReadAll(rc)
 	require.NoError(t, err)
@@ -92,7 +92,7 @@ func TestLocalStorage_GetObjectRange_Start0(t *testing.T) {
 
 	rc, err := s.GetObjectRange(context.Background(), key, 0, 5)
 	require.NoError(t, err)
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 
 	data, err := io.ReadAll(rc)
 	require.NoError(t, err)
@@ -111,7 +111,7 @@ func TestLocalStorage_GetObjectRange_LastByte(t *testing.T) {
 
 	rc, err := s.GetObjectRange(context.Background(), key, 9, 1)
 	require.NoError(t, err)
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 
 	data, err := io.ReadAll(rc)
 	require.NoError(t, err)
@@ -131,7 +131,7 @@ func TestLocalStorage_GetObjectRange_LengthBeyondEOF(t *testing.T) {
 	// Request length beyond EOF → should return up to EOF
 	rc, err := s.GetObjectRange(context.Background(), key, 5, 100)
 	require.NoError(t, err)
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 
 	data, err := io.ReadAll(rc)
 	require.NoError(t, err)
@@ -150,7 +150,7 @@ func TestLocalStorage_GetObjectRange_StartBeyondEOF(t *testing.T) {
 
 	rc, err := s.GetObjectRange(context.Background(), key, 100, 10)
 	require.NoError(t, err)
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 
 	data, err := io.ReadAll(rc)
 	require.NoError(t, err)

@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -820,7 +822,7 @@ func (s *Service) GetDraftByID(ctx context.Context, id string) (*DraftDetailResp
 	return resp, nil
 }
 
-func (s *Service) ListDrafts(ctx context.Context, status string, page, limit int) (*ListDraftsResponse, error) {
+func (s *Service) ListDrafts(ctx context.Context, status string, page, limit int, sort ...string) (*ListDraftsResponse, error) {
 	if page < 1 {
 		page = 1
 	}
@@ -831,8 +833,8 @@ func (s *Service) ListDrafts(ctx context.Context, status string, page, limit int
 
 	if status != "" {
 		valid := false
-		for _, s := range []DraftStatus{DraftStatusPending, DraftStatusEnriching, DraftStatusReview, DraftStatusAccepted, DraftStatusRejected, DraftStatusPublished, DraftStatusEnrichmentFailed} {
-			if DraftStatus(status) == s {
+		for _, st := range []DraftStatus{DraftStatusPending, DraftStatusEnriching, DraftStatusReview, DraftStatusAccepted, DraftStatusRejected, DraftStatusPublished, DraftStatusEnrichmentFailed} {
+			if DraftStatus(status) == st {
 				valid = true
 				break
 			}
@@ -842,8 +844,19 @@ func (s *Service) ListDrafts(ctx context.Context, status string, page, limit int
 		}
 	}
 
+	sortBy := ""
+	if len(sort) > 0 {
+		sortBy = strings.ToLower(strings.TrimSpace(sort[0]))
+	}
+	switch sortBy {
+	case "", "newest", "oldest", "status", "review", "ready_for_review", "needs_review":
+	default:
+		sortBy = "newest"
+	}
+
 	rows, total, err := s.repo.ListDrafts(ctx, ListDraftsParams{
 		Status: status,
+		Sort:   sortBy,
 		Limit:  limit,
 		Offset: offset,
 	})
@@ -900,7 +913,7 @@ func extractOriginalFilename(key, draftID string) string {
 func isLowerHex(s string) bool {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
 			return false
 		}
 	}
@@ -1138,8 +1151,16 @@ func (s *Service) DeleteDraft(ctx context.Context, id, requestingUserID string) 
 
 	// Admin access is enforced at the route level (authMW + adminMW), so any admin can delete drafts.
 
+	// Clean up storage files and asset references before deleting DB rows
+	// (because trackSvc.Delete may cascade-delete the ingestion_drafts row).
+	assets, err := s.repo.GetAssetsByDraftID(ctx, id)
+	if err != nil {
+		s.logger.Warn("failed to fetch assets for cleanup", zap.String("draft_id", id), zap.Error(err))
+	}
+
 	// If the draft was published to the catalog, delete the catalog track too.
-	if draft.TrackID != nil && *draft.TrackID != "" {
+	trackDeleted := false
+	if s.trackSvc != nil && draft.TrackID != nil && *draft.TrackID != "" {
 		if err := s.trackSvc.Delete(ctx, *draft.TrackID); err != nil {
 			s.logger.Warn("failed to delete catalog track",
 				zap.String("draft_id", id),
@@ -1147,25 +1168,23 @@ func (s *Service) DeleteDraft(ctx context.Context, id, requestingUserID string) 
 				zap.Error(err),
 			)
 			// Continue deleting the draft even if catalog track deletion fails
+		} else {
+			trackDeleted = true
 		}
 	}
 
-	// Clean up storage files associated with the draft.
-	if draft.FilePath != "" {
-		if err := s.storage.Delete(ctx, draft.FilePath); err != nil {
-			s.logger.Warn("failed to delete draft audio file from storage",
-				zap.String("draft_id", id),
-				zap.String("file_path", draft.FilePath),
-				zap.Error(err),
-			)
+	// Clean up storage files associated with the draft (missing objects are non-fatal).
+	if s.storage != nil {
+		if draft.FilePath != "" {
+			if err := s.storage.Delete(ctx, draft.FilePath); err != nil {
+				s.logger.Warn("failed to delete draft audio file from storage",
+					zap.String("draft_id", id),
+					zap.String("file_path", draft.FilePath),
+					zap.Error(err),
+				)
+			}
 		}
-	}
 
-	// Clean up assets (cover art, images, etc.)
-	assets, err := s.repo.GetAssetsByDraftID(ctx, id)
-	if err != nil {
-		s.logger.Warn("failed to fetch assets for cleanup", zap.String("draft_id", id), zap.Error(err))
-	} else {
 		for _, a := range assets {
 			if a.URL != "" {
 				// Extract storage key from URL if needed
@@ -1182,7 +1201,16 @@ func (s *Service) DeleteDraft(ctx context.Context, id, requestingUserID string) 
 		}
 	}
 
-	return s.repo.DeleteDraft(ctx, id)
+	if err := s.repo.DeleteDraft(ctx, id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			if trackDeleted {
+				return nil
+			}
+			return ErrDraftNotFound
+		}
+		return err
+	}
+	return nil
 }
 
 func (s *Service) GetIngestionStats(ctx context.Context) (*IngestionStats, error) {

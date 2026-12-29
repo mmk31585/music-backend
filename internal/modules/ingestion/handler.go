@@ -241,10 +241,11 @@ func (h *Handler) GetDraft(c *gin.Context) {
 
 func (h *Handler) ListDrafts(c *gin.Context) {
 	status := c.Query("status")
+	sort := c.Query("sort")
 
 	p := pagination.FromRequest(c.Request)
 
-	res, err := h.service.ListDrafts(c.Request.Context(), status, p.Page, p.Limit)
+	res, err := h.service.ListDrafts(c.Request.Context(), status, p.Page, p.Limit, sort)
 	if err != nil {
 		if errors.Is(err, ErrInvalidStatus) {
 			response.Error(c, appErr.New(http.StatusBadRequest, appErr.CodeBadRequest, "invalid status filter", err))
@@ -471,6 +472,15 @@ func (h *Handler) FinalizeDraft(c *gin.Context) {
 	var finalMeta string
 	if draft.FinalMetadata != nil {
 		finalMeta = *draft.FinalMetadata
+	}
+
+	if draft.Status != DraftStatusAccepted {
+		response.Error(c, appErr.New(http.StatusBadRequest, appErr.CodeBadRequest, "draft must be in accepted status before publishing (current: "+string(draft.Status)+")", nil))
+		return
+	}
+	if strings.TrimSpace(finalMeta) == "" {
+		response.Error(c, appErr.New(http.StatusBadRequest, appErr.CodeBadRequest, "draft has no final metadata to publish", nil))
+		return
 	}
 
 	result, err := h.finalizer.Finalize(c.Request.Context(), draft.ID, string(draft.Status), draft.FilePath, draft.Format, finalMeta, draft.ExtractedMetadata)

@@ -14,7 +14,7 @@ func TestSearchByFileHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -52,7 +52,7 @@ func TestSearchByFileHash_NoResults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -80,7 +80,7 @@ func TestListStaleDrafts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -117,7 +117,7 @@ func TestMarkDraftStale(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -137,7 +137,7 @@ func TestCountDraftsByStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -170,7 +170,7 @@ func TestCountPublishedThisMonth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -192,7 +192,7 @@ func TestUpdateDraftCoverURL_MarshalsJSONSafely(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)

@@ -16,7 +16,7 @@ import (
 func TestRepository_ListPlans(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -47,7 +47,7 @@ func TestRepository_ListPlans(t *testing.T) {
 func TestRepository_GetCurrentSubscription(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -78,7 +78,7 @@ func TestRepository_GetCurrentSubscription(t *testing.T) {
 func TestRepository_CreateSubscription(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -109,7 +109,7 @@ func TestRepository_CreateSubscription(t *testing.T) {
 func TestRepository_CancelCurrentSubscription(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)

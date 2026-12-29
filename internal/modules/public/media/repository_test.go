@@ -24,7 +24,7 @@ func TestNormalizeAudioKey(t *testing.T) {
 func TestRepository_GetAudioByTrackID_FallbackLeavesMimeEmpty(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	repo := NewRepository(sqlx.NewDb(db, "pgx"), nil)
 	trackID := uuid.New()
@@ -47,7 +47,7 @@ func TestRepository_GetAudioByTrackID_FallbackLeavesMimeEmpty(t *testing.T) {
 func TestRepository_GetCoverByTrackID_FallbackToCoverURL(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	repo := NewRepository(sqlx.NewDb(db, "pgx"), nil)
 	trackID := uuid.New()

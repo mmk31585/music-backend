@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"reflect"
 	"strings"
@@ -409,7 +410,7 @@ func TestSaveFinalMetadata_AllowedStatuses(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer db.Close()
+			defer func() { _ = db.Close() }()
 
 			repo := NewRepository(sqlx.NewDb(db, "pgx"))
 			svc := NewService(&fakeStorage{}, repo, nil, nil, zap.NewNop())
@@ -441,7 +442,7 @@ func TestDeleteDraft_AllowsDifferentAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	repo := NewRepository(sqlx.NewDb(db, "pgx"))
 	store := &fakeStorage{uploaded: map[string][]byte{"ingestion-audio/a.mp3": []byte("audio")}}
@@ -472,13 +473,187 @@ func TestDeleteDraft_AllowsDifferentAdmin(t *testing.T) {
 	}
 }
 
+type failingDeleteStorage struct {
+	fakeStorage
+	err error
+}
+
+func (f *failingDeleteStorage) Delete(_ context.Context, _ string) error {
+	return f.err
+}
+
+type stubTrackDeleter struct {
+	deleted []string
+	err     error
+}
+
+func (s *stubTrackDeleter) Delete(_ context.Context, id string) error {
+	s.deleted = append(s.deleted, id)
+	return s.err
+}
+
+func TestDeleteDraft_MissingStorageObjectIsNonFatal(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+
+	repo := NewRepository(sqlx.NewDb(db, "pgx"))
+	store := &failingDeleteStorage{err: errors.New("NoSuchKey: missing")}
+	svc := NewService(store, repo, nil, nil, zap.NewNop())
+
+	now := time.Now()
+	mock.ExpectQuery(`SELECT .+ FROM ingestion_drafts WHERE id = \$1`).
+		WithArgs("draft-missing-obj").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "uploaded_by", "original_filename", "file_path", "file_size",
+			"duration_seconds", "bitrate", "format", "file_hash", "stale", "status",
+			"extracted_metadata", "enriched_metadata", "final_metadata",
+			"artist_id", "album_id", "track_id", "created_at", "updated_at",
+		}).AddRow("draft-missing-obj", "u1", "a.mp3", "ingestion-audio/missing.mp3", int64(5), nil, nil, "mp3", "", false, DraftStatusReview, `{}`, nil, nil, nil, nil, nil, now, now))
+
+	mock.ExpectQuery(`SELECT .+ FROM ingestion_draft_assets WHERE draft_id = \$1`).
+		WithArgs("draft-missing-obj").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "draft_id", "asset_type", "url", "source", "created_at"}).
+			AddRow("a1", "draft-missing-obj", "cover", "https://cdn.example.com/track-covers/missing.jpg", "embedded", now))
+
+	mock.ExpectBegin()
+	mock.ExpectExec(`UPDATE import_jobs SET draft_id = NULL WHERE draft_id = \$1`).WithArgs("draft-missing-obj").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`DELETE FROM ingestion_draft_assets`).WithArgs("draft-missing-obj").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`DELETE FROM ingestion_drafts`).WithArgs("draft-missing-obj").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	if err := svc.DeleteDraft(context.Background(), "draft-missing-obj", "admin-1"); err != nil {
+		t.Fatalf("expected missing S3 object to be non-fatal, got: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+func TestDeleteDraft_PublishedTrackAlreadyRemovedDraftSucceeds(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+
+	repo := NewRepository(sqlx.NewDb(db, "pgx"))
+	store := &fakeStorage{}
+	tracks := &stubTrackDeleter{}
+	svc := NewService(store, repo, nil, tracks, zap.NewNop())
+
+	now := time.Now()
+	trackID := "track-123"
+	mock.ExpectQuery(`SELECT .+ FROM ingestion_drafts WHERE id = \$1`).
+		WithArgs("draft-pub").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "uploaded_by", "original_filename", "file_path", "file_size",
+			"duration_seconds", "bitrate", "format", "file_hash", "stale", "status",
+			"extracted_metadata", "enriched_metadata", "final_metadata",
+			"artist_id", "album_id", "track_id", "created_at", "updated_at",
+		}).AddRow("draft-pub", "u1", "a.mp3", "ingestion-audio/a.mp3", int64(5), nil, nil, "mp3", "", false, DraftStatusPublished, `{}`, nil, nil, nil, nil, &trackID, now, now))
+
+	mock.ExpectQuery(`SELECT .+ FROM ingestion_draft_assets WHERE draft_id = \$1`).
+		WithArgs("draft-pub").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "draft_id", "asset_type", "url", "source", "created_at"}))
+
+	mock.ExpectBegin()
+	mock.ExpectExec(`UPDATE import_jobs SET draft_id = NULL WHERE draft_id = \$1`).WithArgs("draft-pub").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`DELETE FROM ingestion_draft_assets`).WithArgs("draft-pub").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`DELETE FROM ingestion_drafts`).WithArgs("draft-pub").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectRollback()
+
+	if err := svc.DeleteDraft(context.Background(), "draft-pub", "admin-1"); err != nil {
+		t.Fatalf("expected published draft delete to succeed when track delete already removed draft, got: %v", err)
+	}
+	if len(tracks.deleted) != 1 || tracks.deleted[0] != trackID {
+		t.Fatalf("expected track %q to be deleted, got: %v", trackID, tracks.deleted)
+	}
+}
+
+func TestDeleteDraft_NotFoundMapsToErrDraftNotFound(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+
+	repo := NewRepository(sqlx.NewDb(db, "pgx"))
+	svc := NewService(&fakeStorage{}, repo, nil, nil, zap.NewNop())
+
+	now := time.Now()
+	mock.ExpectQuery(`SELECT .+ FROM ingestion_drafts WHERE id = \$1`).
+		WithArgs("draft-race").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "uploaded_by", "original_filename", "file_path", "file_size",
+			"duration_seconds", "bitrate", "format", "file_hash", "stale", "status",
+			"extracted_metadata", "enriched_metadata", "final_metadata",
+			"artist_id", "album_id", "track_id", "created_at", "updated_at",
+		}).AddRow("draft-race", "u1", "a.mp3", "", int64(0), nil, nil, "mp3", "", false, DraftStatusReview, `{}`, nil, nil, nil, nil, nil, now, now))
+
+	mock.ExpectQuery(`SELECT .+ FROM ingestion_draft_assets WHERE draft_id = \$1`).
+		WithArgs("draft-race").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "draft_id", "asset_type", "url", "source", "created_at"}))
+
+	mock.ExpectBegin()
+	mock.ExpectExec(`UPDATE import_jobs SET draft_id = NULL WHERE draft_id = \$1`).WithArgs("draft-race").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`DELETE FROM ingestion_draft_assets`).WithArgs("draft-race").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`DELETE FROM ingestion_drafts`).WithArgs("draft-race").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectRollback()
+
+	err = svc.DeleteDraft(context.Background(), "draft-race", "admin-1")
+	if !errors.Is(err, ErrDraftNotFound) {
+		t.Fatalf("expected ErrDraftNotFound, got: %v", err)
+	}
+}
+
+func TestListDrafts_SortReviewQueue(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+
+	repo := NewRepository(sqlx.NewDb(db, "pgx"))
+	svc := NewService(&fakeStorage{}, repo, nil, nil, zap.NewNop())
+
+	now := time.Now()
+	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM ingestion_drafts`).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
+	mock.ExpectQuery(`ORDER BY CASE d\.status`).
+		WithArgs(20, 0).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "original_filename", "file_size", "format",
+			"duration_seconds", "status", "file_hash", "stale",
+			"extracted_metadata", "created_at", "cover_art_url",
+		}).
+			AddRow("d-review", "r.mp3", int64(100), "mp3", nil, DraftStatusReview, "", false, `{}`, now, nil).
+			AddRow("d-pending", "p.mp3", int64(100), "mp3", nil, DraftStatusPending, "", false, `{}`, now, nil))
+
+	res, err := svc.ListDrafts(context.Background(), "", 1, 20, "ready_for_review")
+	if err != nil {
+		t.Fatalf("ListDrafts failed: %v", err)
+	}
+	if res.Total != 2 || len(res.Items) != 2 {
+		t.Fatalf("unexpected result counts: total=%d len=%d", res.Total, len(res.Items))
+	}
+	if res.Items[0].ID != "d-review" {
+		t.Fatalf("expected review draft first, got %s", res.Items[0].ID)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
 func TestUploadDraftImage_UsesEntityTypeAndOnlyUpdatesTrackCover(t *testing.T) {
 	t.Run("artist image does not overwrite track cover", func(t *testing.T) {
 		db, mock, err := sqlmock.New()
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer db.Close()
+		defer func() { _ = db.Close() }()
 
 		repo := NewRepository(sqlx.NewDb(db, "pgx"))
 		store := &fakeStorage{}
@@ -518,7 +693,7 @@ func TestUploadDraftImage_UsesEntityTypeAndOnlyUpdatesTrackCover(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer db.Close()
+		defer func() { _ = db.Close() }()
 
 		repo := NewRepository(sqlx.NewDb(db, "pgx"))
 		store := &fakeStorage{}

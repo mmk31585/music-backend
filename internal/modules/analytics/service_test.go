@@ -17,7 +17,7 @@ func setupService(t *testing.T, enabled bool, sampleRate float64) (*Service, sql
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	sqlxDB := sqlx.NewDb(db, "pgx")
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 	repo := NewRepository(sqlxDB)
 	return &Service{repo: repo, enabled: enabled, sampleRate: sampleRate}, mock
 }

@@ -25,7 +25,7 @@ func setupMockRepoFT(t *testing.T) (*sqlx.DB, sqlmock.Sqlmock, *Repository) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	sqlxDB := sqlx.NewDb(db, "pgx")
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 	return sqlxDB, mock, NewRepository(sqlxDB)
 }
 
@@ -97,7 +97,7 @@ func (m *mockRepoFT) ListFeaturedAdmin(ctx context.Context, limit, offset int, s
 		if statusFilter != "" && ft.Status != statusFilter {
 			continue
 		}
-		if liveFilter == "true" && !(ft.Status == FeaturedStatusPublished && ft.StartAt != nil && ft.EndAt != nil && ft.StartAt.Before(now) && ft.EndAt.After(now)) {
+		if liveFilter == "true" && (ft.Status != FeaturedStatusPublished || ft.StartAt == nil || ft.EndAt == nil || !ft.StartAt.Before(now) || !ft.EndAt.After(now)) {
 			continue
 		}
 		if expiredFilter == "true" && ft.EndAt != nil && !ft.EndAt.After(now) {

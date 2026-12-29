@@ -16,7 +16,7 @@ import (
 func TestRepository_Create(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -62,7 +62,7 @@ func TestRepository_Create(t *testing.T) {
 func TestRepository_GetByID(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -96,7 +96,7 @@ func TestRepository_GetByID(t *testing.T) {
 func TestRepository_GetByID_NotFound(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -111,7 +111,7 @@ func TestRepository_GetByID_NotFound(t *testing.T) {
 func TestRepository_Delete(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)

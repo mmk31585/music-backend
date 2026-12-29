@@ -75,9 +75,10 @@ func TestDefaultMissionTemplates(t *testing.T) {
 		assert.NotEmpty(t, tpl.Title)
 		assert.Greater(t, tpl.TargetCount, 0)
 		assert.Greater(t, tpl.XPReward, 0)
-		if tpl.Window == "daily" {
+		switch tpl.Window {
+		case "daily":
 			daily++
-		} else if tpl.Window == "weekly" {
+		case "weekly":
 			weekly++
 		}
 	}

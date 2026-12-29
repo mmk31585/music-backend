@@ -205,11 +205,11 @@ func TestQueueEngine_AdvanceQueue_NoDoubleAdvance(t *testing.T) {
 	// Call twice concurrently
 	done := make(chan struct{}, 2)
 	go func() {
-		engine.AdvanceQueue(context.Background(), roomID.String())
+		_, _ = engine.AdvanceQueue(context.Background(), roomID.String())
 		done <- struct{}{}
 	}()
 	go func() {
-		engine.AdvanceQueue(context.Background(), roomID.String())
+		_, _ = engine.AdvanceQueue(context.Background(), roomID.String())
 		done <- struct{}{}
 	}()
 

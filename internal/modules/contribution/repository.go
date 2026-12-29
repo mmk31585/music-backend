@@ -56,10 +56,11 @@ func (r *Repository) Create(ctx context.Context, req CreateContributionRequest, 
 
 	now := time.Now()
 	var decidedAt, appliedAt *time.Time
-	if status == "approved" {
+	switch status {
+	case "approved":
 		appliedAt = &now
 		decidedAt = &now
-	} else if status == "rejected" {
+	case "rejected":
 		decidedAt = &now
 	}
 

@@ -122,7 +122,7 @@ func AuthMiddleware(tokens *TokenManager, userRepo RepositoryInterface, blocklis
 
 		// Check blocklist for revoked access tokens (fail closed on checker errors).
 		if blocklist != nil {
-			blocked, berr := blocklist(reqCtx, claims.RegisteredClaims.ID)
+			blocked, berr := blocklist(reqCtx, claims.ID)
 			if berr != nil {
 				response.Error(c, apperrors.New(http.StatusServiceUnavailable, "AUTH_SERVICE_UNAVAILABLE", "authentication service temporarily unavailable", nil))
 				c.Abort()
@@ -329,7 +329,7 @@ func OptionalAuthMiddleware(tokens *TokenManager, userRepo RepositoryInterface, 
 		reqCtx := c.Request.Context()
 
 		if blocklist != nil {
-			blocked, berr := blocklist(reqCtx, claims.RegisteredClaims.ID)
+			blocked, berr := blocklist(reqCtx, claims.ID)
 			if berr != nil || blocked {
 				c.Next()
 				return

@@ -19,7 +19,7 @@ import (
 func TestRepository_ListTracks_IncludesDiscNumberAndEmptySlice(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	repo := NewRepository(sqlx.NewDb(db, "pgx"))
 	albumID := uuid.New()
@@ -72,7 +72,7 @@ func TestHandler_Artists_EmptyReturnsEmptyJSONArray(t *testing.T) {
 
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	repo := NewRepository(sqlx.NewDb(db, "pgx"))
 	handler := NewHandler(NewService(repo))

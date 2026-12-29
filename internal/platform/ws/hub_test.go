@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 )
 
@@ -29,7 +30,7 @@ func newTestClient(t *testing.T) *Client {
 func runHub(t *testing.T, hub *Hub) context.CancelFunc {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	go hub.Run(ctx)
+	go func() { _ = hub.Run(ctx) }()
 	t.Cleanup(cancel)
 	return cancel
 }
@@ -229,8 +230,8 @@ func TestHub_BroadcastToChannel(t *testing.T) {
 	got2 := assertMsgReceived(t, client2, 100*time.Millisecond)
 
 	var decoded1, decoded2 Message
-	json.Unmarshal(got1, &decoded1)
-	json.Unmarshal(got2, &decoded2)
+	require.NoError(t, json.Unmarshal(got1, &decoded1))
+	require.NoError(t, json.Unmarshal(got2, &decoded2))
 	assert.Equal(t, "chat.message", decoded1.Type)
 	assert.Equal(t, "chat.message", decoded2.Type)
 }
@@ -292,9 +293,9 @@ func TestHub_BroadcastMultipleChannels(t *testing.T) {
 	// Messages may arrive in any order; just verify both types arrive
 	var decoded Message
 	var types [2]string
-	json.Unmarshal(gotA, &decoded)
+	require.NoError(t, json.Unmarshal(gotA, &decoded))
 	types[0] = decoded.Type
-	json.Unmarshal(gotB, &decoded)
+	require.NoError(t, json.Unmarshal(gotB, &decoded))
 	types[1] = decoded.Type
 
 	assert.Contains(t, types[:], "a")
@@ -316,7 +317,7 @@ func TestHub_SendToUser(t *testing.T) {
 
 	got := assertMsgReceived(t, client, 100*time.Millisecond)
 	var decoded Message
-	json.Unmarshal(got, &decoded)
+	require.NoError(t, json.Unmarshal(got, &decoded))
 	assert.Equal(t, "direct", decoded.Type)
 }
 
@@ -386,7 +387,7 @@ func TestHub_IsOnline(t *testing.T) {
 func TestHub_Shutdown(t *testing.T) {
 	hub := newTestHub(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	go hub.Run(ctx)
+	go func() { _ = hub.Run(ctx) }()
 
 	client := newTestClient(t)
 	registerClient(t, hub, client)
@@ -405,7 +406,7 @@ func TestHub_Shutdown(t *testing.T) {
 func TestHub_ShutdownWithMultipleClients(t *testing.T) {
 	hub := newTestHub(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	go hub.Run(ctx)
+	go func() { _ = hub.Run(ctx) }()
 
 	clients := make([]*Client, 5)
 	for i := 0; i < 5; i++ {

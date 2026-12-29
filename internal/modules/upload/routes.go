@@ -16,6 +16,7 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFun
 	api.POST("/uploads/drafts/:draftId/file", response.Wrap(handler.UploadDraftFile))
 	api.GET("/uploads/drafts/mine", response.Wrap(handler.ListMyDrafts))
 	api.GET("/uploads/drafts/:draftId", response.Wrap(handler.GetDraft))
+	api.DELETE("/uploads/drafts/:draftId", response.Wrap(handler.DeleteDraft))
 	api.GET("/uploads/slots", response.Wrap(handler.GetUploadSlots))
 
 	// Co-uploaders (any authenticated user can view; manage via track ownership)

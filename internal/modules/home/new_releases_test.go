@@ -25,7 +25,7 @@ func setupMockRepoNR(t *testing.T) (*sqlx.DB, sqlmock.Sqlmock, *Repository) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	sqlxDB := sqlx.NewDb(db, "pgx")
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 	return sqlxDB, mock, NewRepository(sqlxDB)
 }
 

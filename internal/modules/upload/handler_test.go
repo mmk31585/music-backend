@@ -36,6 +36,11 @@ func (m *mockService) GetDraft(ctx context.Context, draftID string) (Draft, erro
 	return args.Get(0).(Draft), args.Error(1)
 }
 
+func (m *mockService) DeleteDraft(ctx context.Context, draftID, userID string) (Draft, error) {
+	args := m.Called(ctx, draftID, userID)
+	return args.Get(0).(Draft), args.Error(1)
+}
+
 func (m *mockService) ListPendingDrafts(ctx context.Context, source *string, limit, offset int) ([]Draft, int, error) {
 	args := m.Called(ctx, source, limit, offset)
 	return args.Get(0).([]Draft), args.Int(1), args.Error(2)
@@ -147,6 +152,7 @@ func setupHandlerTest(svc ServiceInterface, storage platformstorage.Storage) (*H
 	r.POST("/uploads/drafts/:draftId/file", response.Wrap(h.UploadDraftFile))
 	r.GET("/uploads/drafts/mine", response.Wrap(h.ListMyDrafts))
 	r.GET("/uploads/drafts/:draftId", response.Wrap(h.GetDraft))
+	r.DELETE("/uploads/drafts/:draftId", response.Wrap(h.DeleteDraft))
 	r.GET("/uploads/slots", response.Wrap(h.GetUploadSlots))
 	r.GET("/tracks/:trackId/co-uploaders", response.Wrap(h.GetCoUploaders))
 	r.POST("/uploads/review/:draftId", response.Wrap(h.ReviewDraft))
@@ -379,8 +385,9 @@ func TestUploadDraftFile_Success(t *testing.T) {
 	part, _ := writer.CreatePart(hdr)
 	// Use real MP3 magic bytes (ID3v2 tag) so http.DetectContentType
 	// returns audio/mpeg instead of application/octet-stream.
-	io.Copy(part, bytes.NewReader([]byte("ID3\x03\x00\x00\x00\x00\x00\x00\x00\x00")))
-	writer.Close()
+	_, err := io.Copy(part, bytes.NewReader([]byte("ID3\x03\x00\x00\x00\x00\x00\x00\x00\x00")))
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
 
 	w := httptest.NewRecorder()
 	req, _ := http.NewRequest("POST", "/uploads/drafts/"+draftID+"/file", body)
@@ -419,4 +426,26 @@ func TestListPendingDrafts_Success(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, w.Code)
 	mockSvc.AssertExpectations(t)
+}
+
+func TestDeleteDraft_MissingStorageObjectIsNonFatal(t *testing.T) {
+	mockSvc := new(mockService)
+	mockStore := new(mockStorage)
+	_, r := setupHandlerTest(mockSvc, mockStore)
+
+	draft := Draft{
+		ID:         "draft_1",
+		UploadedBy: testUserID,
+		FilePath:   "https://bucket.s3.amazonaws.com/uploads/listener/u1/audio/1.mp3?X-Amz-Expires=900",
+	}
+	mockSvc.On("DeleteDraft", mock.Anything, "draft_1", testUserID).Return(draft, nil)
+	mockStore.On("Delete", mock.Anything, "uploads/listener/u1/audio/1.mp3").Return(assert.AnError)
+
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest(http.MethodDelete, "/uploads/drafts/draft_1", nil)
+	r.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	mockSvc.AssertExpectations(t)
+	mockStore.AssertExpectations(t)
 }

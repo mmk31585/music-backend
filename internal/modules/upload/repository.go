@@ -17,6 +17,7 @@ type RepositoryInterface interface {
 	// Draft management
 	CreateDraft(ctx context.Context, draft Draft) (Draft, error)
 	GetDraft(ctx context.Context, id string) (Draft, error)
+	DeleteDraft(ctx context.Context, id string) error
 	UpdateDraftStatus(ctx context.Context, id string, status string, reviewNotes *string, reviewedBy *string) error
 	ListPendingDrafts(ctx context.Context, source *string, limit, offset int) ([]Draft, int, error)
 	ListUserDrafts(ctx context.Context, userID string, limit, offset int) ([]Draft, int, error)
@@ -109,6 +110,37 @@ func (r *Repository) UpdateDraftStatus(ctx context.Context, id string, status st
 	`
 	_, err := r.db.ExecContext(ctx, query, id, status, reviewNotes, reviewedBy)
 	return err
+}
+
+func (r *Repository) DeleteDraft(ctx context.Context, id string) error {
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, `UPDATE import_jobs SET draft_id = NULL WHERE draft_id = $1`, id); err != nil {
+		return fmt.Errorf("detach import jobs: %w", err)
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM ingestion_draft_assets WHERE draft_id = $1`, id); err != nil {
+		return fmt.Errorf("delete assets: %w", err)
+	}
+
+	res, err := tx.ExecContext(ctx, `DELETE FROM ingestion_drafts WHERE id = $1`, id)
+	if err != nil {
+		return fmt.Errorf("delete draft: %w", err)
+	}
+
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("rows affected: %w", err)
+	}
+	if rows == 0 {
+		return apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "draft not found", nil)
+	}
+
+	return tx.Commit()
 }
 
 func (r *Repository) ListPendingDrafts(ctx context.Context, source *string, limit, offset int) ([]Draft, int, error) {

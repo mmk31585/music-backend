@@ -33,7 +33,7 @@ func setupCallbackTest(t *testing.T, payload map[string]any) (*gin.Context, *htt
 
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 
 	sqlxDB := sqlx.NewDb(db, "postgres")
 	repo := NewRepository(sqlxDB)
@@ -280,7 +280,7 @@ func TestLRCLibResult_DecodesFloatDuration(t *testing.T) {
 func TestFetchOrGenerateLyrics_Returns404OnTrackNotFound(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "postgres")
 	svc := NewService(NewRepository(sqlxDB))

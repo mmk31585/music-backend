@@ -18,7 +18,7 @@ func TestOpenAIClient_GenerateEmbedding_Success(t *testing.T) {
 			},
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	defer server.Close()
 
@@ -40,7 +40,7 @@ func TestOpenAIClient_GenerateEmbedding_APIError(t *testing.T) {
 			}{Message: "rate limit exceeded"},
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	defer server.Close()
 
@@ -60,7 +60,7 @@ func TestOpenAIClient_GenerateEmbedding_NoData(t *testing.T) {
 			Embedding []float64 `json:"embedding"`
 		}{}}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	defer server.Close()
 
@@ -101,7 +101,7 @@ func TestOpenAIClient_GeneratePlaylist_Success(t *testing.T) {
 			}{Content: `{"track_ids": ["1", "2", "3"]}`}},
 		})
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	defer server.Close()
 
@@ -132,7 +132,7 @@ func TestOpenAIClient_GeneratePlaylist_APIFailure(t *testing.T) {
 			}{Message: "internal error"},
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	defer server.Close()
 
@@ -198,7 +198,7 @@ func TestAnalyzeMood_EmptyResponse(t *testing.T) {
 			} `json:"message"`
 		}{}}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	defer server.Close()
 

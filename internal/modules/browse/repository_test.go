@@ -61,7 +61,7 @@ func setupBrowseRouter(t *testing.T) (*gin.Engine, sqlmock.Sqlmock, func()) {
 func TestRepository_ListGenres(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	repo := NewRepository(sqlx.NewDb(db, "pgx"))
 	id := uuid.New()
@@ -83,7 +83,7 @@ func TestRepository_ListGenres(t *testing.T) {
 func TestRepository_ListGenres_WithParentIDReturnsEmptySlice(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	repo := NewRepository(sqlx.NewDb(db, "pgx"))
 	parentID := uuid.New()
@@ -98,7 +98,7 @@ func TestRepository_ListGenres_WithParentIDReturnsEmptySlice(t *testing.T) {
 func TestRepository_ListYears(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	repo := NewRepository(sqlx.NewDb(db, "pgx"))
 
@@ -126,7 +126,7 @@ func TestRepository_ListYears(t *testing.T) {
 func TestRepository_ListAlbums_CombinedFiltersAndUUIDGenre(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	repo := NewRepository(sqlx.NewDb(db, "pgx"))
 	genreID := uuid.New()
@@ -169,7 +169,7 @@ func TestRepository_ListAlbums_CombinedFiltersAndUUIDGenre(t *testing.T) {
 func TestRepository_ListAlbums_SlugGenreAndZeroCount(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	repo := NewRepository(sqlx.NewDb(db, "pgx"))
 
@@ -192,7 +192,7 @@ func TestRepository_ListAlbums_SlugGenreAndZeroCount(t *testing.T) {
 func TestRepository_ListArtists_CombinedFilters(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	repo := NewRepository(sqlx.NewDb(db, "pgx"))
 	artistID := uuid.New()

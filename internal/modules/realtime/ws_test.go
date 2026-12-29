@@ -213,7 +213,7 @@ func (c *wsTestClient) writeJSON(v interface{}) error {
 func (c *wsTestClient) close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.conn.Close()
+	_ = c.conn.Close()
 }
 
 func (c *wsTestClient) setReadDeadline(t time.Time) error {
@@ -343,7 +343,7 @@ func TestWSRevokedDuringConnection(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 
 	// Drain initial "connected" welcome frame before checking revocation close.
-	client.setReadDeadline(time.Now().Add(1 * time.Second))
+	_ = client.setReadDeadline(time.Now().Add(1 * time.Second))
 	var welcome map[string]interface{}
 	require.NoError(t, client.readJSON(&welcome))
 	assert.Equal(t, "connected", welcome["type"])
@@ -355,7 +355,7 @@ func TestWSRevokedDuringConnection(t *testing.T) {
 	time.Sleep(6 * time.Second)
 
 	// After revocation, the connection should be closed.
-	client.setReadDeadline(time.Now().Add(1 * time.Second))
+	_ = client.setReadDeadline(time.Now().Add(1 * time.Second))
 	var msg map[string]interface{}
 	err = client.readJSON(&msg)
 	assert.Error(t, err, "expected closed connection, got msg=%v", msg) // Connection should be closed
@@ -427,13 +427,13 @@ func TestWSUserIsolation(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 
 	// Drain initial "connected" welcome frame for user A.
-	clientA.setReadDeadline(time.Now().Add(1 * time.Second))
+	_ = clientA.setReadDeadline(time.Now().Add(1 * time.Second))
 	var welcomeA map[string]interface{}
 	require.NoError(t, clientA.readJSON(&welcomeA))
 	assert.Equal(t, "connected", welcomeA["type"])
 
 	// User A should not receive user B's message (read should timeout).
-	clientA.setReadDeadline(time.Now().Add(100 * time.Millisecond))
+	_ = clientA.setReadDeadline(time.Now().Add(100 * time.Millisecond))
 	var msgA map[string]interface{}
 	err = clientA.readJSON(&msgA)
 	assert.Error(t, err, "user A should not receive user B's events, got msg=%v", msgA) // Should timeout - user A should not receive user B's events
@@ -480,7 +480,7 @@ func TestWSSlowConsumer(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 
 	// Connection may be closed due to slow consumer.
-	client.setReadDeadline(time.Now().Add(500 * time.Millisecond))
+	_ = client.setReadDeadline(time.Now().Add(500 * time.Millisecond))
 	var msg map[string]interface{}
 	_ = client.readJSON(&msg) // May or may not error, but connection should be handled gracefully
 }

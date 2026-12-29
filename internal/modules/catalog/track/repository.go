@@ -718,6 +718,12 @@ func (r *Repository) Delete(ctx context.Context, id uuid.UUID) error {
 		return common.MapPGError(err)
 	}
 
+	// Detach import jobs referencing stale drafts before deleting the drafts.
+	_, err = tx.ExecContext(ctx, `UPDATE import_jobs SET draft_id = NULL WHERE draft_id IN (SELECT id FROM ingestion_drafts WHERE track_id = $1)`, id)
+	if err != nil {
+		return common.MapPGError(err)
+	}
+
 	// Remove stale ingestion draft references so deleted tracks can be re-ingested cleanly.
 	_, err = tx.ExecContext(ctx, `DELETE FROM ingestion_drafts WHERE track_id = $1`, id)
 	if err != nil {

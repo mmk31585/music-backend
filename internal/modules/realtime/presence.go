@@ -162,9 +162,8 @@ func (pm *PresenceManager) IsOnline(ctx context.Context, userID, deviceID string
 }
 
 func (pm *PresenceManager) Remove(ctx context.Context, userID, deviceID string) error {
-	if err := pm.primary.RemovePresence(ctx, userID, deviceID); err != nil {
-		// Ignore errors on remove - best effort
-	}
+	// Best-effort removal from primary store.
+	_ = pm.primary.RemovePresence(ctx, userID, deviceID)
 	if pm.useFallback {
 		if err := pm.fallback.RemovePresence(ctx, userID, deviceID); err != nil {
 			return err

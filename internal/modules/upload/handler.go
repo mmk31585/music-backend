@@ -7,9 +7,11 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 
 	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
 	"github.com/mmk31585/music-backend/internal/common/response"
@@ -232,6 +234,57 @@ func (h *Handler) GetDraft(c *gin.Context) error {
 	}
 	response.Success(c, http.StatusOK, "draft retrieved", draft)
 	return nil
+}
+
+func (h *Handler) DeleteDraft(c *gin.Context) error {
+	userID := auth.UserIDFromContext(c)
+	if userID == "" {
+		return apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "authentication required", nil)
+	}
+
+	draftID := c.Param("draftId")
+	draft, err := h.svc.DeleteDraft(c.Request.Context(), draftID, userID)
+	if err != nil {
+		return err
+	}
+
+	// Best-effort storage cleanup; missing objects must not fail draft deletion.
+	if h.storage != nil {
+		for _, raw := range []string{draft.FilePath, draft.CoverPath, draft.CoverURL} {
+			key := extractUploadStorageKey(raw)
+			if key == "" {
+				continue
+			}
+			if delErr := h.storage.Delete(c.Request.Context(), key); delErr != nil {
+				zap.L().Warn("failed to delete upload draft asset from storage",
+					zap.String("draft_id", draft.ID),
+					zap.String("key", key),
+					zap.Error(delErr),
+				)
+			}
+		}
+	}
+
+	response.Success(c, http.StatusOK, "draft deleted", struct{}{})
+	return nil
+}
+
+func extractUploadStorageKey(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if idx := strings.Index(trimmed, "uploads/listener/"); idx != -1 {
+		key := trimmed[idx:]
+		if qIdx := strings.IndexAny(key, "?#"); qIdx >= 0 {
+			key = key[:qIdx]
+		}
+		return key
+	}
+	if !strings.HasPrefix(trimmed, "http://") && !strings.HasPrefix(trimmed, "https://") {
+		return trimmed
+	}
+	return ""
 }
 
 func (h *Handler) ListPendingDrafts(c *gin.Context) error {

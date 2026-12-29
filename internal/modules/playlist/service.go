@@ -101,15 +101,13 @@ func (s *Service) CreatePlaylist(ctx context.Context, req CreatePlaylistRequest,
 
 	// Best-effort: playlist creation must not fail because the bus is down.
 	if s.publisher != nil {
-		if err := s.publisher.Publish(ctx, events.PlaylistCreatedEvent{
+		_ = s.publisher.Publish(ctx, events.PlaylistCreatedEvent{
 			BaseEvent:  events.NewBaseEvent(),
 			UserID:     userID,
 			PlaylistID: playlist.ID,
 			Name:       playlist.Name,
 			IsPublic:   playlist.IsPublic,
-		}); err != nil {
-			// swallow: the playlist was already created
-		}
+		})
 	}
 
 	return playlist, nil

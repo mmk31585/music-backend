@@ -15,6 +15,7 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFun
 		library.DELETE("/albums/:albumId/like", handler.UnlikeAlbum)
 
 		library.GET("/artists", handler.ListFollowedArtists)
+		library.GET("/artists/followed", handler.ListFollowedArtists)
 		library.POST("/artists/follow", handler.FollowArtist)
 		library.DELETE("/artists/:artistId/follow", handler.UnfollowArtist)
 

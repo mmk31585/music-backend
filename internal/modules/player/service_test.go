@@ -89,7 +89,7 @@ func TestResolveAudioStorageKey(t *testing.T) {
 func TestGetAdminPlaybackTrack_AllowsPrivateTrack(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	repo := NewRepository(sqlx.NewDb(db, "pgx"))
 	svc := NewService(repo, &stubStorage{}, nil, zap.NewNop(), "proxy")
@@ -128,7 +128,7 @@ func TestBuildPlaybackResponse_Modes(t *testing.T) {
 func TestRecordPlay_SkipsHistoryInsertForInvalidUserUUID(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	repo := NewRepository(sqlx.NewDb(db, "pgx"))
 	mock.ExpectBegin()
@@ -142,7 +142,7 @@ func TestRecordPlay_SkipsHistoryInsertForInvalidUserUUID(t *testing.T) {
 func TestStreamTrack_RedirectModeReturns302(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	trackID := uuid.NewString()
 	now := time.Now()
@@ -183,7 +183,7 @@ func TestStreamTrack_StatErrorsMapTo404And503(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			db, mock, err := sqlmock.New()
 			require.NoError(t, err)
-			defer db.Close()
+			defer func() { _ = db.Close() }()
 
 			trackID := uuid.NewString()
 			now := time.Now()

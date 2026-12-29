@@ -57,22 +57,53 @@ func (r *Repository) FollowArtist(ctx context.Context, userID, artistID uuid.UUI
 		return ErrArtistNotFound
 	}
 
-	_, err = r.db.ExecContext(ctx, `
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO artist_follows (user_id, artist_id)
 		VALUES ($1, $2)
 		ON CONFLICT (user_id, artist_id) DO NOTHING
-	`, userID, artistID)
+	`, userID, artistID); err != nil {
+		return err
+	}
 
-	return err
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO followed_artists (user_id, artist_id)
+		VALUES ($1, $2)
+		ON CONFLICT (user_id, artist_id) DO NOTHING
+	`, userID, artistID); err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }
 
 func (r *Repository) UnfollowArtist(ctx context.Context, userID, artistID uuid.UUID) error {
-	_, err := r.db.ExecContext(ctx, `
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, `
 		DELETE FROM artist_follows
 		WHERE user_id = $1 AND artist_id = $2
-	`, userID, artistID)
+	`, userID, artistID); err != nil {
+		return err
+	}
 
-	return err
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM followed_artists
+		WHERE user_id = $1 AND artist_id = $2
+	`, userID, artistID); err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }
 
 func (r *Repository) IsFollowingUser(ctx context.Context, followerID, followeeID uuid.UUID) (bool, error) {
@@ -93,6 +124,10 @@ func (r *Repository) IsFollowingArtist(ctx context.Context, userID, artistID uui
 		SELECT EXISTS (
 			SELECT 1
 			FROM artist_follows
+			WHERE user_id = $1 AND artist_id = $2
+			UNION ALL
+			SELECT 1
+			FROM followed_artists
 			WHERE user_id = $1 AND artist_id = $2
 		)
 	`, userID, artistID)

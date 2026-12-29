@@ -419,7 +419,7 @@ func (s *Service) BlockAccessToken(ctx context.Context, tokenString string) erro
 	if err != nil {
 		return err
 	}
-	jti := claims.RegisteredClaims.ID
+	jti := claims.ID
 	if jti == "" {
 		return nil
 	}

@@ -37,7 +37,7 @@ func TestService_GenerateEmbedding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	sqlxDB := sqlx.NewDb(db, "postgres")
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT t.id::text, t.title, COALESCE(a.name, '') as artist`)).
@@ -73,7 +73,7 @@ func TestService_GeneratePlaylist_FallbackSelect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	sqlxDB := sqlx.NewDb(db, "postgres")
 
 	// GetTracksWithMood query returns 11 columns
@@ -109,7 +109,7 @@ func TestService_GeneratePlaylist_AllFallbackLevels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	sqlxDB := sqlx.NewDb(db, "postgres")
 
 	// getCandidatesForMood → GetTracksByMood (returns empty)
@@ -153,7 +153,7 @@ func TestService_GetSimilarByMood_ByName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	sqlxDB := sqlx.NewDb(db, "postgres")
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT t.id, t.title FROM tracks t`)).
@@ -175,7 +175,7 @@ func TestService_GetSimilarByMood_ByTrack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	sqlxDB := sqlx.NewDb(db, "postgres")
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT track_id, mood_tags, energy, valence, tempo`)).
@@ -201,7 +201,7 @@ func TestService_GetSimilarByEmbedding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	sqlxDB := sqlx.NewDb(db, "postgres")
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT track_id, embedding, model_version, updated_at FROM track_embeddings_text`)).

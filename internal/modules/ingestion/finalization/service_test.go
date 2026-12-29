@@ -144,7 +144,7 @@ func TestFinalize_ArtistLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	store := &mockStorage{}
@@ -197,7 +197,7 @@ func TestFinalize_CreateArtistAndAlbum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	store := &mockStorage{}
@@ -273,7 +273,7 @@ func TestFinalize_StorageCopyFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	store := &mockStorage{
@@ -307,7 +307,7 @@ func TestFinalize_DBInsertFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	store := &mockStorage{}
@@ -357,7 +357,7 @@ func TestIsExternalURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	sqlxDB := sqlx.NewDb(db, "pgx")
 
 	store := &mockStorage{getURLFn: func(ctx context.Context, key string) (string, error) {
@@ -424,7 +424,7 @@ func TestFinalize_SlugCollisionAndPersianLyricsAndCoverNoSelfCopy(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	var copyCalls [][2]string
 	store := &mockStorage{

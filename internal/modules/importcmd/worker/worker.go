@@ -180,7 +180,7 @@ func redisClientNil(rdb redis.UniversalClient) bool {
 	// A typed-nil *redis.Client boxed into a redis.UniversalClient interface
 	// is non-nil as an interface but calls a method on a nil pointer, so we
 	// must detect the underlying nil pointer explicitly.
-	return rdb == nil || (reflect.ValueOf(rdb).Kind() == reflect.Ptr && reflect.ValueOf(rdb).IsNil())
+	return rdb == nil || (reflect.ValueOf(rdb).Kind() == reflect.Pointer && reflect.ValueOf(rdb).IsNil())
 }
 
 func (w *ImportWorker) Name() string { return "import_worker" }
@@ -442,9 +442,6 @@ func (w *ImportWorker) processJob(ctx context.Context, job *Job) {
 	}
 	if job.Artist != "" {
 		result.Uploader = job.Artist
-	}
-	if job.Source != "" {
-		// Use proper source attribution
 	}
 
 	w.setProgress(job.ID, StatusExtracting, 50, "extracting", "", "")

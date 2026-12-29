@@ -431,8 +431,15 @@ LIMIT $%d
 func (r *repository) GetFollowedArtistIDs(ctx context.Context, userID string, limit int) ([]string, error) {
 	query := `
 SELECT artist_id
-FROM followed_artists
-WHERE user_id = $1
+FROM (
+	SELECT artist_id, MAX(created_at) AS created_at
+	FROM (
+		SELECT artist_id, created_at FROM followed_artists WHERE user_id = $1
+		UNION ALL
+		SELECT artist_id, created_at FROM artist_follows WHERE user_id = $1
+	) combined
+	GROUP BY artist_id
+) f
 ORDER BY created_at DESC
 LIMIT $2
 `

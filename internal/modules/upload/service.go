@@ -2,8 +2,10 @@ package upload
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
 	"github.com/mmk31585/music-backend/internal/platform/events"
@@ -14,6 +16,7 @@ import (
 type ServiceInterface interface {
 	CreateDraft(ctx context.Context, userID string, req CreateUploadRequest) (Draft, error)
 	GetDraft(ctx context.Context, draftID string) (Draft, error)
+	DeleteDraft(ctx context.Context, draftID, userID string) (Draft, error)
 	ListPendingDrafts(ctx context.Context, source *string, limit, offset int) ([]Draft, int, error)
 	ListUserDrafts(ctx context.Context, userID string, limit, offset int) ([]Draft, int, error)
 	ReviewDraft(ctx context.Context, draftID string, reviewerID string, req ReviewDraftRequest) error
@@ -77,13 +80,13 @@ func (s *Service) CreateDraft(ctx context.Context, userID string, req CreateUplo
 }
 
 func (s *Service) GetDraft(ctx context.Context, draftID string) (Draft, error) {
-	draft, err := s.repo.GetDraft(ctx, draftID)
+	draft, err := s.getDraftFlexible(ctx, draftID)
 	if err != nil {
 		return Draft{}, err
 	}
 
 	// Populate cover fields from linked draft assets
-	coverAssets, assetErr := s.repo.GetCoverAssets(ctx, draftID)
+	coverAssets, assetErr := s.repo.GetCoverAssets(ctx, draft.ID)
 	if assetErr != nil {
 		return Draft{}, assetErr
 	}
@@ -92,6 +95,45 @@ func (s *Service) GetDraft(ctx context.Context, draftID string) (Draft, error) {
 		draft.CoverURL = latest.URL
 		draft.CoverPath = latest.URL
 		draft.CoverMediaID = &latest.ID
+	}
+
+	return draft, nil
+}
+
+func (s *Service) getDraftFlexible(ctx context.Context, draftID string) (Draft, error) {
+	draft, err := s.repo.GetDraft(ctx, draftID)
+	if err == nil {
+		return draft, nil
+	}
+	var appErr *apperrors.AppError
+	if errors.As(err, &appErr) && appErr.Code == apperrors.CodeNotFound && !strings.HasPrefix(draftID, "draft_") {
+		if _, parseErr := uuid.Parse(draftID); parseErr == nil {
+			return s.repo.GetDraft(ctx, "draft_"+draftID)
+		}
+	}
+	return Draft{}, err
+}
+
+func (s *Service) DeleteDraft(ctx context.Context, draftID, userID string) (Draft, error) {
+	draft, err := s.GetDraft(ctx, draftID)
+	if err != nil {
+		return Draft{}, err
+	}
+	if draft.UploadedBy != userID {
+		return Draft{}, apperrors.New(http.StatusForbidden, apperrors.CodeForbidden, "not your draft", nil)
+	}
+	if draft.Status == "published" {
+		return Draft{}, apperrors.New(http.StatusConflict, apperrors.CodeConflict, "published drafts cannot be discarded", nil)
+	}
+
+	if err := s.repo.DeleteDraft(ctx, draft.ID); err != nil {
+		return Draft{}, err
+	}
+
+	// Release reserved upload slot if it has not already been released during review.
+	switch draft.Status {
+	case "pending", "enriching", "review", "enrichment_failed":
+		_ = s.repo.DecrementSlots(ctx, userID)
 	}
 
 	return draft, nil

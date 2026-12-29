@@ -18,7 +18,7 @@ import (
 func TestRepository_GetByID(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -48,7 +48,7 @@ func TestRepository_GetByID(t *testing.T) {
 func TestRepository_GetByID_NotFound(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -65,7 +65,7 @@ func TestRepository_GetByID_NotFound(t *testing.T) {
 func TestRepository_List(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -95,7 +95,7 @@ func TestRepository_List(t *testing.T) {
 func TestRepository_Create(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -127,7 +127,7 @@ func TestRepository_Create(t *testing.T) {
 func TestRepository_Update(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -184,7 +184,7 @@ func artistAlbumColumns() []string {
 func TestRepository_ListRelated_CuratedFillsLimit(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -213,7 +213,7 @@ func TestRepository_ListRelated_CuratedFillsLimit(t *testing.T) {
 func TestRepository_ListRelated_CuratedPlusFallbackWithDedup(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -252,7 +252,7 @@ func TestRepository_ListRelated_CuratedPlusFallbackWithDedup(t *testing.T) {
 func TestRepository_ListRelated_EmptyCatalogReturnsEmptySlice(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -277,7 +277,7 @@ func TestRepository_ListRelated_EmptyCatalogReturnsEmptySlice(t *testing.T) {
 func TestRepository_ListRelated_OffsetPastCurated(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -310,7 +310,7 @@ func TestRepository_ListRelated_OffsetPastCurated(t *testing.T) {
 func TestRepository_ListRelated_ZeroLimitReturnsEmptySlice(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -325,7 +325,7 @@ func TestRepository_ListRelated_ZeroLimitReturnsEmptySlice(t *testing.T) {
 func TestRepository_ListAppearsOn_ExcludesPrimaryAndReturnsEmptySlice(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -355,7 +355,7 @@ func (stringSliceConverter) ConvertValue(v any) (driver.Value, error) {
 func TestRepository_GetOverview_EmptyCatalog(t *testing.T) {
 	db, mock, err := sqlmock.New(sqlmock.ValueConverterOption(stringSliceConverter{}))
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)
@@ -412,7 +412,7 @@ func TestRepository_GetOverview_EmptyCatalog(t *testing.T) {
 func TestRepository_GetOverview_SeparatesAlbumsSinglesAndAppearsOn(t *testing.T) {
 	db, mock, err := sqlmock.New(sqlmock.ValueConverterOption(stringSliceConverter{}))
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	sqlxDB := sqlx.NewDb(db, "pgx")
 	repo := NewRepository(sqlxDB)

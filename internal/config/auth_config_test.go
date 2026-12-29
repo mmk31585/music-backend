@@ -10,13 +10,13 @@ import (
 
 func setStrongJWTSecrets(t *testing.T) {
 	t.Helper()
-	os.Setenv("JWT_ACCESS_SECRET", "access-secret-that-is-at-least-32-bytes-long!!")
-	os.Setenv("JWT_REFRESH_SECRET", "refresh-secret-that-is-at-least-32-bytes-long!!")
-	os.Setenv("AUTH_OTP_PEPPER", "pepper-pepper-pepper-pepper-pepper-pepper-pe") // 33 bytes
+	_ = os.Setenv("JWT_ACCESS_SECRET", "access-secret-that-is-at-least-32-bytes-long!!")
+	_ = os.Setenv("JWT_REFRESH_SECRET", "refresh-secret-that-is-at-least-32-bytes-long!!")
+	_ = os.Setenv("AUTH_OTP_PEPPER", "pepper-pepper-pepper-pepper-pepper-pepper-pe") // 33 bytes
 	t.Cleanup(func() {
-		os.Unsetenv("JWT_ACCESS_SECRET")
-		os.Unsetenv("JWT_REFRESH_SECRET")
-		os.Unsetenv("AUTH_OTP_PEPPER")
+		_ = os.Unsetenv("JWT_ACCESS_SECRET")
+		_ = os.Unsetenv("JWT_REFRESH_SECRET")
+		_ = os.Unsetenv("AUTH_OTP_PEPPER")
 	})
 }
 
@@ -50,7 +50,7 @@ func unsetAuthFlags(t *testing.T) {
 		"KAVENEGAR_SENDER",
 		"TRUSTED_PROXIES",
 	} {
-		os.Unsetenv(k)
+		_ = os.Unsetenv(k)
 	}
 	t.Cleanup(func() {
 		for _, k := range []string{
@@ -82,7 +82,7 @@ func unsetAuthFlags(t *testing.T) {
 			"KAVENEGAR_SENDER",
 			"TRUSTED_PROXIES",
 		} {
-			os.Unsetenv(k)
+			_ = os.Unsetenv(k)
 		}
 	})
 }
@@ -111,11 +111,11 @@ func TestLoadAuthConfig_OverrideFlags(t *testing.T) {
 	unsetAuthFlags(t)
 	setStrongJWTSecrets(t)
 
-	os.Setenv("AUTH_PASSWORD_LOGIN_ENABLED", "false")
-	os.Setenv("AUTH_OTP_DEV_MODE", "true")
-	os.Setenv("APP_ENV", "development")
-	os.Setenv("AUTH_OTP_CODE_TTL_SECONDS", "300")
-	os.Setenv("AUTH_OTP_MAX_ATTEMPTS", "3")
+	_ = os.Setenv("AUTH_PASSWORD_LOGIN_ENABLED", "false")
+	_ = os.Setenv("AUTH_OTP_DEV_MODE", "true")
+	_ = os.Setenv("APP_ENV", "development")
+	_ = os.Setenv("AUTH_OTP_CODE_TTL_SECONDS", "300")
+	_ = os.Setenv("AUTH_OTP_MAX_ATTEMPTS", "3")
 
 	cfg := loadAuthConfig()
 
@@ -129,8 +129,8 @@ func TestLoadAuthConfig_OTPDevModePanicsInProduction(t *testing.T) {
 	unsetAuthFlags(t)
 	setStrongJWTSecrets(t)
 
-	os.Setenv("AUTH_OTP_DEV_MODE", "true")
-	os.Setenv("APP_ENV", "production")
+	_ = os.Setenv("AUTH_OTP_DEV_MODE", "true")
+	_ = os.Setenv("APP_ENV", "production")
 
 	assert.Panics(t, func() {
 		loadAuthConfig()
@@ -141,8 +141,8 @@ func TestLoadAuthConfig_OTPDevModeAllowedInDev(t *testing.T) {
 	unsetAuthFlags(t)
 	setStrongJWTSecrets(t)
 
-	os.Setenv("AUTH_OTP_DEV_MODE", "true")
-	os.Setenv("APP_ENV", "development")
+	_ = os.Setenv("AUTH_OTP_DEV_MODE", "true")
+	_ = os.Setenv("APP_ENV", "development")
 
 	cfg := loadAuthConfig()
 	assert.True(t, cfg.OTPDevMode)
@@ -153,7 +153,7 @@ func TestLoadAuthConfig_OTPPepperMissingPanics(t *testing.T) {
 	unsetAuthFlags(t)
 	// AUTH_OTP_PEPPER deliberately not set by unsetAuthFlags; setStrongJWTSecrets
 	// normally sets it, so remove it here.
-	os.Unsetenv("AUTH_OTP_PEPPER")
+	_ = os.Unsetenv("AUTH_OTP_PEPPER")
 
 	assert.Panics(t, func() {
 		loadAuthConfig()
@@ -164,7 +164,7 @@ func TestLoadAuthConfig_OTPPepperTooShortPanics(t *testing.T) {
 	setStrongJWTSecrets(t)
 	unsetAuthFlags(t)
 
-	os.Setenv("AUTH_OTP_PEPPER", "short") // < 32 bytes
+	_ = os.Setenv("AUTH_OTP_PEPPER", "short") // < 32 bytes
 
 	assert.Panics(t, func() {
 		loadAuthConfig()
@@ -184,7 +184,7 @@ func TestLoadAuthConfig_SMSProviderExplicitFake(t *testing.T) {
 	unsetAuthFlags(t)
 	setStrongJWTSecrets(t)
 
-	os.Setenv("SMS_PROVIDER", "fake")
+	_ = os.Setenv("SMS_PROVIDER", "fake")
 
 	cfg := loadAuthConfig()
 
@@ -195,10 +195,10 @@ func TestLoadAuthConfig_SMSProviderExplicitKavenegar(t *testing.T) {
 	unsetAuthFlags(t)
 	setStrongJWTSecrets(t)
 
-	os.Setenv("SMS_PROVIDER", "kavenegar")
-	os.Setenv("KAVENEGAR_API_KEY", "key")
-	os.Setenv("KAVENEGAR_TEMPLATE", "template")
-	os.Setenv("KAVENEGAR_SENDER", "sender")
+	_ = os.Setenv("SMS_PROVIDER", "kavenegar")
+	_ = os.Setenv("KAVENEGAR_API_KEY", "key")
+	_ = os.Setenv("KAVENEGAR_TEMPLATE", "template")
+	_ = os.Setenv("KAVENEGAR_SENDER", "sender")
 
 	cfg := loadAuthConfig()
 
@@ -212,7 +212,7 @@ func TestLoadAuthConfig_InvalidSMSProviderPanics(t *testing.T) {
 	unsetAuthFlags(t)
 	setStrongJWTSecrets(t)
 
-	os.Setenv("SMS_PROVIDER", "twilio")
+	_ = os.Setenv("SMS_PROVIDER", "twilio")
 
 	assert.Panics(t, func() {
 		loadAuthConfig()
@@ -223,9 +223,9 @@ func TestLoadAuthConfig_KavenegarMissingKeyPanics(t *testing.T) {
 	unsetAuthFlags(t)
 	setStrongJWTSecrets(t)
 
-	os.Setenv("SMS_PROVIDER", "kavenegar")
-	os.Setenv("KAVENEGAR_TEMPLATE", "template")
-	os.Setenv("KAVENEGAR_SENDER", "sender")
+	_ = os.Setenv("SMS_PROVIDER", "kavenegar")
+	_ = os.Setenv("KAVENEGAR_TEMPLATE", "template")
+	_ = os.Setenv("KAVENEGAR_SENDER", "sender")
 	// KAVENEGAR_API_KEY deliberately unset.
 
 	assert.Panics(t, func() {
@@ -237,9 +237,9 @@ func TestLoadAuthConfig_KavenegarMissingTemplatePanics(t *testing.T) {
 	unsetAuthFlags(t)
 	setStrongJWTSecrets(t)
 
-	os.Setenv("SMS_PROVIDER", "kavenegar")
-	os.Setenv("KAVENEGAR_API_KEY", "key")
-	os.Setenv("KAVENEGAR_SENDER", "sender")
+	_ = os.Setenv("SMS_PROVIDER", "kavenegar")
+	_ = os.Setenv("KAVENEGAR_API_KEY", "key")
+	_ = os.Setenv("KAVENEGAR_SENDER", "sender")
 
 	assert.Panics(t, func() {
 		loadAuthConfig()
@@ -250,9 +250,9 @@ func TestLoadAuthConfig_KavenegarMissingSenderPanics(t *testing.T) {
 	unsetAuthFlags(t)
 	setStrongJWTSecrets(t)
 
-	os.Setenv("SMS_PROVIDER", "kavenegar")
-	os.Setenv("KAVENEGAR_API_KEY", "key")
-	os.Setenv("KAVENEGAR_TEMPLATE", "template")
+	_ = os.Setenv("SMS_PROVIDER", "kavenegar")
+	_ = os.Setenv("KAVENEGAR_API_KEY", "key")
+	_ = os.Setenv("KAVENEGAR_TEMPLATE", "template")
 
 	assert.Panics(t, func() {
 		loadAuthConfig()
@@ -286,19 +286,19 @@ func TestLoadAuthConfig_LimiterOverrides(t *testing.T) {
 	unsetAuthFlags(t)
 	setStrongJWTSecrets(t)
 
-	os.Setenv("AUTH_LIMITER_ENABLED", "true")
-	os.Setenv("AUTH_OTP_RESEND_COOLDOWN_SECONDS", "30")
-	os.Setenv("AUTH_OTP_MAX_SENDS_PER_PHONE_PER_WINDOW", "3")
-	os.Setenv("AUTH_OTP_MAX_SENDS_PER_PHONE_WINDOW_SECONDS", "600")
-	os.Setenv("AUTH_OTP_LOCKOUT_ESCALATION_SECONDS", "300,7200,86400")
-	os.Setenv("AUTH_OTP_MAX_SENDS_PER_DEVICE_PER_HOUR", "5")
-	os.Setenv("AUTH_OTP_MAX_SENDS_PER_IP_PER_HOUR", "20")
-	os.Setenv("AUTH_OTP_MAX_DISTINCT_PHONES_PER_IP_PER_HOUR", "5")
-	os.Setenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_HOUR", "500")
-	os.Setenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_DAY", "10000")
-	os.Setenv("AUTH_OTP_VERIFY_MAX_FAILURES_PER_PHONE_PER_HOUR", "5")
-	os.Setenv("AUTH_OTP_VERIFY_LOCK_DURATION_SECONDS", "600")
-	os.Setenv("TRUSTED_PROXIES", "10.0.0.0/8, 192.168.0.0/16")
+	_ = os.Setenv("AUTH_LIMITER_ENABLED", "true")
+	_ = os.Setenv("AUTH_OTP_RESEND_COOLDOWN_SECONDS", "30")
+	_ = os.Setenv("AUTH_OTP_MAX_SENDS_PER_PHONE_PER_WINDOW", "3")
+	_ = os.Setenv("AUTH_OTP_MAX_SENDS_PER_PHONE_WINDOW_SECONDS", "600")
+	_ = os.Setenv("AUTH_OTP_LOCKOUT_ESCALATION_SECONDS", "300,7200,86400")
+	_ = os.Setenv("AUTH_OTP_MAX_SENDS_PER_DEVICE_PER_HOUR", "5")
+	_ = os.Setenv("AUTH_OTP_MAX_SENDS_PER_IP_PER_HOUR", "20")
+	_ = os.Setenv("AUTH_OTP_MAX_DISTINCT_PHONES_PER_IP_PER_HOUR", "5")
+	_ = os.Setenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_HOUR", "500")
+	_ = os.Setenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_DAY", "10000")
+	_ = os.Setenv("AUTH_OTP_VERIFY_MAX_FAILURES_PER_PHONE_PER_HOUR", "5")
+	_ = os.Setenv("AUTH_OTP_VERIFY_LOCK_DURATION_SECONDS", "600")
+	_ = os.Setenv("TRUSTED_PROXIES", "10.0.0.0/8, 192.168.0.0/16")
 
 	cfg := loadAuthConfig()
 
@@ -321,8 +321,8 @@ func TestLoadAuthConfig_GlobalMaxZeroPanicsWhenLimiterEnabled(t *testing.T) {
 	unsetAuthFlags(t)
 	setStrongJWTSecrets(t)
 
-	os.Setenv("AUTH_LIMITER_ENABLED", "true")
-	os.Setenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_HOUR", "0")
+	_ = os.Setenv("AUTH_LIMITER_ENABLED", "true")
+	_ = os.Setenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_HOUR", "0")
 
 	assert.Panics(t, func() {
 		loadAuthConfig()
@@ -333,9 +333,9 @@ func TestLoadAuthConfig_GlobalMaxValidWhenLimiterEnabled(t *testing.T) {
 	unsetAuthFlags(t)
 	setStrongJWTSecrets(t)
 
-	os.Setenv("AUTH_LIMITER_ENABLED", "true")
-	os.Setenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_HOUR", "500")
-	os.Setenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_DAY", "10000")
+	_ = os.Setenv("AUTH_LIMITER_ENABLED", "true")
+	_ = os.Setenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_HOUR", "500")
+	_ = os.Setenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_DAY", "10000")
 
 	cfg := loadAuthConfig()
 	assert.True(t, cfg.LimiterEnabled)
@@ -349,9 +349,9 @@ func TestLoadAuthConfig_GlobalMaxOKWhenLimiterDisabled(t *testing.T) {
 
 	// Limiter disabled: validation is skipped, zero values are preserved
 	// (parseAuthInt returns 0 when explicitly set, not the default).
-	os.Setenv("AUTH_LIMITER_ENABLED", "false")
-	os.Setenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_HOUR", "0")
-	os.Setenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_DAY", "0")
+	_ = os.Setenv("AUTH_LIMITER_ENABLED", "false")
+	_ = os.Setenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_HOUR", "0")
+	_ = os.Setenv("AUTH_OTP_GLOBAL_MAX_SENDS_PER_DAY", "0")
 
 	cfg := loadAuthConfig()
 	assert.False(t, cfg.LimiterEnabled)
@@ -363,7 +363,7 @@ func TestLoadAuthConfig_TrustedProxiesValid(t *testing.T) {
 	unsetAuthFlags(t)
 	setStrongJWTSecrets(t)
 
-	os.Setenv("TRUSTED_PROXIES", "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16")
+	_ = os.Setenv("TRUSTED_PROXIES", "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16")
 
 	cfg := loadAuthConfig()
 
@@ -374,7 +374,7 @@ func TestLoadAuthConfig_TrustedProxiesInvalidPanics(t *testing.T) {
 	unsetAuthFlags(t)
 	setStrongJWTSecrets(t)
 
-	os.Setenv("TRUSTED_PROXIES", "not-a-cidr")
+	_ = os.Setenv("TRUSTED_PROXIES", "not-a-cidr")
 
 	assert.Panics(t, func() {
 		loadAuthConfig()
@@ -385,7 +385,7 @@ func TestLoadAuthConfig_LockoutEscalationInvalidPanics(t *testing.T) {
 	unsetAuthFlags(t)
 	setStrongJWTSecrets(t)
 
-	os.Setenv("AUTH_OTP_LOCKOUT_ESCALATION_SECONDS", "900,abc,3600")
+	_ = os.Setenv("AUTH_OTP_LOCKOUT_ESCALATION_SECONDS", "900,abc,3600")
 
 	assert.Panics(t, func() {
 		loadAuthConfig()

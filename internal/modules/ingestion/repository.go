@@ -142,6 +142,7 @@ func (r *Repository) GetAssetsByDraftID(ctx context.Context, draftID string) ([]
 
 type ListDraftsParams struct {
 	Status string
+	Sort   string
 	Limit  int
 	Offset int
 }
@@ -177,6 +178,27 @@ func (r *Repository) ListDrafts(ctx context.Context, params ListDraftsParams) ([
 		return nil, 0, err
 	}
 
+	orderBy := "ORDER BY d.created_at DESC"
+	switch params.Sort {
+	case "review", "ready_for_review", "needs_review":
+		orderBy = `ORDER BY CASE d.status
+			WHEN 'review' THEN 0
+			WHEN 'enrichment_failed' THEN 1
+			WHEN 'pending' THEN 2
+			WHEN 'enriching' THEN 3
+			WHEN 'accepted' THEN 4
+			WHEN 'published' THEN 5
+			WHEN 'rejected' THEN 6
+			ELSE 7
+		END ASC, d.created_at DESC`
+	case "oldest":
+		orderBy = "ORDER BY d.created_at ASC"
+	case "status":
+		orderBy = "ORDER BY d.status ASC, d.created_at DESC"
+	case "", "newest":
+		orderBy = "ORDER BY d.created_at DESC"
+	}
+
 	query := `
 		SELECT
 			d.id, d.original_filename, d.file_size, d.format,
@@ -187,7 +209,7 @@ func (r *Repository) ListDrafts(ctx context.Context, params ListDraftsParams) ([
 		FROM ingestion_drafts d
 		LEFT JOIN ingestion_draft_assets a ON a.draft_id = d.id AND a.asset_type = 'cover'
 	` + where + `
-		ORDER BY d.created_at DESC
+		` + orderBy + `
 		LIMIT $` + fmt.Sprintf("%d", len(args)+1) + `
 		OFFSET $` + fmt.Sprintf("%d", len(args)+2)
 
@@ -318,7 +340,10 @@ func (r *Repository) DeleteDraft(ctx context.Context, id string) error {
 		return fmt.Errorf("delete draft: %w", err)
 	}
 
-	rows, _ := result.RowsAffected()
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("rows affected: %w", err)
+	}
 	if rows == 0 {
 		return sql.ErrNoRows
 	}

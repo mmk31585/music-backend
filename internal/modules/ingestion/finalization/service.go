@@ -39,6 +39,8 @@ type FinalizeResult struct {
 	ArtistID      string `json:"artistId"`
 	AlbumID       string `json:"albumId,omitempty"`
 	TrackID       string `json:"trackId"`
+	Title         string `json:"title,omitempty"`
+	Status        string `json:"status,omitempty"`
 	AudioURL      string `json:"audioUrl"`
 	CoverURL      string `json:"coverUrl,omitempty"`
 	CoverThumbURL string `json:"coverThumbUrl,omitempty"`
@@ -479,6 +481,8 @@ func (s *Service) Finalize(ctx context.Context, draftID, draftStatus, draftFilep
 	result.AudioURL = audioURL
 	result.CoverURL = platformstorage.ResolveCoverURL(ctx, s.storage, trackCoverKey, trackCoverURL)
 	result.TrackID = trackID.String()
+	result.Title = final.Track.Title
+	result.Status = "published"
 
 	return result, nil
 }
