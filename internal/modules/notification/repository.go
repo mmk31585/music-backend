@@ -281,3 +281,33 @@ func (r *Repository) NotifyArtistFollowersForTrack(ctx context.Context, trackID,
 	`, trackID, body, trackTitle)
 	return err
 }
+
+// NotifyArtistFollowersForAlbum fans out a Persian "new_release" notification
+// to every follower of the album's artist(s) in a single SQL INSERT...SELECT.
+// Checks both artist_follows (follow module) and followed_artists (library module),
+// and matches both album_artists join rows and albums.artist_id.
+func (r *Repository) NotifyArtistFollowersForAlbum(ctx context.Context, albumID, albumTitle string) error {
+	if albumID == "" {
+		return nil
+	}
+	body := "آلبوم جدیدی از هنرمندی که دنبال می\u200cکنید منتشر شد."
+	if albumTitle != "" {
+		body = "آلبوم «" + albumTitle + "» از هنرمندی که دنبال می\u200cکنید منتشر شد."
+	}
+	_, err := r.db.ExecContext(ctx, `
+		INSERT INTO notifications (user_id, type, title, body, entity_type, entity_id, payload)
+		SELECT DISTINCT followers.user_id, 'new_release', 'آلبوم جدید منتشر شد', $2, 'album', $1,
+		       jsonb_build_object('albumId', $1, 'title', $3)
+		FROM (
+			SELECT user_id, artist_id FROM artist_follows
+			UNION
+			SELECT user_id, artist_id FROM followed_artists
+		) followers
+		JOIN (
+			SELECT artist_id FROM album_artists WHERE album_id = $1::uuid
+			UNION
+			SELECT artist_id FROM albums WHERE id = $1::uuid AND artist_id IS NOT NULL
+		) aa ON aa.artist_id = followers.artist_id
+	`, albumID, body, albumTitle)
+	return err
+}

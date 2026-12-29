@@ -27,15 +27,23 @@ type similarTracksResponse struct {
 
 type SimilarityMLClient struct {
 	baseURL    string
+	token      string
 	httpClient *http.Client
 }
 
 func NewSimilarityMLClient(cfg config.MLServiceConfig) *SimilarityMLClient {
 	return &SimilarityMLClient{
 		baseURL: cfg.BaseURL,
+		token:   strings.TrimSpace(cfg.InternalToken),
 		httpClient: &http.Client{
 			Timeout: cfg.RequestTimeout,
 		},
+	}
+}
+
+func (c *SimilarityMLClient) setAuthHeader(req *http.Request) {
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
 }
 
@@ -50,6 +58,7 @@ func (c *SimilarityMLClient) GetSimilarTracks(
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
+	c.setAuthHeader(httpReq)
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
@@ -101,7 +110,7 @@ func (c *SimilarityMLClient) GetSimilarToTrackSet(
 		"track_ids": trackIDs,
 	}
 	if len(excludeTrackIDs) > 0 {
-		body["exclude_ids"] = excludeTrackIDs
+		body["exclude"] = excludeTrackIDs
 	}
 
 	jsonBody, err := json.Marshal(body)
@@ -114,6 +123,7 @@ func (c *SimilarityMLClient) GetSimilarToTrackSet(
 		return nil, fmt.Errorf("create request: %w", err)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	c.setAuthHeader(httpReq)
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
@@ -169,6 +179,7 @@ func (c *SimilarityMLClient) GetBulkTempo(ctx context.Context, trackIDs []string
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
+	c.setAuthHeader(httpReq)
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {

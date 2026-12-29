@@ -16,7 +16,7 @@ func RegisterInternalRoutes(api *gin.RouterGroup, handler *Handler, hmacMW gin.H
 	}
 }
 
-func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFunc, adminMW gin.HandlerFunc) {
+func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFunc, adminMW gin.HandlerFunc, optionalAuthMW gin.HandlerFunc) {
 	// --- Admin routes (auth + admin role required) ---
 	admin := rg.Group("/admin")
 	admin.Use(authMW, adminMW)
@@ -53,6 +53,10 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFun
 	rg.GET("/music-videos/explore", handler.ListExplore)
 	rg.GET("/music-videos/by-track/:trackId", handler.ListByTrack)
 
+	// --- Track like visibility & public liked tracks ---
+	rg.PUT("/tracks/:trackId/like/visibility", authMW, handler.SetTrackLikeVisibility)
+	rg.GET("/users/:id/liked-tracks", handler.GetPublicLikedTracks)
+
 	// --- User music-status routes (auth required) ---
 	user := rg.Group("/users/me")
 	user.Use(authMW)
@@ -61,6 +65,6 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFun
 		user.DELETE("/music-status", handler.ClearMusicStatus)
 	}
 
-	// --- Public user music-status route ---
-	rg.GET("/users/:id/music-status", handler.GetMusicStatus)
+	// --- Public user music-status route (optional auth for privacy checks) ---
+	rg.GET("/users/:id/music-status", optionalAuthMW, handler.GetMusicStatus)
 }

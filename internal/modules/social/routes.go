@@ -2,7 +2,7 @@ package social
 
 import "github.com/gin-gonic/gin"
 
-func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFunc) {
+func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFunc, optionalAuthMW gin.HandlerFunc) {
 	social := rg.Group("/social")
 
 	// Public read-only endpoints (no auth required)
@@ -19,7 +19,7 @@ func RegisterRoutes(rg *gin.RouterGroup, handler *Handler, authMW gin.HandlerFun
 	social.GET("/discussions", handler.GetDiscussions)
 	social.GET("/followers/:userId", handler.GetFollowers)
 	social.GET("/following/:userId", handler.GetFollowing)
-	social.GET("/following", handler.GetFollowing)
+	social.GET("/following", optionalAuthMW, handler.GetFollowing)
 	social.GET("/ratings/:trackId", handler.GetTrackRatings)
 
 	// Protected endpoints (require auth)

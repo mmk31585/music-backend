@@ -109,8 +109,8 @@ func TestRepository_ListFollowedArtists_UnionsBothTables(t *testing.T) {
 
 	mock.ExpectQuery(`FROM followed_artists .+ UNION ALL .+ FROM artist_follows`).
 		WithArgs(userID, 20, 0).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "cover_url", "created_at"}).
-			AddRow(artistID, "Artist One", nil, now))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "cover_url", "image_key", "created_at"}).
+			AddRow(artistID, "Artist One", nil, nil, now))
 
 	items, err := repo.ListFollowedArtists(context.Background(), userID, 20, 0)
 	require.NoError(t, err)

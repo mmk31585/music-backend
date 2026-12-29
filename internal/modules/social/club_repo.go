@@ -121,11 +121,13 @@ func (r *repository) IsClubAdmin(ctx context.Context, clubID, userID uuid.UUID) 
 	return exists, err
 }
 
+const defaultClubMembersLimit = 200
+
 func (r *repository) GetClubMembers(ctx context.Context, clubID uuid.UUID) ([]MusicClubMember, error) {
 	var items []MusicClubMember
 	err := r.db.SelectContext(ctx, &items, `
-		SELECT * FROM music_club_members WHERE club_id = $1 ORDER BY role ASC, joined_at ASC
-	`, clubID)
+		SELECT * FROM music_club_members WHERE club_id = $1 ORDER BY role ASC, joined_at ASC LIMIT $2
+	`, clubID, defaultClubMembersLimit)
 	return items, err
 }
 

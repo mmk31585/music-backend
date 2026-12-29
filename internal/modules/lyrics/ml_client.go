@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mmk31585/music-backend/internal/config"
@@ -20,6 +21,7 @@ import (
 // lyrics generation jobs.
 type MLServiceClient struct {
 	baseURL    string
+	token      string
 	secret     string
 	httpClient *http.Client
 }
@@ -28,10 +30,17 @@ type MLServiceClient struct {
 func NewMLServiceClient(cfg config.MLServiceConfig) *MLServiceClient {
 	return &MLServiceClient{
 		baseURL: cfg.BaseURL,
+		token:   strings.TrimSpace(cfg.InternalToken),
 		secret:  cfg.WebhookHMACSecret,
 		httpClient: &http.Client{
 			Timeout: cfg.RequestTimeout,
 		},
+	}
+}
+
+func (c *MLServiceClient) setAuthHeader(req *http.Request) {
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
 }
 
@@ -86,6 +95,7 @@ func (c *MLServiceClient) EnqueueLyricsJob(ctx context.Context, req CreateLyrics
 		return "", fmt.Errorf("create request: %w", err)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	c.setAuthHeader(httpReq)
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
@@ -121,6 +131,7 @@ func (c *MLServiceClient) GetJobByTrack(ctx context.Context, trackID string) (*L
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
+	c.setAuthHeader(httpReq)
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {

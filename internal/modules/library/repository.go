@@ -199,6 +199,7 @@ func (r *Repository) ListLikedTracks(ctx context.Context, userID string, limit, 
 			al.id,
 			al.title,
 			COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, '')) AS cover_url,
+			COALESCE(NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')) AS cover_key,
 			t.audio_url,
 			t.duration_seconds,
 			lt.created_at,
@@ -229,6 +230,7 @@ func (r *Repository) ListLikedTracks(ctx context.Context, userID string, limit, 
 			&item.AlbumID,
 			&item.AlbumTitle,
 			&item.CoverURL,
+			&item.CoverKey,
 			&item.AudioURL,
 			&item.DurationSeconds,
 			&item.AddedAt,
@@ -250,6 +252,7 @@ func (r *Repository) ListLikedAlbums(ctx context.Context, userID string, limit, 
 			ar.id,
 			ar.name,
 			al.cover_url,
+			al.cover_key,
 			al.release_date,
 			la.created_at
 		FROM liked_albums la
@@ -275,6 +278,7 @@ func (r *Repository) ListLikedAlbums(ctx context.Context, userID string, limit, 
 			&item.ArtistID,
 			&item.ArtistName,
 			&item.CoverURL,
+			&item.CoverKey,
 			&item.ReleaseDate,
 			&item.AddedAt,
 		); err != nil {
@@ -301,6 +305,7 @@ func (r *Repository) ListFollowedArtists(ctx context.Context, userID string, lim
 			ar.id,
 			ar.name,
 			ar.image_url AS cover_url,
+			ar.image_key,
 			af.created_at
 		FROM all_follows af
 		JOIN artists ar ON ar.id = af.artist_id
@@ -321,6 +326,7 @@ func (r *Repository) ListFollowedArtists(ctx context.Context, userID string, lim
 			&item.ArtistID,
 			&item.Name,
 			&item.CoverURL,
+			&item.ImageKey,
 			&item.FollowedAt,
 		); err != nil {
 			return nil, err
@@ -341,6 +347,7 @@ func (r *Repository) ListPlayHistory(ctx context.Context, userID string, limit i
 			al.id,
 			al.title,
 			COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, '')) AS cover_url,
+			COALESCE(NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')) AS cover_key,
 			t.audio_url,
 			t.duration_seconds,
 			ph.played_at,
@@ -371,6 +378,7 @@ func (r *Repository) ListPlayHistory(ctx context.Context, userID string, limit i
 			&item.AlbumID,
 			&item.AlbumTitle,
 			&item.CoverURL,
+			&item.CoverKey,
 			&item.AudioURL,
 			&item.DurationSeconds,
 			&item.AddedAt,
@@ -394,6 +402,7 @@ func (r *Repository) ListRecentlyPlayed(ctx context.Context, userID string, limi
 			al.id,
 			al.title,
 			COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, '')) AS cover_url,
+			COALESCE(NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')) AS cover_key,
 			t.audio_url,
 			t.duration_seconds,
 			MAX(ph.played_at) AS added_at,
@@ -407,7 +416,9 @@ func (r *Repository) ListRecentlyPlayed(ctx context.Context, userID string, limi
 			t.id, t.title,
 			ar.id, ar.name,
 			al.id, al.title,
-			COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, '')), t.audio_url, t.duration_seconds
+			COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, '')),
+			COALESCE(NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')),
+			t.audio_url, t.duration_seconds
 		ORDER BY MAX(ph.played_at) DESC
 		LIMIT $2
 	`
@@ -429,6 +440,7 @@ func (r *Repository) ListRecentlyPlayed(ctx context.Context, userID string, limi
 			&item.AlbumID,
 			&item.AlbumTitle,
 			&item.CoverURL,
+			&item.CoverKey,
 			&item.AudioURL,
 			&item.DurationSeconds,
 			&item.AddedAt,

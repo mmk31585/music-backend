@@ -60,6 +60,13 @@ func (r *Repository) GetDailyStats(ctx context.Context, userID uuid.UUID, from, 
 func (r *Repository) GetTrackStats(ctx context.Context, userID uuid.UUID) ([]TrackStats, error) {
 	var items []TrackStats
 	err := r.db.SelectContext(ctx, &items, `
+		WITH creator_tracks AS (
+			SELECT id, title, duration_seconds, created_at
+			FROM tracks
+			WHERE artist_id = $1 OR id IN (
+				SELECT track_id FROM track_artists WHERE artist_id = $1
+			)
+		)
 		SELECT
 			t.id AS track_id,
 			t.title,
@@ -67,21 +74,20 @@ func (r *Repository) GetTrackStats(ctx context.Context, userID uuid.UUID) ([]Tra
 			COALESCE(r.likes, 0) AS total_likes,
 			t.duration_seconds AS duration,
 			t.created_at
-		FROM tracks t
+		FROM creator_tracks t
 		LEFT JOIN (
 			SELECT target_id, COUNT(*) AS likes
 			FROM reactions
 			WHERE target_type = 'track' AND type = 'like'
+			  AND target_id IN (SELECT id::text FROM creator_tracks)
 			GROUP BY target_id
 		) r ON r.target_id = t.id::text
 		LEFT JOIN (
 			SELECT track_id, COUNT(*) AS total_plays
 			FROM listening_history
+			WHERE track_id IN (SELECT id FROM creator_tracks)
 			GROUP BY track_id
 		) tp ON tp.track_id = t.id
-		WHERE t.artist_id = $1 OR t.id IN (
-			SELECT track_id FROM track_artists WHERE artist_id = $1
-		)
 		ORDER BY total_plays DESC
 	`, userID)
 	return items, err
@@ -93,11 +99,17 @@ func (r *Repository) RefreshStats(ctx context.Context, userID uuid.UUID) error {
 			total_tracks, total_albums, total_playlists, estimated_revenue, last_calculated)
 		SELECT
 			$1 AS user_id,
-			COALESCE((SELECT COUNT(*) FROM listening_history WHERE user_id = $1), 0) AS total_plays,
+			COALESCE((SELECT COUNT(*) FROM listening_history WHERE track_id IN (
+				SELECT id FROM tracks WHERE artist_id = $1
+				UNION
+				SELECT track_id FROM track_artists WHERE artist_id = $1
+			)), 0) AS total_plays,
 			COALESCE((SELECT COUNT(DISTINCT user_id) FROM listening_history WHERE track_id IN (
 				SELECT id FROM tracks WHERE artist_id = $1
+				UNION
+				SELECT track_id FROM track_artists WHERE artist_id = $1
 			)), 0) AS unique_listeners,
-			COALESCE((SELECT COUNT(*) FROM user_follows WHERE followed_id = $1), 0) AS total_followers,
+			COALESCE((SELECT COUNT(*) FROM user_follows WHERE followee_id = $1), 0) AS total_followers,
 			COALESCE((SELECT COUNT(*) FROM tracks WHERE artist_id = $1), 0) AS total_tracks,
 			COALESCE((SELECT COUNT(*) FROM albums WHERE artist_id = $1), 0) AS total_albums,
 			COALESCE((SELECT COUNT(*) FROM playlists WHERE user_id = $1), 0) AS total_playlists,
@@ -251,12 +263,27 @@ func (r *Repository) GetAudienceOverview(ctx context.Context, userID uuid.UUID) 
 func (r *Repository) GetCreatorContent(ctx context.Context, userID uuid.UUID) (*CreatorContent, error) {
 	var tracks []TrackStats
 	err := r.db.SelectContext(ctx, &tracks, `
+		WITH creator_tracks AS (
+			SELECT id, title, duration_seconds, created_at
+			FROM tracks
+			WHERE artist_id = $1
+		)
 		SELECT t.id AS track_id, t.title, COALESCE(tp.total_plays, 0) AS total_plays,
 			COALESCE(r.likes, 0) AS total_likes, t.duration_seconds AS duration, t.created_at
-		FROM tracks t
-		LEFT JOIN (SELECT target_id, COUNT(*) AS likes FROM reactions WHERE target_type = 'track' AND type = 'like' GROUP BY target_id) r ON r.target_id = t.id::text
-		LEFT JOIN (SELECT track_id, COUNT(*) AS total_plays FROM listening_history GROUP BY track_id) tp ON tp.track_id = t.id
-		WHERE t.artist_id = $1
+		FROM creator_tracks t
+		LEFT JOIN (
+			SELECT target_id, COUNT(*) AS likes
+			FROM reactions
+			WHERE target_type = 'track' AND type = 'like'
+			  AND target_id IN (SELECT id::text FROM creator_tracks)
+			GROUP BY target_id
+		) r ON r.target_id = t.id::text
+		LEFT JOIN (
+			SELECT track_id, COUNT(*) AS total_plays
+			FROM listening_history
+			WHERE track_id IN (SELECT id FROM creator_tracks)
+			GROUP BY track_id
+		) tp ON tp.track_id = t.id
 		ORDER BY t.created_at DESC
 	`, userID)
 	if err != nil {
@@ -270,7 +297,14 @@ func (r *Repository) GetCreatorContent(ctx context.Context, userID uuid.UUID) (*
 			COALESCE(SUM(tp.total_plays), 0) AS total_plays, a.cover_url
 		FROM albums a
 		LEFT JOIN tracks t ON t.album_id = a.id
-		LEFT JOIN (SELECT track_id, COUNT(*) AS total_plays FROM listening_history GROUP BY track_id) tp ON tp.track_id = t.id
+		LEFT JOIN (
+			SELECT track_id, COUNT(*) AS total_plays
+			FROM listening_history
+			WHERE track_id IN (
+				SELECT id FROM tracks WHERE album_id IN (SELECT id FROM albums WHERE artist_id = $1)
+			)
+			GROUP BY track_id
+		) tp ON tp.track_id = t.id
 		WHERE a.artist_id = $1
 		GROUP BY a.id, a.title, a.release_date, a.cover_url
 		ORDER BY a.release_date DESC

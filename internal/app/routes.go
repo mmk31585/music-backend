@@ -219,14 +219,14 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 	reactions.RegisterRoutes(api, c.ReactionsHandler, c.AuthMW)
 	gamification.RegisterRoutes(api, c.GamificationHandler, c.AuthMW, c.AdminMW)
 	creator.RegisterRoutes(api, c.CreatorHandler, c.AuthMW)
-	social.RegisterRoutes(api, c.SocialHandler, c.AuthMW)
+	social.RegisterRoutes(api, c.SocialHandler, c.AuthMW, c.OptionalAuthMW)
 	ai.RegisterRoutes(api, c.AIHandler, c.AuthMW)
 
 	realtime.RegisterRoutes(api, c.RealtimeHandler, c.AuthMW, c.RealtimeTicketSvc, c.RealtimeWSHandler)
 
 	cacheadmin.RegisterAdminRoutes(api, c.CacheAdminHandler, c.AuthMW, c.AdminMW)
 
-	video.RegisterRoutes(api, c.VideoHandler, c.AuthMW, c.AdminMW)
+	video.RegisterRoutes(api, c.VideoHandler, c.AuthMW, c.AdminMW, c.OptionalAuthMW)
 	video.RegisterInternalRoutes(api, c.VideoHandler, c.MLServiceHMACMW)
 
 	// Start periodic enrichment only when background workers are enabled on this process

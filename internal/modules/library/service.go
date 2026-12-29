@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/mmk31585/music-backend/internal/platform/events"
+	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 )
 
 var ErrInvalidLimit = errors.New("invalid limit")
@@ -14,6 +15,35 @@ var ErrInvalidLimit = errors.New("invalid limit")
 type Service struct {
 	repo      *Repository
 	publisher events.Publisher
+	storage   platformstorage.Storage
+}
+
+// SetStorage wires object storage so cover keys and legacy presigned URLs are
+// re-signed at read time.
+func (s *Service) SetStorage(st platformstorage.Storage) {
+	s.storage = st
+}
+
+func (s *Service) resolveTrackItems(ctx context.Context, items []LibraryTrackItem) {
+	for i := range items {
+		items[i].CoverURL = platformstorage.ResolveCoverURLPtr(ctx, s.storage, items[i].CoverKey, items[i].CoverURL)
+		if items[i].AudioURL != nil && platformstorage.IsPresignedURL(*items[i].AudioURL) {
+			streamPath := "/api/v1/player/tracks/" + items[i].TrackID + "/stream"
+			items[i].AudioURL = &streamPath
+		}
+	}
+}
+
+func (s *Service) resolveAlbumItems(ctx context.Context, items []LibraryAlbumItem) {
+	for i := range items {
+		items[i].CoverURL = platformstorage.ResolveCoverURLPtr(ctx, s.storage, items[i].CoverKey, items[i].CoverURL)
+	}
+}
+
+func (s *Service) resolveArtistItems(ctx context.Context, items []LibraryArtistItem) {
+	for i := range items {
+		items[i].CoverURL = platformstorage.ResolveCoverURLPtr(ctx, s.storage, items[i].ImageKey, items[i].CoverURL)
+	}
 }
 
 func NewService(repo *Repository) *Service {
@@ -121,7 +151,12 @@ func (s *Service) ListLikedTracks(ctx context.Context, userID string, page, limi
 		limit = 20
 	}
 	offset := (page - 1) * limit
-	return s.repo.ListLikedTracks(ctx, userID, limit, offset)
+	items, err := s.repo.ListLikedTracks(ctx, userID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	s.resolveTrackItems(ctx, items)
+	return items, nil
 }
 
 func (s *Service) ListLikedAlbums(ctx context.Context, userID string, page, limit int) ([]LibraryAlbumItem, error) {
@@ -132,7 +167,12 @@ func (s *Service) ListLikedAlbums(ctx context.Context, userID string, page, limi
 		limit = 20
 	}
 	offset := (page - 1) * limit
-	return s.repo.ListLikedAlbums(ctx, userID, limit, offset)
+	items, err := s.repo.ListLikedAlbums(ctx, userID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	s.resolveAlbumItems(ctx, items)
+	return items, nil
 }
 
 func (s *Service) ListFollowedArtists(ctx context.Context, userID string, page, limit int) ([]LibraryArtistItem, error) {
@@ -143,7 +183,12 @@ func (s *Service) ListFollowedArtists(ctx context.Context, userID string, page, 
 		limit = 20
 	}
 	offset := (page - 1) * limit
-	return s.repo.ListFollowedArtists(ctx, userID, limit, offset)
+	items, err := s.repo.ListFollowedArtists(ctx, userID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	s.resolveArtistItems(ctx, items)
+	return items, nil
 }
 
 func (s *Service) ListPlayHistory(ctx context.Context, userID string, limit int) ([]LibraryTrackItem, error) {
@@ -153,7 +198,12 @@ func (s *Service) ListPlayHistory(ctx context.Context, userID string, limit int)
 	if limit > 200 {
 		return nil, ErrInvalidLimit
 	}
-	return s.repo.ListPlayHistory(ctx, userID, limit)
+	items, err := s.repo.ListPlayHistory(ctx, userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	s.resolveTrackItems(ctx, items)
+	return items, nil
 }
 
 func (s *Service) ListRecentlyPlayed(ctx context.Context, userID string, limit int) ([]LibraryTrackItem, error) {
@@ -163,5 +213,10 @@ func (s *Service) ListRecentlyPlayed(ctx context.Context, userID string, limit i
 	if limit > 200 {
 		return nil, ErrInvalidLimit
 	}
-	return s.repo.ListRecentlyPlayed(ctx, userID, limit)
+	items, err := s.repo.ListRecentlyPlayed(ctx, userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	s.resolveTrackItems(ctx, items)
+	return items, nil
 }

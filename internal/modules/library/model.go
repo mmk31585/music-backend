@@ -40,6 +40,7 @@ type LibraryTrackItem struct {
 	AlbumID         *string    `json:"album_id,omitempty"`
 	AlbumTitle      *string    `json:"album_title,omitempty"`
 	CoverURL        *string    `json:"cover_url,omitempty"`
+	CoverKey        *string    `json:"-"`
 	AudioURL        *string    `json:"audio_url,omitempty"`
 	DurationSeconds *int       `json:"duration_seconds,omitempty"`
 	AddedAt         time.Time  `json:"added_at"`
@@ -52,6 +53,7 @@ type LibraryAlbumItem struct {
 	ArtistID    *string    `json:"artist_id,omitempty"`
 	ArtistName  *string    `json:"artist_name,omitempty"`
 	CoverURL    *string    `json:"cover_url,omitempty"`
+	CoverKey    *string    `json:"-"`
 	ReleaseDate *time.Time `json:"release_date,omitempty"`
 	AddedAt     time.Time  `json:"added_at"`
 }
@@ -60,5 +62,6 @@ type LibraryArtistItem struct {
 	ArtistID   string    `json:"artist_id"`
 	Name       string    `json:"name"`
 	CoverURL   *string   `json:"cover_url,omitempty"`
+	ImageKey   *string   `json:"-"`
 	FollowedAt time.Time `json:"followed_at"`
 }

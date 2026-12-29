@@ -127,3 +127,22 @@ func TestRepository_CountUnreadByUser(t *testing.T) {
 	assert.Equal(t, 5, count)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestRepository_NotifyArtistFollowersForAlbum(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	repo := NewRepository(sqlx.NewDb(db, "pgx"))
+	albumID := uuid.NewString()
+
+	mock.ExpectExec(`(?s)INSERT INTO notifications.*'album'.*artist_follows.*UNION.*followed_artists.*album_artists.*UNION.*albums`).
+		WithArgs(albumID, "آلبوم «شب» از هنرمندی که دنبال می\u200cکنید منتشر شد.", "شب").
+		WillReturnResult(sqlmock.NewResult(0, 3))
+
+	require.NoError(t, repo.NotifyArtistFollowersForAlbum(context.Background(), albumID, "شب"))
+	assert.NoError(t, mock.ExpectationsWereMet())
+
+	// Empty albumID is a no-op
+	require.NoError(t, repo.NotifyArtistFollowersForAlbum(context.Background(), "", "شب"))
+}

@@ -765,6 +765,8 @@ func (h *Handler) resolveTrackAudioURL(ctx context.Context, rawAudioURL string) 
 	return ""
 }
 
+var aiLyricsHTTPClient = &http.Client{Timeout: 28 * time.Second}
+
 func syncLyricsViaAIService(ctx context.Context, title, artist, plainText string, durationSeconds int, language, audioURL string) (aiLyricsSyncResult, error) {
 	var empty aiLyricsSyncResult
 	baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("AI_SERVICE_BASE_URL")), "/")
@@ -796,7 +798,7 @@ func syncLyricsViaAIService(ctx context.Context, title, artist, plainText string
 		httpReq.Header.Set("X-Internal-Token", token)
 	}
 
-	resp, err := http.DefaultClient.Do(httpReq)
+	resp, err := aiLyricsHTTPClient.Do(httpReq)
 	if err != nil {
 		return empty, err
 	}

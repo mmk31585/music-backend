@@ -639,6 +639,7 @@ func (c *Container) buildPlaylist() {
 func (c *Container) buildLibrary() {
 	libraryRepo := library.NewRepository(c.SQLX)
 	c.LibraryService = library.NewServiceWithPublisher(libraryRepo, c.Bus)
+	c.LibraryService.SetStorage(c.Storage)
 	c.LibraryHandler = library.NewHandler(c.LibraryService)
 }
 
