@@ -1025,10 +1025,10 @@ func (c *Container) subscribeEvents() {
 	analyticsEvents := analytics.NewEventHandler(c.AnalyticsService)
 	notificationEvents := notification.NewEventHandler(c.NotificationService)
 	recommendationEvents := recommendation.NewEventHandler(c.RecommendationService)
-	historyEvents := history.NewEventHandler(c.HistoryService)
 
 	c.Bus.Subscribe(events.EventTrackPlayed, analyticsEvents.OnTrackPlayed)
-	c.Bus.Subscribe(events.EventTrackPlayed, historyEvents.OnTrackPlayed)
+	// Do NOT subscribe history.OnTrackPlayed here: player.RecordPlay already writes
+	// the authoritative row to listening_history atomically with play_count.
 	c.Bus.Subscribe(events.EventTrackPlayed, recommendationEvents.OnTrackPlayed)
 	c.Bus.Subscribe(events.EventTrackPlayed, c.VideoEventHandler.OnTrackPlayed)
 	c.Bus.Subscribe(events.EventTrackPlayed, c.GamificationEventHandler.OnTrackPlayed)

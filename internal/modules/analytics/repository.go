@@ -374,11 +374,17 @@ func (r *Repository) GetOverview(ctx context.Context) (Overview, error) {
 				FROM listening_history
 				WHERE played_at >= NOW() - INTERVAL '30 days'
 			), 0) AS active_users_last_30d,
-			COALESCE((
-				SELECT SUM(file_size)::numeric / 1048576.0
-				FROM media_assets
-				WHERE deleted_at IS NULL
-			), 0) AS storage_used_mb
+			(
+				COALESCE((
+					SELECT SUM(file_size)::numeric
+					FROM media_assets
+					WHERE deleted_at IS NULL
+				), 0) + COALESCE((
+					SELECT SUM(file_size)::numeric
+					FROM ingestion_drafts
+					WHERE file_size > 0 AND status <> 'rejected'
+				), 0)
+			) / 1048576.0 AS storage_used_mb
 	`)
 	if err != nil {
 		return Overview{}, err
