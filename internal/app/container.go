@@ -885,13 +885,16 @@ func (c *Container) buildAI(a *App) {
 func (c *Container) buildRealtime(a *App) {
 	deviceRepo := realtime.NewRepository(a.DB)
 	presence := realtime.NewPresenceManager(c.RDB, a.Logger)
+	relayStore := realtime.NewRelayStore(c.RDB)
 	ticketSvc := realtime.NewTicketService(c.RDB,
 		time.Duration(a.Config.Auth.RealtimeTicketTTLSeconds)*time.Second,
 		a.Logger,
 	)
 	realtimeSvc := realtime.NewService(deviceRepo, presence, a.Logger)
+	realtimeSvc.SetRelayStore(relayStore)
 	realtimeHandler := realtime.NewHandler(realtimeSvc, a.Validator)
 	realtimeHandler.SetRedisClient(c.RDB)
+	realtimeHandler.SetRelayStore(relayStore)
 
 	// Session revocation checker: reuse the same Redis-first + fail-closed DB
 	// check as auth middleware with a bounded context timeout.
@@ -917,6 +920,7 @@ func (c *Container) buildRealtime(a *App) {
 	}
 
 	wsHandler := realtime.NewWSHandler(c.WSHub, ticketSvc, sessionRevoked, deviceRepo, presence, a.Logger)
+	wsHandler.SetRelayStore(relayStore)
 
 	c.RealtimeTicketSvc = ticketSvc
 	c.RealtimePresence = presence

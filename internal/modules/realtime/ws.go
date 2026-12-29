@@ -16,17 +16,25 @@ import (
 
 // WSHandler handles ticket-authenticated WebSocket connections for realtime.
 // It wraps the platform ws.Hub and adds: ticket validation, session re-validation,
-// device registration, presence heartbeats, and revocation handling.
+// device registration, presence heartbeats, durable relay fallback, and revocation handling.
 type WSHandler struct {
 	hub            *ws.Hub
 	ticketSvc      *TicketService
 	sessionRevoked func(sessionID string) (bool, error)
 	deviceRepo     RepositoryInterface
 	presence       *PresenceManager
+	relay          *RelayStore
 	log            *zap.Logger
 
 	connsMu sync.RWMutex
 	conns   map[string]*wsConn // ticket -> connection state
+}
+
+// SetRelayStore wires the shared durable relay store so commands targeting devices
+// not connected to this WS hub are persisted for REST polling, and playback state
+// updates are visible to GET /devices.
+func (h *WSHandler) SetRelayStore(relay *RelayStore) {
+	h.relay = relay
 }
 
 // wsConn holds per-connection metadata for multi-device fan-out.
@@ -41,6 +49,19 @@ type wsConn struct {
 	writeMu       sync.Mutex
 }
 
+func (wc *wsConn) matchesTarget(targetDeviceID string) bool {
+	if targetDeviceID == "" {
+		return true
+	}
+	if wc.deviceID == targetDeviceID {
+		return true
+	}
+	if cid, ok := wc.clientDevID.Load().(string); ok && cid != "" && cid == targetDeviceID {
+		return true
+	}
+	return false
+}
+
 func (wc *wsConn) writeJSON(msg ws.Message) error {
 	wc.writeMu.Lock()
 	defer wc.writeMu.Unlock()
@@ -51,13 +72,14 @@ func (wc *wsConn) writeJSON(msg ws.Message) error {
 	return wc.conn.WriteJSON(msg)
 }
 
-// relayToUserDevices sends a message to all active device connections of the same user.
+// relayToUserDevices sends a message to active device connections of the same user.
 // When excludeTicket is non-empty, the sender connection is skipped.
-func (h *WSHandler) relayToUserDevices(userID, excludeTicket string, msg ws.Message) int {
+// When targetDeviceID is non-empty, only connections matching that device receive the message.
+func (h *WSHandler) relayToUserDevices(userID, excludeTicket, targetDeviceID string, msg ws.Message) int {
 	h.connsMu.RLock()
 	targets := make([]*wsConn, 0, len(h.conns))
 	for t, wc := range h.conns {
-		if wc.userID == userID && (excludeTicket == "" || t != excludeTicket) {
+		if wc.userID == userID && (excludeTicket == "" || t != excludeTicket) && wc.matchesTarget(targetDeviceID) {
 			targets = append(targets, wc)
 		}
 	}
@@ -81,6 +103,9 @@ func (h *WSHandler) relayToUserDevices(userID, excludeTicket string, msg ws.Mess
 
 // NewWSHandler creates a WS handler for realtime connections.
 func NewWSHandler(hub *ws.Hub, ticketSvc *TicketService, sessionRevoked func(sessionID string) (bool, error), deviceRepo RepositoryInterface, presence *PresenceManager, log *zap.Logger) *WSHandler {
+	if log == nil {
+		log = zap.NewNop()
+	}
 	return &WSHandler{
 		hub:            hub,
 		ticketSvc:      ticketSvc,
@@ -103,8 +128,12 @@ func (h *WSHandler) HandleTicketWS(w http.ResponseWriter, r *http.Request) {
 
 	userID, sessionID, err := h.ticketSvc.Consume(r.Context(), ticket)
 	if err != nil {
+		ticketPreview := ticket
+		if len(ticketPreview) > 8 {
+			ticketPreview = ticketPreview[:8]
+		}
 		h.log.Warn("realtime ws: ticket consume failed",
-			zap.String("ticket", ticket[:8]), zap.Error(err))
+			zap.String("ticket", ticketPreview), zap.Error(err))
 		http.Error(w, "invalid or expired ticket", http.StatusUnauthorized)
 		return
 	}
@@ -173,9 +202,10 @@ func (h *WSHandler) HandleTicketWS(w http.ResponseWriter, r *http.Request) {
 	}
 	h.hub.RegisterClient(client)
 
-	// Mark device online.
-	_ = h.deviceRepo.SetDeviceOnline(r.Context(), deviceID, true)
-	_ = h.presence.Heartbeat(r.Context(), userID, deviceID, 45*time.Second)
+	// Mark device online (best-effort; session-backed device rows match on heartbeat).
+	_, _ = h.deviceRepo.TouchSessionDevice(r.Context(), userID, sessionID)
+	_ = h.deviceRepo.SetDeviceOnlineByDeviceID(r.Context(), userID, deviceID, true)
+	_ = h.presence.Heartbeat(r.Context(), userID, deviceID, DeviceOnlineWindow)
 
 	// Single context for all connection goroutines.
 	ctx, cancel := context.WithCancel(r.Context())
@@ -191,7 +221,7 @@ func (h *WSHandler) HandleTicketWS(w http.ResponseWriter, r *http.Request) {
 		Payload:   ConnectedPayload{SessionID: sessionID, DeviceID: deviceID, UserID: userID},
 		Timestamp: time.Now().UTC(),
 	})
-	h.relayToUserDevices(userID, ticket, ws.Message{
+	h.relayToUserDevices(userID, ticket, "", ws.Message{
 		Type:      "device.connected",
 		Payload:   map[string]any{"deviceId": deviceID, "sessionId": sessionID},
 		Timestamp: time.Now().UTC(),
@@ -207,12 +237,12 @@ func (h *WSHandler) HandleTicketWS(w http.ResponseWriter, r *http.Request) {
 	h.connsMu.Unlock()
 	h.hub.UnregisterClient(client)
 	_ = h.presence.Remove(context.Background(), userID, deviceID)
-	_ = h.deviceRepo.SetDeviceOnline(context.Background(), deviceID, false)
+	_ = h.deviceRepo.SetDeviceOnlineByDeviceID(context.Background(), userID, deviceID, false)
 	if cid, ok := wc.clientDevID.Load().(string); ok && cid != "" && cid != deviceID {
 		_ = h.presence.Remove(context.Background(), userID, cid)
-		_ = h.deviceRepo.SetDeviceOnline(context.Background(), cid, false)
+		_ = h.deviceRepo.SetDeviceOnlineByDeviceID(context.Background(), userID, cid, false)
 	}
-	h.relayToUserDevices(userID, ticket, ws.Message{
+	h.relayToUserDevices(userID, ticket, "", ws.Message{
 		Type:      "device.disconnected",
 		Payload:   map[string]any{"deviceId": deviceID, "sessionId": sessionID},
 		Timestamp: time.Now().UTC(),
@@ -252,10 +282,10 @@ func (h *WSHandler) heartbeatLoop(ctx context.Context, wc *wsConn, userID, devic
 				h.log.Warn("realtime ws: heartbeat timeout",
 					zap.String("user_id", userID), zap.String("device_id", deviceID))
 				_ = h.presence.Remove(ctx, userID, deviceID)
-				_ = h.deviceRepo.SetDeviceOnline(context.Background(), deviceID, false)
+				_ = h.deviceRepo.SetDeviceOnlineByDeviceID(context.Background(), userID, deviceID, false)
 				if cid, ok := wc.clientDevID.Load().(string); ok && cid != "" && cid != deviceID {
 					_ = h.presence.Remove(ctx, userID, cid)
-					_ = h.deviceRepo.SetDeviceOnline(context.Background(), cid, false)
+					_ = h.deviceRepo.SetDeviceOnlineByDeviceID(context.Background(), userID, cid, false)
 				}
 				return
 			}
@@ -324,9 +354,9 @@ func (h *WSHandler) readPump(client *ws.Client, wc *wsConn, cancel context.Cance
 			if data, err := json.Marshal(msg.Payload); err == nil {
 				if err := json.Unmarshal(data, &hp); err == nil && hp.DeviceID != "" {
 					wc.clientDevID.Store(hp.DeviceID)
-					_ = h.presence.Heartbeat(context.Background(), client.UserID.String(), hp.DeviceID, 45*time.Second)
-					_ = h.deviceRepo.UpdateLastSeen(context.Background(), hp.DeviceID)
-					_ = h.deviceRepo.SetDeviceOnline(context.Background(), hp.DeviceID, true)
+					_ = h.presence.Heartbeat(context.Background(), wc.userID, hp.DeviceID, DeviceOnlineWindow)
+					_ = h.deviceRepo.UpdateDeviceLastSeenByDeviceID(context.Background(), wc.userID, hp.DeviceID)
+					_ = h.deviceRepo.SetDeviceOnlineByDeviceID(context.Background(), wc.userID, hp.DeviceID, true)
 					// Echo heartbeat_ack back to sender.
 					_ = wc.writeJSON(ws.Message{
 						Type:      "heartbeat_ack",
@@ -337,24 +367,89 @@ func (h *WSHandler) readPump(client *ws.Client, wc *wsConn, cancel context.Cance
 		case "ping":
 			wc.lastHeartbeat.Store(time.Now().UnixNano())
 			_ = wc.writeJSON(ws.Message{Type: "pong", Timestamp: time.Now().UTC()})
-		case "device.transfer", "device.transfer_ack", "playback.command", "playback.state", "library.like_updated", "playlist.updated":
-			// Relay strictly to sibling devices of the same authenticated user.
-			// Never trust any userId supplied by the client payload.
-			delivered := h.relayToUserDevices(wc.userID, wc.ticket, ws.Message{
+		case "playback.state":
+			if h.relay != nil {
+				if payloadMap, ok := msg.Payload.(map[string]any); ok {
+					h.relay.SetState(context.Background(), wc.userID, payloadMap)
+				}
+			}
+			h.relayToUserDevices(wc.userID, wc.ticket, "", ws.Message{
 				Type:      msg.Type,
 				Payload:   msg.Payload,
 				Timestamp: time.Now().UTC(),
 			})
-			if msg.Type == "device.transfer" && delivered == 0 {
-				_ = wc.writeJSON(ws.Message{
-					Type: "device.transfer_ack",
-					Payload: map[string]any{
-						"ok":    false,
-						"error": "NO_ONLINE_TARGET_DEVICE",
-					},
-					Timestamp: time.Now().UTC(),
-				})
+		case "device.transfer_ack":
+			if h.relay != nil {
+				if payloadMap, ok := msg.Payload.(map[string]any); ok {
+					okVal, _ := extractBool(payloadMap, "ok")
+					h.relay.AckCommand(context.Background(), wc.userID, CommandAck{
+						CommandID:      extractString(payloadMap, "commandId"),
+						TransferID:     extractString(payloadMap, "transferId"),
+						DeviceID:       extractString(payloadMap, "activeDeviceId"),
+						OK:             okVal,
+						Error:          extractString(payloadMap, "error"),
+						ActiveDeviceID: extractString(payloadMap, "activeDeviceId"),
+					})
+				}
 			}
+			h.relayToUserDevices(wc.userID, wc.ticket, "", ws.Message{
+				Type:      msg.Type,
+				Payload:   msg.Payload,
+				Timestamp: time.Now().UTC(),
+			})
+		case "playback.command", "device.transfer":
+			payloadMap, _ := msg.Payload.(map[string]any)
+			targetID := extractString(payloadMap, "targetDeviceId")
+			// Relay strictly to sibling devices (and target device when specified) of the same authenticated user.
+			// Never trust any userId supplied by the client payload.
+			delivered := h.relayToUserDevices(wc.userID, wc.ticket, targetID, ws.Message{
+				Type:      msg.Type,
+				Payload:   msg.Payload,
+				Timestamp: time.Now().UTC(),
+			})
+			if delivered == 0 && targetID != "" && h.relay != nil {
+				// Target device is not on this in-memory WS hub — persist durably
+				// so serverless / REST-polling clients never drop the command.
+				cmdName := extractString(payloadMap, "command")
+				cmdPayload := payloadMap
+				if msg.Type == "device.transfer" {
+					cmdName = "TRANSFER"
+					if snap, ok := payloadMap["snapshot"].(map[string]any); ok && snap != nil {
+						cmdPayload = snap
+					}
+				}
+				if cmdName != "" {
+					h.relay.PushCommand(context.Background(), wc.userID, RelayCommand{
+						ID:             extractString(payloadMap, "commandId"),
+						Command:        cmdName,
+						TargetDeviceID: targetID,
+						SourceDeviceID: extractString(payloadMap, "sourceDeviceId"),
+						TransferID:     extractString(payloadMap, "transferId"),
+						Payload:        cmdPayload,
+					})
+				}
+			}
+			if msg.Type == "device.transfer" && delivered == 0 {
+				targetOnline := targetID != "" && h.presence != nil && h.presence.IsOnline(context.Background(), wc.userID, targetID)
+				if !targetOnline {
+					_ = wc.writeJSON(ws.Message{
+						Type: "device.transfer_ack",
+						Payload: map[string]any{
+							"ok":         false,
+							"transferId": extractString(payloadMap, "transferId"),
+							"error":      "NO_ONLINE_TARGET_DEVICE",
+						},
+						Timestamp: time.Now().UTC(),
+					})
+				}
+			}
+		case "library.like_updated", "playlist.updated":
+			// Relay strictly to sibling devices of the same authenticated user.
+			h.relayToUserDevices(wc.userID, wc.ticket, "", ws.Message{
+				Type:      msg.Type,
+				Payload:   msg.Payload,
+				Timestamp: time.Now().UTC(),
+			})
 		}
 	}
 }

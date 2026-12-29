@@ -5,16 +5,21 @@ import "time"
 // DeviceType values for client device categorization.
 const (
 	DeviceTypePhone   = "phone"
+	DeviceTypeTablet  = "tablet"
 	DeviceTypeWeb     = "web"
 	DeviceTypeDesktop = "desktop"
 	DeviceTypeTV      = "tv"
 	DeviceTypeSpeaker = "speaker"
 )
 
+// DeviceOnlineWindow defines how long after last_seen_at a device is considered
+// online when no active Redis presence key is present (e.g., Vercel serverless).
+const DeviceOnlineWindow = 2 * time.Minute
+
 // ValidDeviceType returns true if t is a known device type.
 func ValidDeviceType(t string) bool {
 	switch t {
-	case DeviceTypePhone, DeviceTypeWeb, DeviceTypeDesktop, DeviceTypeTV, DeviceTypeSpeaker:
+	case DeviceTypePhone, DeviceTypeTablet, DeviceTypeWeb, DeviceTypeDesktop, DeviceTypeTV, DeviceTypeSpeaker:
 		return true
 	default:
 		return false

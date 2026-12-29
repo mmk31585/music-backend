@@ -2,12 +2,16 @@ package realtime
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )
+
+var errRedisUnavailable = errors.New("redis client unavailable")
 
 // PresenceStore is the interface for presence storage.
 type PresenceStore interface {
@@ -23,10 +27,16 @@ type RedisPresenceStore struct {
 }
 
 func NewRedisPresenceStore(rdb *redis.Client, log *zap.Logger) *RedisPresenceStore {
+	if log == nil {
+		log = zap.NewNop()
+	}
 	return &RedisPresenceStore{rdb: rdb, log: log}
 }
 
 func (s *RedisPresenceStore) SetPresence(ctx context.Context, userID, deviceID string, ttl time.Duration) error {
+	if s.rdb == nil {
+		return errRedisUnavailable
+	}
 	key := "realtime:presence:" + userID + ":" + deviceID
 	if err := s.rdb.Set(ctx, key, "1", ttl).Err(); err != nil {
 		s.log.Warn("realtime presence: redis set failed",
@@ -37,29 +47,43 @@ func (s *RedisPresenceStore) SetPresence(ctx context.Context, userID, deviceID s
 }
 
 func (s *RedisPresenceStore) GetPresence(ctx context.Context, userID string) (map[string]time.Time, error) {
-	pattern := "realtime:presence:" + userID + ":*"
-	keys, err := s.rdb.Keys(ctx, pattern).Result()
-	if err != nil {
-		return nil, err
+	if s.rdb == nil {
+		return nil, errRedisUnavailable
 	}
-	result := make(map[string]time.Time, len(keys))
-	for _, key := range keys {
-		deviceID := key[len("realtime:presence:"):]
-		deviceID = deviceID[stringsIndex(deviceID, ":")+1:]
-		ttl, err := s.rdb.TTL(ctx, key).Result()
-		if err == nil && ttl > 0 {
-			result[deviceID] = time.Now().Add(ttl)
+	prefix := "realtime:presence:" + userID + ":"
+	pattern := prefix + "*"
+	result := make(map[string]time.Time)
+
+	var cursor uint64
+	for {
+		keys, next, err := s.rdb.Scan(ctx, cursor, pattern, 100).Result()
+		if err != nil {
+			return nil, err
+		}
+		for _, key := range keys {
+			deviceID := strings.TrimPrefix(key, prefix)
+			if deviceID == "" {
+				continue
+			}
+			ttl, err := s.rdb.TTL(ctx, key).Result()
+			if err == nil && ttl > 0 {
+				result[deviceID] = time.Now().Add(ttl)
+			}
+		}
+		cursor = next
+		if cursor == 0 {
+			break
 		}
 	}
 	return result, nil
 }
 
 func (s *RedisPresenceStore) RemovePresence(ctx context.Context, userID, deviceID string) error {
-	key := "realtime:presence:" + userID + ":" + deviceID
-	if err := s.rdb.Del(ctx, key).Err(); err != nil {
-		return err
+	if s.rdb == nil {
+		return errRedisUnavailable
 	}
-	return nil
+	key := "realtime:presence:" + userID + ":" + deviceID
+	return s.rdb.Del(ctx, key).Err()
 }
 
 // InMemoryPresenceStore is a single-instance fallback when Redis is unavailable.
@@ -70,13 +94,16 @@ type InMemoryPresenceStore struct {
 }
 
 func NewInMemoryPresenceStore(log *zap.Logger) *InMemoryPresenceStore {
+	if log == nil {
+		log = zap.NewNop()
+	}
 	return &InMemoryPresenceStore{
 		data: make(map[string]map[string]time.Time),
 		log:  log,
 	}
 }
 
-func (s *InMemoryPresenceStore) SetPresence(ctx context.Context, userID, deviceID string, ttl time.Duration) error {
+func (s *InMemoryPresenceStore) SetPresence(_ context.Context, userID, deviceID string, ttl time.Duration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.data[userID] == nil {
@@ -86,7 +113,7 @@ func (s *InMemoryPresenceStore) SetPresence(ctx context.Context, userID, deviceI
 	return nil
 }
 
-func (s *InMemoryPresenceStore) GetPresence(ctx context.Context, userID string) (map[string]time.Time, error) {
+func (s *InMemoryPresenceStore) GetPresence(_ context.Context, userID string) (map[string]time.Time, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	devices, ok := s.data[userID]
@@ -103,7 +130,7 @@ func (s *InMemoryPresenceStore) GetPresence(ctx context.Context, userID string) 
 	return result, nil
 }
 
-func (s *InMemoryPresenceStore) RemovePresence(ctx context.Context, userID, deviceID string) error {
+func (s *InMemoryPresenceStore) RemovePresence(_ context.Context, userID, deviceID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if devices, ok := s.data[userID]; ok {
@@ -115,15 +142,18 @@ func (s *InMemoryPresenceStore) RemovePresence(ctx context.Context, userID, devi
 	return nil
 }
 
-// PresenceManager orchestrates presence tracking with Redis primary and in-memory fallback.
+// PresenceManager orchestrates presence tracking with Redis primary and thread-safe in-memory fallback.
+// Transient Redis errors fall back for that call without permanently disabling Redis.
 type PresenceManager struct {
-	primary     PresenceStore
-	fallback    PresenceStore
-	useFallback bool
-	log         *zap.Logger
+	primary  PresenceStore
+	fallback PresenceStore
+	log      *zap.Logger
 }
 
 func NewPresenceManager(rdb *redis.Client, log *zap.Logger) *PresenceManager {
+	if log == nil {
+		log = zap.NewNop()
+	}
 	return &PresenceManager{
 		primary:  NewRedisPresenceStore(rdb, log),
 		fallback: NewInMemoryPresenceStore(log),
@@ -132,51 +162,56 @@ func NewPresenceManager(rdb *redis.Client, log *zap.Logger) *PresenceManager {
 }
 
 func (pm *PresenceManager) Heartbeat(ctx context.Context, userID, deviceID string, ttl time.Duration) error {
-	err := pm.primary.SetPresence(ctx, userID, deviceID, ttl)
-	if err != nil {
-		pm.useFallback = true
-		pm.log.Warn("realtime presence: Redis unavailable, using in-memory fallback",
-			zap.String("user_id", userID), zap.String("device_id", deviceID), zap.Error(err))
-		if ferr := pm.fallback.SetPresence(ctx, userID, deviceID, ttl); ferr != nil {
-			return ferr
-		}
+	if pm == nil || userID == "" || deviceID == "" {
+		return nil
 	}
+	if err := pm.primary.SetPresence(ctx, userID, deviceID, ttl); err != nil {
+		if !errors.Is(err, errRedisUnavailable) {
+			pm.log.Warn("realtime presence: Redis unavailable, using in-memory fallback",
+				zap.String("user_id", userID), zap.String("device_id", deviceID), zap.Error(err))
+		}
+		return pm.fallback.SetPresence(ctx, userID, deviceID, ttl)
+	}
+	// Keep fallback clean on Redis recovery.
+	_ = pm.fallback.RemovePresence(ctx, userID, deviceID)
 	return nil
 }
 
-func (pm *PresenceManager) IsOnline(ctx context.Context, userID, deviceID string) bool {
-	if pm.useFallback {
-		presences, err := pm.fallback.GetPresence(ctx, userID)
-		if err != nil {
-			return false
-		}
-		_, ok := presences[deviceID]
-		return ok
+func (pm *PresenceManager) GetAllOnline(ctx context.Context, userID string) map[string]time.Time {
+	if pm == nil || userID == "" {
+		return map[string]time.Time{}
 	}
 	presences, err := pm.primary.GetPresence(ctx, userID)
 	if err != nil {
+		fb, ferr := pm.fallback.GetPresence(ctx, userID)
+		if ferr != nil {
+			return map[string]time.Time{}
+		}
+		return fb
+	}
+	if fb, ferr := pm.fallback.GetPresence(ctx, userID); ferr == nil {
+		for k, v := range fb {
+			if existing, ok := presences[k]; !ok || v.After(existing) {
+				presences[k] = v
+			}
+		}
+	}
+	return presences
+}
+
+func (pm *PresenceManager) IsOnline(ctx context.Context, userID, deviceID string) bool {
+	if pm == nil || userID == "" || deviceID == "" {
 		return false
 	}
+	presences := pm.GetAllOnline(ctx, userID)
 	_, ok := presences[deviceID]
 	return ok
 }
 
 func (pm *PresenceManager) Remove(ctx context.Context, userID, deviceID string) error {
-	// Best-effort removal from primary store.
+	if pm == nil || userID == "" || deviceID == "" {
+		return nil
+	}
 	_ = pm.primary.RemovePresence(ctx, userID, deviceID)
-	if pm.useFallback {
-		if err := pm.fallback.RemovePresence(ctx, userID, deviceID); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func stringsIndex(s, sep string) int {
-	for i := 0; i <= len(s)-len(sep); i++ {
-		if s[i:i+len(sep)] == sep {
-			return i
-		}
-	}
-	return -1
+	return pm.fallback.RemovePresence(ctx, userID, deviceID)
 }

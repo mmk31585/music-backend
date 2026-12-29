@@ -33,14 +33,13 @@ func resetDefaultRelay() {
 	defaultRelay.mu.Lock()
 	defer defaultRelay.mu.Unlock()
 	defaultRelay.states = make(map[string]map[string]any)
+	defaultRelay.deviceStates = make(map[string]map[string]any)
 	defaultRelay.commands = make(map[string][]RelayCommand)
+	defaultRelay.acks = make(map[string]CommandAck)
 }
 
 func TestDeviceRelayStoreState(t *testing.T) {
-	s := &deviceRelayStore{
-		states:   make(map[string]map[string]any),
-		commands: make(map[string][]RelayCommand),
-	}
+	s := newDeviceRelayStore()
 
 	assert.Nil(t, s.getState("user-1"))
 
@@ -56,10 +55,7 @@ func TestDeviceRelayStoreState(t *testing.T) {
 }
 
 func TestDeviceRelayStoreCommandsCapAndPop(t *testing.T) {
-	s := &deviceRelayStore{
-		states:   make(map[string]map[string]any),
-		commands: make(map[string][]RelayCommand),
-	}
+	s := newDeviceRelayStore()
 
 	assert.Empty(t, s.popCommands("u1", "dev-1"))
 

@@ -2,7 +2,6 @@ package realtime
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -45,9 +44,25 @@ func newMockDeviceRepo() *mockDeviceRepo {
 func (m *mockDeviceRepo) RegisterDevice(ctx context.Context, device Device) (Device, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	now := time.Now()
+	if existing, ok := m.devices[device.DeviceID]; ok && existing.UserID == device.UserID {
+		existing.SessionID = device.SessionID
+		if device.DeviceName != nil && *device.DeviceName != "" {
+			existing.DeviceName = device.DeviceName
+		}
+		existing.DeviceType = device.DeviceType
+		existing.Online = true
+		existing.RevokedAt = nil
+		existing.LastSeenAt = &now
+		existing.UpdatedAt = now
+		m.devices[device.DeviceID] = existing
+		m.onlineStatus[device.DeviceID] = true
+		return existing, nil
+	}
 	device.ID = uuid.NewString()
-	device.CreatedAt = time.Now()
-	device.UpdatedAt = time.Now()
+	device.CreatedAt = now
+	device.UpdatedAt = now
+	device.LastSeenAt = &now
 	device.Online = true
 	m.devices[device.DeviceID] = device
 	m.onlineStatus[device.DeviceID] = true
@@ -57,24 +72,36 @@ func (m *mockDeviceRepo) RegisterDevice(ctx context.Context, device Device) (Dev
 func (m *mockDeviceRepo) FindDeviceByID(ctx context.Context, id string) (Device, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	d, ok := m.devices[id]
-	if !ok {
-		return Device{}, errors.New("not found")
+	for _, d := range m.devices {
+		if d.ID == id {
+			return d, nil
+		}
 	}
-	return d, nil
+	return Device{}, pgx.ErrNoRows
 }
 
 func (m *mockDeviceRepo) FindDeviceByDeviceID(ctx context.Context, userID, deviceID string) (Device, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	d, ok := m.devices[deviceID]
-	if !ok {
-		return Device{}, errors.New("not found")
-	}
-	if d.UserID != userID {
-		return Device{}, errors.New("not found")
+	if !ok || d.UserID != userID {
+		return Device{}, pgx.ErrNoRows
 	}
 	return d, nil
+}
+
+func (m *mockDeviceRepo) FindDeviceByIDOrDeviceID(ctx context.Context, userID, idOrDeviceID string) (Device, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if d, ok := m.devices[idOrDeviceID]; ok && d.UserID == userID {
+		return d, nil
+	}
+	for _, d := range m.devices {
+		if d.UserID == userID && d.ID == idOrDeviceID {
+			return d, nil
+		}
+	}
+	return Device{}, pgx.ErrNoRows
 }
 
 func (m *mockDeviceRepo) ListDevicesForUser(ctx context.Context, userID string) ([]Device, error) {
@@ -82,26 +109,46 @@ func (m *mockDeviceRepo) ListDevicesForUser(ctx context.Context, userID string) 
 	defer m.mu.Unlock()
 	var result []Device
 	for _, d := range m.devices {
-		if d.UserID == userID {
+		if d.UserID == userID && d.RevokedAt == nil {
 			result = append(result, d)
 		}
 	}
 	return result, nil
 }
 
+func (m *mockDeviceRepo) UpdateDevice(ctx context.Context, userID, id string, name *string, deviceType *string) (Device, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for devID, d := range m.devices {
+		if d.UserID == userID && d.ID == id && d.RevokedAt == nil {
+			if name != nil {
+				d.DeviceName = name
+			}
+			if deviceType != nil {
+				d.DeviceType = *deviceType
+			}
+			d.UpdatedAt = time.Now()
+			m.devices[devID] = d
+			return d, nil
+		}
+	}
+	return Device{}, pgx.ErrNoRows
+}
+
 func (m *mockDeviceRepo) RevokeDevice(ctx context.Context, id string) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	d, ok := m.devices[id]
-	if !ok {
-		return false, nil
+	for devID, d := range m.devices {
+		if d.ID == id && d.RevokedAt == nil {
+			now := time.Now()
+			d.RevokedAt = &now
+			d.Online = false
+			m.devices[devID] = d
+			m.onlineStatus[devID] = false
+			return true, nil
+		}
 	}
-	now := time.Now()
-	d.RevokedAt = &now
-	d.Online = false
-	m.devices[id] = d
-	m.onlineStatus[id] = false
-	return true, nil
+	return false, nil
 }
 
 func (m *mockDeviceRepo) RevokeAllDevicesForUser(ctx context.Context, userID, currentDeviceID string) (int64, error) {
@@ -110,7 +157,7 @@ func (m *mockDeviceRepo) RevokeAllDevicesForUser(ctx context.Context, userID, cu
 	var count int64
 	now := time.Now()
 	for id, d := range m.devices {
-		if d.UserID == userID && d.DeviceID != currentDeviceID {
+		if d.UserID == userID && d.RevokedAt == nil && d.DeviceID != currentDeviceID {
 			d.RevokedAt = &now
 			d.Online = false
 			m.devices[id] = d
@@ -121,17 +168,102 @@ func (m *mockDeviceRepo) RevokeAllDevicesForUser(ctx context.Context, userID, cu
 	return count, nil
 }
 
+func (m *mockDeviceRepo) RevokeAllOtherDevicesForUser(ctx context.Context, userID, currentDeviceID, currentSessionID string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var revoked []string
+	now := time.Now()
+	for id, d := range m.devices {
+		if d.UserID != userID || d.RevokedAt != nil {
+			continue
+		}
+		if (currentDeviceID != "" && d.DeviceID == currentDeviceID) ||
+			(currentSessionID != "" && d.SessionID == currentSessionID) {
+			continue
+		}
+		d.RevokedAt = &now
+		d.Online = false
+		m.devices[id] = d
+		m.onlineStatus[id] = false
+		revoked = append(revoked, d.DeviceID)
+	}
+	return revoked, nil
+}
+
 func (m *mockDeviceRepo) UpdateLastSeen(ctx context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now()
+	for devID, d := range m.devices {
+		if d.ID == id && d.RevokedAt == nil {
+			d.LastSeenAt = &now
+			d.Online = true
+			d.UpdatedAt = now
+			m.devices[devID] = d
+		}
+	}
 	return nil
+}
+
+func (m *mockDeviceRepo) UpdateDeviceLastSeenByDeviceID(ctx context.Context, userID, deviceID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if d, ok := m.devices[deviceID]; ok && d.UserID == userID && d.RevokedAt == nil {
+		now := time.Now()
+		d.LastSeenAt = &now
+		d.Online = true
+		d.UpdatedAt = now
+		m.devices[deviceID] = d
+		m.onlineStatus[deviceID] = true
+	}
+	return nil
+}
+
+func (m *mockDeviceRepo) TouchSessionDevice(ctx context.Context, userID, sessionID string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now()
+	for devID, d := range m.devices {
+		if d.UserID == userID && d.SessionID == sessionID && d.RevokedAt == nil {
+			d.LastSeenAt = &now
+			d.Online = true
+			d.UpdatedAt = now
+			m.devices[devID] = d
+			m.onlineStatus[devID] = true
+			return devID, nil
+		}
+	}
+	return "", nil
 }
 
 func (m *mockDeviceRepo) SetDeviceOnline(ctx context.Context, id string, online bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.onlineStatus[id] = online
-	if d, ok := m.devices[id]; ok {
+	for devID, d := range m.devices {
+		if d.ID == id && d.RevokedAt == nil {
+			d.Online = online
+			if online {
+				now := time.Now()
+				d.LastSeenAt = &now
+			}
+			m.devices[devID] = d
+			m.onlineStatus[devID] = online
+		}
+	}
+	return nil
+}
+
+func (m *mockDeviceRepo) SetDeviceOnlineByDeviceID(ctx context.Context, userID, deviceID string, online bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if d, ok := m.devices[deviceID]; ok && d.UserID == userID && d.RevokedAt == nil {
 		d.Online = online
-		m.devices[id] = d
+		if online {
+			now := time.Now()
+			d.LastSeenAt = &now
+		}
+		m.devices[deviceID] = d
+		m.onlineStatus[deviceID] = online
 	}
 	return nil
 }
@@ -139,14 +271,30 @@ func (m *mockDeviceRepo) SetDeviceOnline(ctx context.Context, id string, online 
 func (m *mockDeviceRepo) MarkAllDevicesOfflineForUser(ctx context.Context, userID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	now := time.Now()
 	for id, d := range m.devices {
-		if d.UserID == userID {
+		if d.UserID == userID && d.RevokedAt == nil {
 			d.Online = false
-			d.RevokedAt = &now
 			m.devices[id] = d
 			m.onlineStatus[id] = false
 		}
+	}
+	return nil
+}
+
+func (m *mockDeviceRepo) MarkAllOtherDevicesOfflineForUser(ctx context.Context, userID, currentDeviceID, currentSessionID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, d := range m.devices {
+		if d.UserID != userID || d.RevokedAt != nil {
+			continue
+		}
+		if (currentDeviceID != "" && d.DeviceID == currentDeviceID) ||
+			(currentSessionID != "" && d.SessionID == currentSessionID) {
+			continue
+		}
+		d.Online = false
+		m.devices[id] = d
+		m.onlineStatus[id] = false
 	}
 	return nil
 }

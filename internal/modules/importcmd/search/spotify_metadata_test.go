@@ -103,8 +103,8 @@ func TestSpotifyProvider_FetchTrack(t *testing.T) {
 func TestSpotifyProvider_FetchPlaylistTracks_PaginationAndLimit(t *testing.T) {
 	srv, _ := newTestSpotifyServer(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case r.URL.Path == "/v1/playlists/pl123":
+		switch r.URL.Path {
+		case "/v1/playlists/pl123":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"id":   "pl123",
 				"name": "Tehran Nights",
@@ -138,7 +138,7 @@ func TestSpotifyProvider_FetchPlaylistTracks_PaginationAndLimit(t *testing.T) {
 					},
 				},
 			})
-		case r.URL.Path == "/v1/playlists/pl123/tracks":
+		case "/v1/playlists/pl123/tracks":
 			assert.Equal(t, "3", r.URL.Query().Get("offset"))
 			assert.Equal(t, "1", r.URL.Query().Get("limit"))
 			_ = json.NewEncoder(w).Encode(map[string]any{

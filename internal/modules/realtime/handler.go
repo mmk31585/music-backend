@@ -2,12 +2,14 @@ package realtime
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
-	"github.com/redis/go-redis/v9"
+	"github.com/google/uuid"
 	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
 	"github.com/mmk31585/music-backend/internal/common/response"
 	"github.com/mmk31585/music-backend/internal/common/validator"
+	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )
 
@@ -17,11 +19,17 @@ type Handler struct {
 	validator *validator.Validator
 	log       *zap.Logger
 	rdb       *redis.Client
+	relay     *RelayStore
 }
 
 // SetRedisClient enables Redis-backed cross-instance REST relay storage.
 func (h *Handler) SetRedisClient(rdb *redis.Client) {
 	h.rdb = rdb
+}
+
+// SetRelayStore attaches a shared RelayStore used by both HTTP and WebSocket handlers.
+func (h *Handler) SetRelayStore(relay *RelayStore) {
+	h.relay = relay
 }
 
 // NewHandler creates a new device handler.
@@ -101,7 +109,12 @@ func (h *Handler) RegisterDeviceHandler(c *gin.Context) {
 		return
 	}
 	// Always take session ID from auth context, never trust client-supplied sessionId.
-	req.SessionID = c.GetString("current_session_id")
+	sessionID := c.GetString("current_session_id")
+	if _, err := uuid.Parse(sessionID); err != nil {
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "no valid active session", nil))
+		return
+	}
+	req.SessionID = sessionID
 
 	resp, err := h.service.RegisterDevice(c.Request.Context(), userID, req)
 	if err != nil {
@@ -129,13 +142,98 @@ func (h *Handler) ListDevicesHandler(c *gin.Context) {
 		return
 	}
 
-	resp, err := h.service.ListDevices(c.Request.Context(), userID)
+	currentSessionID := c.GetString("current_session_id")
+	currentDeviceID := callerDeviceID(c)
+
+	resp, err := h.service.ListDevicesForCaller(c.Request.Context(), userID, currentSessionID, currentDeviceID)
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
 
 	response.Success(c, http.StatusOK, "devices listed", resp)
+}
+
+// HeartbeatDeviceHandler updates a device's liveness timestamp and presence TTL.
+func (h *Handler) HeartbeatDeviceHandler(c *gin.Context) {
+	userID := authUserID(c)
+	if userID == "" {
+		response.Error(c, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "authentication required", nil))
+		return
+	}
+
+	var req DeviceHeartbeatRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
+		return
+	}
+	if err := h.validator.Struct(req); err != nil {
+		response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
+		return
+	}
+
+	resp, err := h.service.HeartbeatDevice(c.Request.Context(), userID, c.GetString("current_session_id"), req.DeviceID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "heartbeat recorded", resp)
+}
+
+// UpdateDeviceHandler renames or updates a device's metadata.
+func (h *Handler) UpdateDeviceHandler(c *gin.Context) {
+	userID := authUserID(c)
+	if userID == "" {
+		response.Error(c, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "authentication required", nil))
+		return
+	}
+
+	deviceID := strings.TrimSpace(c.Param("id"))
+	if deviceID == "" {
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "device id is required", nil))
+		return
+	}
+
+	var req DeviceUpdateRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
+		return
+	}
+	if err := h.validator.Struct(req); err != nil {
+		response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
+		return
+	}
+
+	resp, err := h.service.UpdateDevice(c.Request.Context(), userID, deviceID, req)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "device updated", resp)
+}
+
+// DeleteDeviceHandler disconnects and revokes a device by DB id or client deviceId.
+func (h *Handler) DeleteDeviceHandler(c *gin.Context) {
+	userID := authUserID(c)
+	if userID == "" {
+		response.Error(c, apperrors.New(http.StatusUnauthorized, apperrors.CodeUnauthorized, "authentication required", nil))
+		return
+	}
+
+	deviceID := strings.TrimSpace(c.Param("id"))
+	if deviceID == "" {
+		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "device id is required", nil))
+		return
+	}
+
+	if err := h.service.RevokeDevice(c.Request.Context(), userID, deviceID); err != nil {
+		response.Error(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "device disconnected", struct{}{})
 }
 
 // RevokeDeviceHandler revokes a specific device.
@@ -163,12 +261,16 @@ func (h *Handler) RevokeDeviceHandler(c *gin.Context) {
 		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
 		return
 	}
-	if err := h.validator.Struct(req); err != nil {
-		response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
+	target := strings.TrimSpace(req.DeviceID)
+	if target == "" {
+		target = strings.TrimSpace(req.ID)
+	}
+	if target == "" {
+		response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: deviceId is required", nil))
 		return
 	}
 
-	if err := h.service.RevokeDevice(c.Request.Context(), userID, req.DeviceID); err != nil {
+	if err := h.service.RevokeDevice(c.Request.Context(), userID, target); err != nil {
 		response.Error(c, err)
 		return
 	}
@@ -193,18 +295,33 @@ func (h *Handler) RevokeAllDevicesHandler(c *gin.Context) {
 		return
 	}
 
-	currentDeviceID := c.GetString("current_device_id")
+	currentDeviceID := callerDeviceID(c)
 	if currentDeviceID == "" {
-		currentDeviceID = ""
+		var body RevokeAllDevicesRequest
+		if c.Request.Body != nil && c.Request.ContentLength > 0 {
+			_ = c.ShouldBindJSON(&body)
+			currentDeviceID = strings.TrimSpace(body.CurrentDeviceID)
+		}
 	}
+	currentSessionID := c.GetString("current_session_id")
 
-	resp, err := h.service.RevokeAllDevices(c.Request.Context(), userID, currentDeviceID)
+	resp, err := h.service.RevokeAllDevicesForCaller(c.Request.Context(), userID, currentDeviceID, currentSessionID)
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
 
 	response.Success(c, http.StatusOK, "devices revoked", resp)
+}
+
+func callerDeviceID(c *gin.Context) string {
+	if v := strings.TrimSpace(c.GetString("current_device_id")); v != "" {
+		return v
+	}
+	if v := strings.TrimSpace(c.Query("deviceId")); v != "" {
+		return v
+	}
+	return strings.TrimSpace(c.GetHeader("X-Device-Id"))
 }
 
 // authUserID extracts the authenticated user ID from the Gin context.
