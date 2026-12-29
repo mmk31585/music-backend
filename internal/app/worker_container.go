@@ -14,6 +14,7 @@ import (
 	"github.com/mmk31585/music-backend/internal/modules/ingestion"
 	"github.com/mmk31585/music-backend/internal/modules/ingestion/enrichment"
 	"github.com/mmk31585/music-backend/internal/platform/storage"
+	"github.com/mmk31585/music-backend/internal/workers/account_deletion"
 	"github.com/mmk31585/music-backend/internal/workers/analytics"
 	"github.com/mmk31585/music-backend/internal/workers/analytics_retention"
 	"github.com/mmk31585/music-backend/internal/workers/cleanup"
@@ -29,6 +30,7 @@ type BackgroundWorker interface {
 type WorkerContainer struct {
 	App *App
 
+	AccountDeletionWorker    BackgroundWorker
 	AnalyticsWorker      BackgroundWorker
 	AnalyticsRetentionWorker BackgroundWorker
 	RecommendationWorker BackgroundWorker
@@ -69,6 +71,8 @@ func (c *WorkerContainer) buildWorkers() {
 
 	sqlDB := stdlib.OpenDBFromPool(c.App.DB)
 	sqlxDB := sqlx.NewDb(sqlDB, "pgx")
+
+	c.AccountDeletionWorker = account_deletion.NewWorker(sqlDB, c.App.Logger)
 
 	ingestionRepo := ingestion.NewRepository(sqlxDB)
 
@@ -122,6 +126,7 @@ func (c *WorkerContainer) buildWorkers() {
 	)
 
 	c.workers = []BackgroundWorker{
+		c.AccountDeletionWorker,
 		c.AnalyticsWorker,
 		c.AnalyticsRetentionWorker,
 		c.RecommendationWorker,

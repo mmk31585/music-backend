@@ -137,6 +137,15 @@ func (s *Service) NotifySubscriptionRenewed(ctx context.Context, event Subscript
 	return err
 }
 
+// NotifyArtistFollowersForAlbum fans out a Persian "new_release" notification
+// to every follower of the album's artist(s). Non-fatal when unconfigured.
+func (s *Service) NotifyArtistFollowersForAlbum(ctx context.Context, albumID, albumTitle string) error {
+	if s == nil || s.repo == nil {
+		return nil
+	}
+	return s.repo.NotifyArtistFollowersForAlbum(ctx, albumID, albumTitle)
+}
+
 func mapNotification(n Notification) NotificationResponse {
 	var payload map[string]any
 	if len(n.Payload) > 0 {

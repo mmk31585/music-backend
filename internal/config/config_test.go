@@ -14,7 +14,7 @@ func TestLoad_PopulatesFeatures(t *testing.T) {
 
 	_ = os.Setenv("JWT_ACCESS_SECRET", "test-access-secret-that-is-at-least-32-bytes-long")
 	_ = os.Setenv("JWT_REFRESH_SECRET", "test-refresh-secret-that-is-at-least-32-byte")
-	_ = os.Setenv("AUTH_OTP_PEPPER", "test-pepper-0123456789-test-pepper-0123456789")
+	_ = os.Setenv("AUTH_OTP_PEPPER", "pepper-pepper-pepper-pepper-pepper-pepper-pe")
 	defer func() { _ = os.Unsetenv("JWT_ACCESS_SECRET") }()
 	defer func() { _ = os.Unsetenv("JWT_REFRESH_SECRET") }()
 	defer func() { _ = os.Unsetenv("AUTH_OTP_PEPPER") }()
