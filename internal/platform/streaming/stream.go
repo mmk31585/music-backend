@@ -117,6 +117,14 @@ func (r *RangeReadSeeker) Seek(offset int64, whence int) (int64, error) {
 	return r.offset, nil
 }
 
+const (
+	// ioCopyBufferSize matches io.Copy's default 32 KiB buffer used by http.ServeContent.
+	ioCopyBufferSize = 32 * 1024
+	// minStreamingChunkSize avoids issuing dozens of tiny 32 KiB S3 GetObjectRange
+	// HTTP round-trips when streaming full covers or audio files.
+	minStreamingChunkSize = 256 * 1024
+)
+
 // Read reads from a ranged storage read at the current offset.
 func (r *RangeReadSeeker) Read(p []byte) (int, error) {
 	if r.ctx.Err() != nil {
@@ -131,6 +139,11 @@ func (r *RangeReadSeeker) Read(p []byte) (int, error) {
 		if r.reader == nil {
 			remaining := r.size - r.offset
 			want := int64(len(p))
+			// Only widen reads for full streaming buffers (e.g. io.Copy's 32 KiB);
+			// small explicit Range requests (like bytes=10-15) still fetch exact bytes.
+			if want >= ioCopyBufferSize && want < minStreamingChunkSize {
+				want = minStreamingChunkSize
+			}
 			if want > remaining {
 				want = remaining
 			}
@@ -224,11 +237,11 @@ func Serve(w http.ResponseWriter, r *http.Request, source Source, opts ServeOpts
 		}
 	}
 
-	// Default Cache-Control: no immutable unless the URL contains a content hash.
+	// Default Cache-Control: no immutable unless the URL contains a content hash/UUID/ULID.
 	cacheControl := opts.CacheControl
 	if cacheControl == "" {
 		cacheControl = "public, max-age=3600"
-		if isVersionedFilename(filepath.Base(source.Key)) {
+		if IsVersionedFilename(filepath.Base(source.Key)) {
 			cacheControl = "public, max-age=31536000, immutable"
 		}
 	}
@@ -292,8 +305,9 @@ func mimeTypeByExtension(key string) string {
 	return ""
 }
 
-// isVersionedFilename checks if a filename contains a content hash/version token.
-func isVersionedFilename(name string) bool {
+// IsVersionedFilename reports whether a filename starts with a UUID or ULID token,
+// making it safe to cache with "immutable".
+func IsVersionedFilename(name string) bool {
 	// UUID pattern: 8-4-4-4-12 hex
 	parts := strings.Split(name, "-")
 	if len(parts) == 5 {
@@ -301,5 +315,27 @@ func isVersionedFilename(name string) bool {
 			return true
 		}
 	}
+	// ULID pattern: 26-char Crockford Base32 prefix (e.g. "01MB0S3NRYRN571F8XR3THCXHX-cover.jpg")
+	prefix := name
+	if idx := strings.IndexByte(prefix, '-'); idx > 0 {
+		prefix = prefix[:idx]
+	} else if idx := strings.IndexByte(prefix, '.'); idx > 0 {
+		prefix = prefix[:idx]
+	}
+	if len(prefix) == 26 && isCrockfordBase32(prefix) {
+		return true
+	}
 	return false
+}
+
+func isCrockfordBase32(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isDigit := c >= '0' && c <= '9'
+		isUpper := c >= 'A' && c <= 'Z' && c != 'I' && c != 'L' && c != 'O' && c != 'U'
+		if !isDigit && !isUpper {
+			return false
+		}
+	}
+	return true
 }

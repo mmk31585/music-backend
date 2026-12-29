@@ -277,8 +277,11 @@ func (h *HomeFeedService) BuildFeedWithOptions(ctx context.Context, userID strin
 		seedTrack := seedItems[0]
 
 		var similar []TrackItem
-		if h.mlClient != nil {
-			if results, mlErr := h.mlClient.GetSimilarTracks(ctx, seedID, 10, nil); mlErr == nil && len(results) > 0 {
+		if h.mlClient != nil && h.mlClient.IsAvailable() {
+			mlCtx, cancel := context.WithTimeout(ctx, 1200*time.Millisecond)
+			results, mlErr := h.mlClient.GetSimilarTracks(mlCtx, seedID, 10, nil)
+			cancel()
+			if mlErr == nil && len(results) > 0 {
 				ids := make([]string, len(results))
 				for j, r := range results {
 					ids[j] = r.TrackID

@@ -60,9 +60,26 @@ func (s *Service) StreamMode() string {
 	return s.streamMode
 }
 
+// PresignStreamTrack resolves the storage key and returns a presigned URL
+// without issuing an S3 HeadObject round-trip. Presigning is a local HMAC
+// operation once credentials are cached, keeping playback endpoints fast.
+func (s *Service) PresignStreamTrack(ctx context.Context, audioURL string) (string, error) {
+	key, err := s.ResolveAudioStorageKey(audioURL)
+	if err != nil {
+		return "", err
+	}
+
+	resolvedURL, err := s.storage.GetURL(ctx, key)
+	if err != nil || resolvedURL == "" {
+		return "", ErrAudioNotFound
+	}
+
+	return resolvedURL, nil
+}
+
 // RedirectStreamTrack resolves the storage key, verifies the object exists, and
-// returns a presigned URL for direct client-to-storage access. Used in redirect mode
-// where the Go server replies 302 instead of proxying audio bytes.
+// returns a presigned URL for direct client-to-storage access. Used when an
+// explicit existence check is required.
 func (s *Service) RedirectStreamTrack(ctx context.Context, audioURL string) (string, error) {
 	key, err := s.ResolveAudioStorageKey(audioURL)
 	if err != nil {
@@ -137,9 +154,9 @@ func (s *Service) BuildPlaybackResponse(ctx context.Context, track *PlaybackTrac
 	if streamURL == "" {
 		streamURL = "/api/v1/public/media/audio/" + track.ID
 	} else if s.streamMode == "redirect" {
-		// Resolve the presigned URL directly so the frontend can play it
-		// without needing to send auth cookies to a /stream endpoint.
-		if url, err := s.RedirectStreamTrack(ctx, track.AudioURL); err == nil {
+		// Presign locally without an S3 HeadObject round-trip so playback
+		// metadata endpoints return immediately.
+		if url, err := s.PresignStreamTrack(ctx, track.AudioURL); err == nil {
 			streamURL = url
 		} else {
 			if s.logger != nil {

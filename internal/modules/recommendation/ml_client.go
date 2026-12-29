@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/mmk31585/music-backend/internal/config"
 )
@@ -29,6 +31,10 @@ type SimilarityMLClient struct {
 	baseURL    string
 	token      string
 	httpClient *http.Client
+
+	mu        sync.RWMutex
+	openUntil time.Time
+	cooldown  time.Duration
 }
 
 func NewSimilarityMLClient(cfg config.MLServiceConfig) *SimilarityMLClient {
@@ -38,7 +44,23 @@ func NewSimilarityMLClient(cfg config.MLServiceConfig) *SimilarityMLClient {
 		httpClient: &http.Client{
 			Timeout: cfg.RequestTimeout,
 		},
+		cooldown: 30 * time.Second,
 	}
+}
+
+func (c *SimilarityMLClient) IsAvailable() bool {
+	if c == nil || strings.TrimSpace(c.baseURL) == "" {
+		return false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return time.Now().After(c.openUntil)
+}
+
+func (c *SimilarityMLClient) tripCircuit() {
+	c.mu.Lock()
+	c.openUntil = time.Now().Add(c.cooldown)
+	c.mu.Unlock()
 }
 
 func (c *SimilarityMLClient) setAuthHeader(req *http.Request) {
@@ -53,6 +75,10 @@ func (c *SimilarityMLClient) GetSimilarTracks(
 	limit int,
 	excludeTrackIDs []string,
 ) ([]SimilarTrackResult, error) {
+	if !c.IsAvailable() {
+		return nil, fmt.Errorf("ml-service circuit open")
+	}
+
 	fullURL := fmt.Sprintf("%s/api/v1/similarity/tracks/%s?limit=%d", c.baseURL, trackID, limit)
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, fullURL, nil)
 	if err != nil {
@@ -62,6 +88,7 @@ func (c *SimilarityMLClient) GetSimilarTracks(
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
+		c.tripCircuit()
 		return nil, fmt.Errorf("send request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -71,6 +98,9 @@ func (c *SimilarityMLClient) GetSimilarTracks(
 		return nil, fmt.Errorf("read response: %w", err)
 	}
 
+	if resp.StatusCode >= 500 {
+		c.tripCircuit()
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("ML service returned %d: %s", resp.StatusCode, string(respBody))
 	}
@@ -104,6 +134,10 @@ func (c *SimilarityMLClient) GetSimilarToTrackSet(
 	limit int,
 	excludeTrackIDs []string,
 ) ([]SimilarTrackResult, error) {
+	if !c.IsAvailable() {
+		return nil, fmt.Errorf("ml-service circuit open")
+	}
+
 	fullURL := fmt.Sprintf("%s/api/v1/similarity/from-set?limit=%d", c.baseURL, limit)
 
 	body := map[string]interface{}{
@@ -127,6 +161,7 @@ func (c *SimilarityMLClient) GetSimilarToTrackSet(
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
+		c.tripCircuit()
 		return nil, fmt.Errorf("send request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -136,6 +171,9 @@ func (c *SimilarityMLClient) GetSimilarToTrackSet(
 		return nil, fmt.Errorf("read response: %w", err)
 	}
 
+	if resp.StatusCode >= 500 {
+		c.tripCircuit()
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("ML service returned %d: %s", resp.StatusCode, string(respBody))
 	}
@@ -171,6 +209,9 @@ func (c *SimilarityMLClient) GetBulkTempo(ctx context.Context, trackIDs []string
 	if len(trackIDs) == 0 {
 		return map[string]*float64{}, nil
 	}
+	if !c.IsAvailable() {
+		return nil, fmt.Errorf("ml-service circuit open")
+	}
 
 	joined := strings.Join(trackIDs, ",")
 	fullURL := fmt.Sprintf("%s/api/v1/similarity/tempo/bulk?track_ids=%s", c.baseURL, url.QueryEscape(joined))
@@ -183,6 +224,7 @@ func (c *SimilarityMLClient) GetBulkTempo(ctx context.Context, trackIDs []string
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
+		c.tripCircuit()
 		return nil, fmt.Errorf("send request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -192,6 +234,9 @@ func (c *SimilarityMLClient) GetBulkTempo(ctx context.Context, trackIDs []string
 		return nil, fmt.Errorf("read response: %w", err)
 	}
 
+	if resp.StatusCode >= 500 {
+		c.tripCircuit()
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("ML service returned %d: %s", resp.StatusCode, string(respBody))
 	}

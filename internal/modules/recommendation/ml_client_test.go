@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -84,4 +85,29 @@ func TestSimilarityMLClient_OmitsAuthWhenTokenEmpty(t *testing.T) {
 	_, err := client.GetSimilarTracks(context.Background(), "t1", 5, nil)
 	require.NoError(t, err)
 	assert.Empty(t, gotAuth)
+}
+
+func TestSimilarityMLClient_CircuitBreakerOpensOn5xx(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		http.Error(w, "boom", http.StatusBadGateway)
+	}))
+	defer srv.Close()
+
+	client := NewSimilarityMLClient(config.MLServiceConfig{
+		BaseURL:        srv.URL,
+		RequestTimeout: 500 * time.Millisecond,
+	})
+
+	_, err := client.GetSimilarTracks(context.Background(), "t1", 5, nil)
+	require.Error(t, err)
+	assert.False(t, client.IsAvailable())
+
+	// Subsequent calls must short-circuit without hitting the server.
+	_, err = client.GetSimilarTracks(context.Background(), "t1", 5, nil)
+	require.ErrorContains(t, err, "circuit open")
+	_, err = client.GetBulkTempo(context.Background(), []string{"t1"})
+	require.ErrorContains(t, err, "circuit open")
+	assert.Equal(t, int32(1), hits.Load())
 }

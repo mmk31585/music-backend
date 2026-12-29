@@ -94,12 +94,21 @@ func NewS3Storage(ctx context.Context, cfg S3Config) (*S3Storage, error) {
 	// OIDC web identity: assume role using a per-request OIDC token.
 	// The token is supplied via the x-vercel-oidc-token header (Gin middleware
 	// stores it in the request context) or the VERCEL_OIDC_TOKEN env var.
+	// Wrap with CredentialsCache because s3.NewFromConfig does NOT cache
+	// custom providers — without it every PresignGetObject/HeadObject/GetObjectRange
+	// makes a full HTTPS round-trip to AWS STS.
 	if cfg.RoleARN != "" && (cfg.AccessKeyID == "" || cfg.SecretAccessKey == "") {
-		stsClient := sts.NewFromConfig(awsCfg)
-		awsCfg.Credentials = &oidcCredentialProvider{
+		stsClient := sts.NewFromConfig(awsCfg, func(o *sts.Options) {
+			o.HTTPClient = &http.Client{
+				Timeout: 10 * time.Second,
+			}
+		})
+		awsCfg.Credentials = aws.NewCredentialsCache(&oidcCredentialProvider{
 			roleARN:   cfg.RoleARN,
 			stsClient: stsClient,
-		}
+		}, func(o *aws.CredentialsCacheOptions) {
+			o.ExpiryWindow = 5 * time.Minute
+		})
 	}
 
 	client := s3.NewFromConfig(awsCfg, func(o *s3.Options) {

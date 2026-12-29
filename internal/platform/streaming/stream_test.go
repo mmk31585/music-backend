@@ -345,3 +345,40 @@ func TestRangeReadSeeker_ContextCancel(t *testing.T) {
 	_, err := seeker.Read(make([]byte, 10))
 	require.ErrorIs(t, err, context.Canceled)
 }
+
+func TestServe_CoverUsesSingleRangeRequest(t *testing.T) {
+	// A 100 KB cover served via io.Copy's 32 KiB buffer previously made 4
+	// sequential S3 GetObjectRange round-trips; with minStreamingChunkSize=256 KiB
+	// it must issue exactly 1 ranged request.
+	data := make([]byte, 100*1024)
+	for i := range data {
+		data[i] = byte(i % 251)
+	}
+	key := "track-covers/01MB0S3NRYRN571F8XR3THCXHX-cover.jpg"
+	m := &mockStorage{
+		objData: map[string][]byte{key: data},
+		objInfo: map[string]storage.ObjectInfo{
+			key: {Size: int64(len(data)), ContentType: "image/jpeg"},
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/cover", nil)
+	w := httptest.NewRecorder()
+	Serve(w, req, Source{Storage: m, Key: key, Info: m.objInfo[key]}, ServeOpts{})
+
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Equal(t, len(data), w.Body.Len())
+	require.Len(t, m.ranges, 1)
+	require.Equal(t, int64(0), m.ranges[0].Start)
+	require.Equal(t, int64(len(data)), m.ranges[0].Length)
+	require.Equal(t, "public, max-age=31536000, immutable", w.Header().Get("Cache-Control"))
+}
+
+func TestIsVersionedFilename(t *testing.T) {
+	require.True(t, IsVersionedFilename("01MB0S3NRYRN571F8XR3THCXHX-cover.jpg"))
+	require.True(t, IsVersionedFilename("01MB0S3NRYRN571F8XR3THCXHX.jpg"))
+	require.True(t, IsVersionedFilename("89d19c79-29a8-49b6-aedd-c27c6aa3acc3.mp3"))
+	require.False(t, IsVersionedFilename("cover.jpg"))
+	require.False(t, IsVersionedFilename("track-cover-final.jpg"))
+	require.False(t, IsVersionedFilename("01MB0S3NRYRN571F8XR3THCXII-cover.jpg")) // 'I' invalid in Crockford Base32
+}

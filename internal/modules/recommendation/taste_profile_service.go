@@ -184,8 +184,10 @@ func (s *TasteProfileService) RecomputeProfile(ctx context.Context, userID strin
 
 	// Populate avg_tempo_preference from ml-service if available.
 	var avgTempo *float64
-	if s.mlClient != nil && len(seedTrackIDs) > 0 {
-		tempos, err := s.mlClient.GetBulkTempo(ctx, seedTrackIDs)
+	if s.mlClient != nil && s.mlClient.IsAvailable() && len(seedTrackIDs) > 0 {
+		tempoCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+		tempos, err := s.mlClient.GetBulkTempo(tempoCtx, seedTrackIDs)
+		cancel()
 		if err != nil {
 			log.Printf("failed to fetch bulk tempos for profile (non-fatal): %v", err)
 		} else {

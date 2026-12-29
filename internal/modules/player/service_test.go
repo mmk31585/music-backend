@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	"github.com/mmk31585/music-backend/internal/modules/auth"
 	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,9 +21,11 @@ import (
 )
 
 type stubStorage struct {
-	statErr error
-	url     string
-	urlErr  error
+	statErr   error
+	statCalls int
+	url       string
+	urlErr    error
+	objData   []byte
 }
 
 func (s *stubStorage) Upload(context.Context, string, io.Reader, int64, string) error { return nil }
@@ -31,14 +34,49 @@ func (s *stubStorage) Exists(context.Context, string) (bool, error)             
 func (s *stubStorage) Copy(context.Context, string, string) error                     { return nil }
 func (s *stubStorage) Get(context.Context, string) ([]byte, error)                    { return nil, nil }
 func (s *stubStorage) GetObject(context.Context, string) (io.ReadCloser, error)       { return nil, nil }
-func (s *stubStorage) GetObjectRange(context.Context, string, int64, int64) (io.ReadCloser, error) {
-	return nil, nil
+func (s *stubStorage) GetObjectRange(_ context.Context, _ string, start, length int64) (io.ReadCloser, error) {
+	if s.objData == nil {
+		return nil, nil
+	}
+	if start >= int64(len(s.objData)) {
+		return io.NopCloser(&emptyReader{}), nil
+	}
+	end := start + length
+	if length <= 0 || end > int64(len(s.objData)) {
+		end = int64(len(s.objData))
+	}
+	return io.NopCloser(&sliceReader{data: s.objData[start:end]}), nil
 }
 func (s *stubStorage) Stat(context.Context, string) (platformstorage.ObjectInfo, error) {
+	s.statCalls++
 	if s.statErr != nil {
 		return platformstorage.ObjectInfo{}, s.statErr
 	}
-	return platformstorage.ObjectInfo{Size: 123, ContentType: "audio/mpeg"}, nil
+	size := int64(123)
+	ct := "audio/mpeg"
+	if len(s.objData) > 0 {
+		size = int64(len(s.objData))
+		ct = "image/jpeg"
+	}
+	return platformstorage.ObjectInfo{Size: size, ContentType: ct}, nil
+}
+
+type emptyReader struct{}
+
+func (e *emptyReader) Read([]byte) (int, error) { return 0, io.EOF }
+
+type sliceReader struct {
+	data []byte
+	pos  int
+}
+
+func (r *sliceReader) Read(p []byte) (int, error) {
+	if r.pos >= len(r.data) {
+		return 0, io.EOF
+	}
+	n := copy(p, r.data[r.pos:])
+	r.pos += n
+	return n, nil
 }
 func (s *stubStorage) GetURL(context.Context, string) (string, error) {
 	if s.urlErr != nil {
@@ -207,6 +245,120 @@ func TestStreamTrack_StatErrorsMapTo404And503(t *testing.T) {
 			h.StreamTrack(c)
 
 			assert.Equal(t, tc.wantCode, w.Code)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+func TestBuildPlaybackResponse_RedirectSkipsStat(t *testing.T) {
+	st := &stubStorage{url: "https://presigned.example.com/a.mp3"}
+	svc := NewService(nil, st, nil, zap.NewNop(), "redirect")
+	track := &PlaybackTrack{ID: "t1", AudioURL: "catalog-audio/a.mp3"}
+
+	resp := svc.BuildPlaybackResponse(context.Background(), track)
+	assert.Equal(t, "https://presigned.example.com/a.mp3", resp.StreamURL)
+	assert.Equal(t, 0, st.statCalls, "redirect presign must not call S3 Stat")
+}
+
+func TestStreamTrack_RedirectMode_SkipsStatAndSetsNoStore(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	trackID := uuid.NewString()
+	now := time.Now()
+	mock.ExpectQuery(`FROM tracks t`).
+		WithArgs(trackID).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "title", "artist_id", "artist_name", "album_id", "album_title",
+			"audio_url", "cover_url", "cover_key", "duration_seconds", "is_public", "created_at",
+		}).AddRow(trackID, "Public Song", "", "", "", nil, "catalog-audio/a.mp3", "", "", nil, true, now))
+
+	st := &stubStorage{url: "https://presigned.example.com/a.mp3"}
+	repo := NewRepository(sqlx.NewDb(db, "pgx"))
+	svc := NewService(repo, st, nil, zap.NewNop(), "redirect")
+	h := NewHandler(svc, nil)
+
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Params = gin.Params{{Key: "id", Value: trackID}}
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/player/tracks/"+trackID+"/stream", nil)
+
+	h.StreamTrack(c)
+
+	assert.Equal(t, http.StatusFound, w.Code)
+	assert.Equal(t, "https://presigned.example.com/a.mp3", w.Header().Get("Location"))
+	assert.Equal(t, "private, no-store", w.Header().Get("Cache-Control"))
+	assert.Equal(t, 0, st.statCalls, "redirect stream must not call S3 Stat")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestStreamCoverTrack_RedirectAndCacheControl(t *testing.T) {
+	cases := []struct {
+		name         string
+		mode         string
+		isPublic     bool
+		authorized   bool
+		coverKey     string
+		wantCode     int
+		wantCC       string
+		wantStatCall int
+	}{
+		{"redirect public", "redirect", true, false, "track-covers/01MB0S3NRYRN571F8XR3THCXHX-cover.jpg", http.StatusFound, "public, max-age=300", 0},
+		{"redirect private authorized", "redirect", false, true, "track-covers/01MB0S3NRYRN571F8XR3THCXHX-cover.jpg", http.StatusFound, "private, max-age=300", 0},
+		{"redirect private unauthorized", "redirect", false, false, "track-covers/01MB0S3NRYRN571F8XR3THCXHX-cover.jpg", http.StatusForbidden, "", 0},
+		{"proxy public ULID immutable", "proxy", true, false, "track-covers/01MB0S3NRYRN571F8XR3THCXHX-cover.jpg", http.StatusOK, "public, max-age=31536000, immutable", 1},
+		{"proxy public plain", "proxy", true, false, "track-covers/cover.jpg", http.StatusOK, "public, max-age=86400", 1},
+		{"proxy private authorized", "proxy", false, true, "track-covers/01MB0S3NRYRN571F8XR3THCXHX-cover.jpg", http.StatusOK, "private, max-age=3600", 1},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			defer func() { _ = db.Close() }()
+
+			trackID := uuid.NewString()
+			userID := uuid.NewString()
+			now := time.Now()
+			mock.ExpectQuery(`FROM tracks t`).
+				WithArgs(trackID).
+				WillReturnRows(sqlmock.NewRows([]string{
+					"id", "title", "artist_id", "artist_name", "album_id", "album_title",
+					"audio_url", "cover_url", "cover_key", "duration_seconds", "is_public", "created_at",
+				}).AddRow(trackID, "Song", "", "", "", nil, "catalog-audio/a.mp3", "", tc.coverKey, nil, tc.isPublic, now))
+
+			if !tc.isPublic {
+				mock.ExpectQuery(`SELECT EXISTS`).
+					WithArgs(userID, trackID).
+					WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(tc.authorized))
+			}
+
+			st := &stubStorage{
+				url:     "https://presigned.example.com/cover.jpg",
+				objData: []byte("fake-jpeg"),
+			}
+			repo := NewRepository(sqlx.NewDb(db, "pgx"))
+			svc := NewService(repo, st, nil, zap.NewNop(), tc.mode)
+			h := NewHandler(svc, nil)
+
+			gin.SetMode(gin.TestMode)
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Params = gin.Params{{Key: "id", Value: trackID}}
+			c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/player/tracks/"+trackID+"/cover", nil)
+			if !tc.isPublic {
+				c.Set(auth.UserIDContextKey, userID)
+			}
+
+			h.StreamCoverTrack(c)
+
+			assert.Equal(t, tc.wantCode, w.Code)
+			if tc.wantCC != "" {
+				assert.Equal(t, tc.wantCC, w.Header().Get("Cache-Control"))
+			}
+			assert.Equal(t, tc.wantStatCall, st.statCalls)
 			require.NoError(t, mock.ExpectationsWereMet())
 		})
 	}

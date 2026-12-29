@@ -3,6 +3,7 @@ package player
 import (
 	"errors"
 	"net/http"
+	"path/filepath"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -239,7 +240,7 @@ func (h *Handler) StreamAdminTrack(c *gin.Context) {
 // a play event so play counting does not depend on byte proxying.
 func (h *Handler) redirectStream(c *gin.Context, track *PlaybackTrack) {
 	c.Header("Cross-Origin-Resource-Policy", "cross-origin")
-	url, err := h.service.RedirectStreamTrack(c.Request.Context(), track.AudioURL)
+	url, err := h.service.PresignStreamTrack(c.Request.Context(), track.AudioURL)
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -251,6 +252,8 @@ func (h *Handler) redirectStream(c *gin.Context, track *PlaybackTrack) {
 		h.service.TrackPlayed(c.Request.Context(), userID.String(), track, 0, false, "redirect")
 	}
 
+	// Never cache /stream redirects publicly so private access checks and play counting run.
+	c.Header("Cache-Control", "private, no-store")
 	c.Header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length")
 	c.Redirect(http.StatusFound, url)
 }
@@ -308,6 +311,11 @@ func (h *Handler) StreamCoverTrack(c *gin.Context) {
 	if (strings.HasPrefix(coverSource, "https://") || strings.HasPrefix(coverSource, "http://")) &&
 		!platformstorage.IsPresignedURL(coverSource) &&
 		platformstorage.ExtractCoverObjectKey(coverSource) == "" {
+		if track.IsPublic {
+			c.Header("Cache-Control", "public, max-age=86400")
+		} else {
+			c.Header("Cache-Control", "private, max-age=3600")
+		}
 		c.Redirect(http.StatusFound, coverSource)
 		return
 	}
@@ -321,6 +329,21 @@ func (h *Handler) StreamCoverTrack(c *gin.Context) {
 
 	log.Debug("stream cover track: storage key resolved", zap.String("key", key))
 
+	// In redirect mode (production S3), redirect directly to the presigned/public
+	// storage URL instead of issuing Stat + multiple GetObjectRange calls through Go.
+	if h.service.StreamMode() == "redirect" {
+		if coverURL, urlErr := h.service.Storage().GetURL(c.Request.Context(), key); urlErr == nil && coverURL != "" {
+			// Keep redirect TTL well below the default 900s S3 presign TTL.
+			if track.IsPublic {
+				c.Header("Cache-Control", "public, max-age=300")
+			} else {
+				c.Header("Cache-Control", "private, max-age=300")
+			}
+			c.Redirect(http.StatusFound, coverURL)
+			return
+		}
+	}
+
 	info, err := h.service.Storage().Stat(c.Request.Context(), key)
 	if err != nil {
 		log.Debug("stream cover track: stat object failed", zap.Error(err))
@@ -330,13 +353,24 @@ func (h *Handler) StreamCoverTrack(c *gin.Context) {
 
 	log.Debug("stream cover track: object stat resolved", zap.String("key", key), zap.Int64("size", info.Size), zap.String("mime", info.ContentType))
 
+	// Private tracks must never be marked public in shared caches/CDNs.
+	cacheControl := "private, max-age=3600"
+	if track.IsPublic {
+		if streaming.IsVersionedFilename(filepath.Base(key)) {
+			cacheControl = "public, max-age=31536000, immutable"
+		} else {
+			cacheControl = "public, max-age=86400"
+		}
+	}
+
 	log.Debug("stream cover track: calling streaming.Serve")
 	streaming.Serve(c.Writer, c.Request, streaming.Source{
 		Storage: h.service.Storage(),
 		Key:     key,
 		Info:    info,
 	}, streaming.ServeOpts{
-		Limiter: h.limiter,
+		CacheControl: cacheControl,
+		Limiter:      h.limiter,
 	})
 
 	log.Debug("stream cover track: streaming.Serve returned")
