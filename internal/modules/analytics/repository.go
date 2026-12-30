@@ -40,10 +40,10 @@ type CreateEventParams struct {
 // events may reference tracks that don't exist yet, or no track at all); the
 // allowlisted track_id property lives in metadata instead.
 type HomeEventParams struct {
-	UserID     *uuid.UUID
+	UserID      *uuid.UUID
 	AnonymousID *uuid.UUID
-	EventType  string
-	Metadata   map[string]any
+	EventType   string
+	Metadata    map[string]any
 }
 
 func (r *Repository) CreateEvent(ctx context.Context, params CreateEventParams) error {

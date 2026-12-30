@@ -250,7 +250,7 @@ const XPForReview int = 15
 const XPForCoUpload int = 75
 
 const (
-	MaxFeaturedBadges = 5
+	MaxFeaturedBadges  = 5
 	DefaultRuleVersion = "v1"
 )
 

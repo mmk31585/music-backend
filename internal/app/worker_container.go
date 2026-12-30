@@ -31,11 +31,11 @@ type WorkerContainer struct {
 	App *App
 
 	AccountDeletionWorker    BackgroundWorker
-	AnalyticsWorker      BackgroundWorker
+	AnalyticsWorker          BackgroundWorker
 	AnalyticsRetentionWorker BackgroundWorker
-	RecommendationWorker BackgroundWorker
-	CleanupWorker        BackgroundWorker
-	ImportWorker         BackgroundWorker
+	RecommendationWorker     BackgroundWorker
+	CleanupWorker            BackgroundWorker
+	ImportWorker             BackgroundWorker
 
 	workers []BackgroundWorker
 }

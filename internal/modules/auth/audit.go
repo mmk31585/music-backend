@@ -19,26 +19,26 @@ type AuditRecorder interface {
 
 // Event type constants for audit_logs.
 const (
-	EventOTPRequested         = "OTP_REQUESTED"
-	EventOTPVerified          = "OTP_VERIFIED"
-	EventOTPFailed            = "OTP_FAILED"
-	EventOTPRateLimited       = "OTP_RATE_LIMITED"
-	EventLoginSuccess         = "LOGIN_SUCCESS"
-	EventLoginBlockedStatus   = "LOGIN_BLOCKED_STATUS"
-	EventSessionCreated       = "SESSION_CREATED"
-	EventSessionRevoked       = "SESSION_REVOKED"
-	EventSessionReuseDetected = "SESSION_REUSE_DETECTED"
-	EventLogout               = "LOGOUT"
-	EventLogoutAll            = "LOGOUT_ALL"
-	EventAccountSuspended     = "ACCOUNT_SUSPENDED"
-	EventAccountReactivated   = "ACCOUNT_REACTIVATED"
-	EventRoleChanged               = "ROLE_CHANGED"
-	EventPhoneLinked               = "PHONE_LINKED"
-	EventPhoneChangeRequested      = "PHONE_CHANGE_REQUESTED"
-	EventPhoneChangeCompleted      = "PHONE_CHANGE_COMPLETED"
-	EventPhoneChangeCancelled      = "PHONE_CHANGE_CANCELLED"
-	EventAccountDeletionRequested  = "ACCOUNT_DELETION_REQUESTED"
-	EventAccountDeletionCancelled  = "ACCOUNT_DELETION_CANCELLED"
+	EventOTPRequested             = "OTP_REQUESTED"
+	EventOTPVerified              = "OTP_VERIFIED"
+	EventOTPFailed                = "OTP_FAILED"
+	EventOTPRateLimited           = "OTP_RATE_LIMITED"
+	EventLoginSuccess             = "LOGIN_SUCCESS"
+	EventLoginBlockedStatus       = "LOGIN_BLOCKED_STATUS"
+	EventSessionCreated           = "SESSION_CREATED"
+	EventSessionRevoked           = "SESSION_REVOKED"
+	EventSessionReuseDetected     = "SESSION_REUSE_DETECTED"
+	EventLogout                   = "LOGOUT"
+	EventLogoutAll                = "LOGOUT_ALL"
+	EventAccountSuspended         = "ACCOUNT_SUSPENDED"
+	EventAccountReactivated       = "ACCOUNT_REACTIVATED"
+	EventRoleChanged              = "ROLE_CHANGED"
+	EventPhoneLinked              = "PHONE_LINKED"
+	EventPhoneChangeRequested     = "PHONE_CHANGE_REQUESTED"
+	EventPhoneChangeCompleted     = "PHONE_CHANGE_COMPLETED"
+	EventPhoneChangeCancelled     = "PHONE_CHANGE_CANCELLED"
+	EventAccountDeletionRequested = "ACCOUNT_DELETION_REQUESTED"
+	EventAccountDeletionCancelled = "ACCOUNT_DELETION_CANCELLED"
 )
 
 // MetadataKeyAllowlist is the only set of keys permitted in audit metadata.
@@ -46,17 +46,17 @@ const (
 // data (raw phone numbers, OTP codes, tokens, passwords) from leaking into
 // audit logs.
 var MetadataKeyAllowlist = map[string]struct{}{
-	"reason":         {},
-	"device":         {},
-	"ip":             {},
-	"user_agent":     {},
-	"session_id":     {},
-	"target_user":    {},
-	"actor":          {},
-	"new_role":       {},
-	"old_role":       {},
-	"new_status":     {},
-	"old_status":     {},
+	"reason":           {},
+	"device":           {},
+	"ip":               {},
+	"user_agent":       {},
+	"session_id":       {},
+	"target_user":      {},
+	"actor":            {},
+	"new_role":         {},
+	"old_role":         {},
+	"new_status":       {},
+	"old_status":       {},
 	"phone_masked":     {},
 	"old_phone_masked": {},
 	"new_phone_masked": {},

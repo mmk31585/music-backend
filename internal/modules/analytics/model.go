@@ -17,12 +17,12 @@ const (
 	EventPlaylistOpen EventType = "playlist_open"
 
 	// Home-page analytics events (self-hosted, no PII).
-	EventHomeViewed          EventType = "home_viewed"
-	EventHomeSectionViewed   EventType = "home_section_viewed"
-	EventTrackClicked        EventType = "track_clicked"
-	EventSectionViewAll      EventType = "section_view_all_clicked"
+	EventHomeViewed           EventType = "home_viewed"
+	EventHomeSectionViewed    EventType = "home_section_viewed"
+	EventTrackClicked         EventType = "track_clicked"
+	EventSectionViewAll       EventType = "section_view_all_clicked"
 	EventFeaturedTrackClicked EventType = "featured_track_clicked"
-	EventHistoryTrackClicked EventType = "history_track_clicked"
+	EventHistoryTrackClicked  EventType = "history_track_clicked"
 )
 
 type AnalyticsEvent struct {

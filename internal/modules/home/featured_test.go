@@ -1,14 +1,14 @@
 package home
 
 import (
-    "context"
-    "database/sql"
-    "fmt"
-    "regexp"
-    "strings"
-    "sync"
-    "testing"
-    "time"
+	"context"
+	"database/sql"
+	"fmt"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
@@ -49,10 +49,10 @@ func (m *mockRepoFT) PlayableBy(ctx context.Context, userID string, limit, offse
 	return nil, nil
 }
 func (m *mockRepoFT) BatchLookup(ctx context.Context, ids []string) ([]LookupResult, error) {
-    fmt.Printf("BATCHLOOKUP: batchLookupMock nil=%v\n", m.batchLookupMock == nil)
-    if m.batchLookupMock != nil {
-        return m.batchLookupMock(ctx, ids)
-    }
+	fmt.Printf("BATCHLOOKUP: batchLookupMock nil=%v\n", m.batchLookupMock == nil)
+	if m.batchLookupMock != nil {
+		return m.batchLookupMock(ctx, ids)
+	}
 	results := make([]LookupResult, 0, len(ids))
 	for _, id := range ids {
 		results = append(results, LookupResult{ID: id, Status: "ok", Card: &TrackCard{ID: id, Title: "Track " + id[:8], Playable: true}})

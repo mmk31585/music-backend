@@ -18,12 +18,12 @@ type TrackEventResponse struct {
 // batches. Only the allowlisted properties below are accepted; anything else
 // in the request body is dropped.
 var AllowedHomeEventNames = map[string]bool{
-	string(EventHomeViewed):          true,
-	string(EventHomeSectionViewed):   true,
-	string(EventTrackClicked):        true,
-	string(EventSectionViewAll):      true,
+	string(EventHomeViewed):           true,
+	string(EventHomeSectionViewed):    true,
+	string(EventTrackClicked):         true,
+	string(EventSectionViewAll):       true,
 	string(EventFeaturedTrackClicked): true,
-	string(EventHistoryTrackClicked): true,
+	string(EventHistoryTrackClicked):  true,
 }
 
 var AllowedHomeProperties = map[string]bool{
@@ -61,7 +61,6 @@ type HomeAnalyticsBatchResponse struct {
 	Rejected int `json:"rejected"`
 }
 
-
 type TopTrackStat struct {
 	TrackID         string `json:"track_id" db:"track_id"`
 	Title           string `json:"title" db:"title"`
@@ -73,16 +72,16 @@ type TopTrackStat struct {
 }
 
 type OverviewResponse struct {
-	TotalTracks     int            `json:"total_tracks"`
-	TotalUsers      int            `json:"total_users"`
-	TotalAlbums     int            `json:"total_albums"`
-	TotalPlays      int            `json:"total_plays"`
-	CompletedPlays  int            `json:"completed_plays"`
-	TotalLikes      int            `json:"total_likes"`
-	TotalPlaylists  int            `json:"total_playlists"`
-	ActiveUsers24h  int            `json:"active_users_last_24h"`
-	ActiveUsers7d   int            `json:"active_users_last_7d"`
-	ActiveUsers30d  int            `json:"active_users_last_30d"`
-	StorageUsedMB   float64        `json:"storage_used_mb"`
-	TopTracks       []TopTrackStat `json:"top_tracks"`
+	TotalTracks    int            `json:"total_tracks"`
+	TotalUsers     int            `json:"total_users"`
+	TotalAlbums    int            `json:"total_albums"`
+	TotalPlays     int            `json:"total_plays"`
+	CompletedPlays int            `json:"completed_plays"`
+	TotalLikes     int            `json:"total_likes"`
+	TotalPlaylists int            `json:"total_playlists"`
+	ActiveUsers24h int            `json:"active_users_last_24h"`
+	ActiveUsers7d  int            `json:"active_users_last_7d"`
+	ActiveUsers30d int            `json:"active_users_last_30d"`
+	StorageUsedMB  float64        `json:"storage_used_mb"`
+	TopTracks      []TopTrackStat `json:"top_tracks"`
 }

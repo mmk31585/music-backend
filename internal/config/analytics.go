@@ -18,8 +18,8 @@ import (
 // ANALYTICS_RETENTION_DAYS is how long analytics_events rows are kept before
 // the retention job deletes them. Defaults to 180 days.
 type AnalyticsConfig struct {
-	Enabled      bool
-	SampleRate   float64
+	Enabled       bool
+	SampleRate    float64
 	RetentionDays int
 }
 
@@ -52,8 +52,8 @@ func loadAnalyticsConfig() AnalyticsConfig {
 	}
 
 	return AnalyticsConfig{
-		Enabled:      enabled,
-		SampleRate:   sampleRate,
+		Enabled:       enabled,
+		SampleRate:    sampleRate,
 		RetentionDays: retentionDays,
 	}
 }

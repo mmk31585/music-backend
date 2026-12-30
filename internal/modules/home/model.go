@@ -266,12 +266,12 @@ type PlaybackEventConfig struct {
 // DefaultPlaybackEventConfig returns the default config.
 func DefaultPlaybackEventConfig() PlaybackEventConfig {
 	return PlaybackEventConfig{
-		QualifiedPlayThresholdSeconds: 30,
-		QualifiedPlayToleranceSeconds: 2,
+		QualifiedPlayThresholdSeconds:   30,
+		QualifiedPlayToleranceSeconds:   2,
 		QualifiedPlayMinDurationPercent: 50,
-		ShortTrackThresholdSeconds:    60,
-		RateLimitEventsPerMinute:      60,
-		ListeningEventsRetentionDays:  90,
+		ShortTrackThresholdSeconds:      60,
+		RateLimitEventsPerMinute:        60,
+		ListeningEventsRetentionDays:    90,
 	}
 }
 

@@ -27,14 +27,14 @@ type stubPlaylistStorage struct {
 func (s *stubPlaylistStorage) Upload(context.Context, string, io.Reader, int64, string) error {
 	return nil
 }
-func (s *stubPlaylistStorage) Get(context.Context, string) ([]byte, error)          { return nil, nil }
+func (s *stubPlaylistStorage) Get(context.Context, string) ([]byte, error) { return nil, nil }
 func (s *stubPlaylistStorage) GetObject(context.Context, string) (io.ReadCloser, error) {
 	return nil, nil
 }
 func (s *stubPlaylistStorage) GetObjectRange(context.Context, string, int64, int64) (io.ReadCloser, error) {
 	return nil, nil
 }
-func (s *stubPlaylistStorage) Delete(context.Context, string) error        { return nil }
+func (s *stubPlaylistStorage) Delete(context.Context, string) error         { return nil }
 func (s *stubPlaylistStorage) Exists(context.Context, string) (bool, error) { return true, nil }
 func (s *stubPlaylistStorage) Stat(context.Context, string) (platformstorage.ObjectInfo, error) {
 	return platformstorage.ObjectInfo{}, nil

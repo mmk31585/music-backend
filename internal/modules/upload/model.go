@@ -29,12 +29,12 @@ const (
 
 // DraftCoverAsset represents a cover asset linked to a draft.
 type DraftCoverAsset struct {
-	ID        string     `json:"id" db:"id"`
-	DraftID   string     `json:"draftId" db:"draft_id"`
-	AssetType AssetType  `json:"assetType" db:"asset_type"`
-	URL       string     `json:"url" db:"url"`
+	ID        string      `json:"id" db:"id"`
+	DraftID   string      `json:"draftId" db:"draft_id"`
+	AssetType AssetType   `json:"assetType" db:"asset_type"`
+	URL       string      `json:"url" db:"url"`
 	Source    AssetSource `json:"source" db:"source"`
-	CreatedAt time.Time  `json:"createdAt" db:"created_at"`
+	CreatedAt time.Time   `json:"createdAt" db:"created_at"`
 }
 
 type CoUploaderRole string
@@ -68,11 +68,11 @@ type Draft struct {
 	UpdatedAt         time.Time  `json:"updatedAt" db:"updated_at"`
 
 	// Cover asset (stored in ingestion_draft_assets, populated separately)
-	CoverPath     string  `json:"coverPath,omitempty"`
-	CoverURL      string  `json:"coverUrl,omitempty"`
-	CoverMediaID  *string `json:"coverMediaId,omitempty"`
-	ImageWidth    *int    `json:"imageWidth,omitempty"`
-	ImageHeight   *int    `json:"imageHeight,omitempty"`
+	CoverPath    string  `json:"coverPath,omitempty"`
+	CoverURL     string  `json:"coverUrl,omitempty"`
+	CoverMediaID *string `json:"coverMediaId,omitempty"`
+	ImageWidth   *int    `json:"imageWidth,omitempty"`
+	ImageHeight  *int    `json:"imageHeight,omitempty"`
 }
 
 type CoUploader struct {

@@ -22,12 +22,12 @@ func (s *signingStubStorage) GetObject(context.Context, string) (io.ReadCloser, 
 func (s *signingStubStorage) GetObjectRange(context.Context, string, int64, int64) (io.ReadCloser, error) {
 	return nil, nil
 }
-func (s *signingStubStorage) Delete(context.Context, string) error        { return nil }
+func (s *signingStubStorage) Delete(context.Context, string) error         { return nil }
 func (s *signingStubStorage) Exists(context.Context, string) (bool, error) { return true, nil }
 func (s *signingStubStorage) PresignPut(context.Context, string, string, time.Duration) (string, error) {
 	return "", nil
 }
-func (s *signingStubStorage) Copy(context.Context, string, string) error  { return nil }
+func (s *signingStubStorage) Copy(context.Context, string, string) error { return nil }
 func (s *signingStubStorage) Stat(context.Context, string) (ObjectInfo, error) {
 	return ObjectInfo{}, nil
 }

@@ -8,8 +8,8 @@ import (
 	"io"
 	"strings"
 
-	opensearch "github.com/opensearch-project/opensearch-go"
 	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
+	opensearch "github.com/opensearch-project/opensearch-go"
 )
 
 type Service struct {

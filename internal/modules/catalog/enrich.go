@@ -27,15 +27,15 @@ import (
 
 // EnrichHandler handles enrichment requests for published catalog items.
 type EnrichHandler struct {
-	enricher       *enrichment.Enricher
-	trackSvc       *track.Service
-	artistSvc      *artistpkg.Service
-	albumSvc       *album.Service
-	lyricsService  *lyricsMod.Service
-	deezerClient   enrichment.DeezerClient
-	coverArtClient enrichment.CoverArtClient
-	lastFMClient   enrichment.LastFMClient
-	spotifyClient  enrichment.SpotifyClient
+	enricher           *enrichment.Enricher
+	trackSvc           *track.Service
+	artistSvc          *artistpkg.Service
+	albumSvc           *album.Service
+	lyricsService      *lyricsMod.Service
+	deezerClient       enrichment.DeezerClient
+	coverArtClient     enrichment.CoverArtClient
+	lastFMClient       enrichment.LastFMClient
+	spotifyClient      enrichment.SpotifyClient
 	logger             *zap.Logger
 	rdb                *redis.Client
 	storage            platformstorage.Storage

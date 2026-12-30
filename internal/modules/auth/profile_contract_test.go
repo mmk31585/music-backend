@@ -31,7 +31,7 @@ func (s *stubAvatarStorage) GetObject(context.Context, string) (io.ReadCloser, e
 func (s *stubAvatarStorage) GetObjectRange(context.Context, string, int64, int64) (io.ReadCloser, error) {
 	return nil, nil
 }
-func (s *stubAvatarStorage) Delete(context.Context, string) error        { return nil }
+func (s *stubAvatarStorage) Delete(context.Context, string) error         { return nil }
 func (s *stubAvatarStorage) Exists(context.Context, string) (bool, error) { return true, nil }
 func (s *stubAvatarStorage) Stat(context.Context, string) (platformstorage.ObjectInfo, error) {
 	return platformstorage.ObjectInfo{}, nil

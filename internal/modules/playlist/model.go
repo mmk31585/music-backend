@@ -93,12 +93,12 @@ type CurrentUserMembership struct {
 }
 
 type PlaylistMember struct {
-	UserID    string  `json:"user_id"`
-	Username  string  `json:"username"`
-	AvatarURL string  `json:"avatar_url"`
-	Role      string  `json:"role"`
-	Status    string  `json:"status"`
-	JoinedAt  string  `json:"joined_at"`
+	UserID    string `json:"user_id"`
+	Username  string `json:"username"`
+	AvatarURL string `json:"avatar_url"`
+	Role      string `json:"role"`
+	Status    string `json:"status"`
+	JoinedAt  string `json:"joined_at"`
 }
 
 type PlaylistInvitation struct {

@@ -49,13 +49,13 @@ type Service struct {
 // NewService creates a new home service.
 func NewService(repo RepositoryInterface, windowDays int, liveCap int, publisher events.Publisher, log *zap.Logger) *Service {
 	return &Service{
-		repo:         repo,
-		windowDays:   windowDays,
-		liveCap:      liveCap,
-		publisher:    publisher,
-		log:          log,
-		playbackCfg:  DefaultPlaybackEventConfig(),
-		rateLimiter:  newRateLimiter(),
+		repo:        repo,
+		windowDays:  windowDays,
+		liveCap:     liveCap,
+		publisher:   publisher,
+		log:         log,
+		playbackCfg: DefaultPlaybackEventConfig(),
+		rateLimiter: newRateLimiter(),
 	}
 }
 
@@ -648,24 +648,24 @@ func (s *Service) RecordPlaybackEvent(ctx context.Context, actorID string, anony
 	// Validate event type.
 	if !ValidEventType(req.EventType) {
 		return &PlaybackEventResponse{
-			Status:  "rejected",
-			Reason:  "invalid event_type",
+			Status: "rejected",
+			Reason: "invalid event_type",
 		}, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid event_type", nil)
 	}
 
 	// Validate track UUID.
 	if _, err := uuid.Parse(req.TrackID); err != nil {
 		return &PlaybackEventResponse{
-			Status:  "rejected",
-			Reason:  "invalid track_id",
+			Status: "rejected",
+			Reason: "invalid track_id",
 		}, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid track_id", nil)
 	}
 
 	// Validate play_session_id UUID.
 	if _, err := uuid.Parse(req.PlaySessionID); err != nil {
 		return &PlaybackEventResponse{
-			Status:  "rejected",
-			Reason:  "invalid play_session_id",
+			Status: "rejected",
+			Reason: "invalid play_session_id",
 		}, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid play_session_id", nil)
 	}
 
@@ -678,16 +678,16 @@ func (s *Service) RecordPlaybackEvent(ctx context.Context, actorID string, anony
 		actorKey = "anon:" + *anonymousID
 	} else {
 		return &PlaybackEventResponse{
-			Status:  "rejected",
-			Reason:  "anonymous_id required for unauthenticated requests",
+			Status: "rejected",
+			Reason: "anonymous_id required for unauthenticated requests",
 		}, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "anonymous_id required for unauthenticated requests", nil)
 	}
 
 	// Rate limit check (per actor key, lenient IP limit handled separately).
 	if !s.rateLimiter.Allow(actorKey) {
 		return &PlaybackEventResponse{
-			Status:  "rejected",
-			Reason:  "rate limit exceeded",
+			Status: "rejected",
+			Reason: "rate limit exceeded",
 		}, apperrors.New(http.StatusTooManyRequests, apperrors.CodeTooManyRequests, "rate limit exceeded", nil)
 	}
 
@@ -698,8 +698,8 @@ func (s *Service) RecordPlaybackEvent(ctx context.Context, actorID string, anony
 	}
 	if !trackDiscoverable {
 		return &PlaybackEventResponse{
-			Status:  "rejected",
-			Reason:  "track not found or not playable",
+			Status: "rejected",
+			Reason: "track not found or not playable",
 		}, apperrors.New(http.StatusNotFound, apperrors.CodeNotFound, "track not found or not playable", nil)
 	}
 
@@ -737,8 +737,8 @@ func (s *Service) RecordPlaybackEvent(ctx context.Context, actorID string, anony
 		started, err := s.getStartedEvent(ctx, req.PlaySessionID, actorID, anonymousID)
 		if err != nil {
 			return &PlaybackEventResponse{
-				Status:  "rejected",
-				Reason:  "no matching playback_started event",
+				Status: "rejected",
+				Reason: "no matching playback_started event",
 			}, apperrors.New(http.StatusConflict, apperrors.CodeConflict, "no matching playback_started event", nil)
 		}
 
@@ -754,18 +754,18 @@ func (s *Service) RecordPlaybackEvent(ctx context.Context, actorID string, anony
 		if started.ListenedMs != nil && *started.ListenedMs > 0 {
 			durationMs := *started.ListenedMs
 			if durationMs < s.playbackCfg.ShortTrackThresholdSeconds*1000 {
-				minElapsed := time.Duration(float64(durationMs) * float64(s.playbackCfg.QualifiedPlayMinDurationPercent) / 100.0) * time.Millisecond
+				minElapsed := time.Duration(float64(durationMs)*float64(s.playbackCfg.QualifiedPlayMinDurationPercent)/100.0) * time.Millisecond
 				if elapsed < minElapsed-tolerance {
 					return &PlaybackEventResponse{
-						Status:  "rejected",
-						Reason:  "qualified play too early",
+						Status: "rejected",
+						Reason: "qualified play too early",
 					}, apperrors.New(http.StatusConflict, apperrors.CodeConflict, "qualified play too early", nil)
 				}
 			}
 		} else if elapsed < threshold-tolerance {
 			return &PlaybackEventResponse{
-				Status:  "rejected",
-				Reason:  "qualified play too early",
+				Status: "rejected",
+				Reason: "qualified play too early",
 			}, apperrors.New(http.StatusConflict, apperrors.CodeConflict, "qualified play too early", nil)
 		}
 
@@ -828,7 +828,7 @@ func (s *Service) getStartedEvent(ctx context.Context, playSessionID, actorID st
 
 // rateLimiter implements a simple in-memory token bucket rate limiter.
 type rateLimiter struct {
-	mu    sync.Mutex
+	mu      sync.Mutex
 	buckets map[string][]time.Time // key -> timestamps of events in last minute
 }
 

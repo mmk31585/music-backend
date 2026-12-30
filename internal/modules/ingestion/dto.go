@@ -31,21 +31,21 @@ type ExtractedTags struct {
 	Artist      string   `json:"artist,omitempty"`
 	Artists     []string `json:"artists,omitempty"`
 	Album       string   `json:"album,omitempty"`
-	AlbumArtist string  `json:"albumArtist,omitempty"`
-	TrackNumber int     `json:"trackNumber,omitempty"`
-	TrackTotal  int     `json:"trackTotal,omitempty"`
-	DiscNumber  int     `json:"discNumber,omitempty"`
-	DiscTotal   int     `json:"discTotal,omitempty"`
-	Year        int     `json:"year,omitempty"`
-	Genre       string  `json:"genre,omitempty"`
-	Comment     string  `json:"comment,omitempty"`
-	Composer    string  `json:"composer,omitempty"`
-	Lyrics      string  `json:"lyrics,omitempty"`
-	Duration    float64 `json:"duration,omitempty"`
-	Bitrate     int     `json:"bitrate,omitempty"`
-	Format      string  `json:"format,omitempty"`
-	HasCoverArt bool    `json:"hasCoverArt"`
-	CoverURL    string  `json:"coverUrl,omitempty"`
+	AlbumArtist string   `json:"albumArtist,omitempty"`
+	TrackNumber int      `json:"trackNumber,omitempty"`
+	TrackTotal  int      `json:"trackTotal,omitempty"`
+	DiscNumber  int      `json:"discNumber,omitempty"`
+	DiscTotal   int      `json:"discTotal,omitempty"`
+	Year        int      `json:"year,omitempty"`
+	Genre       string   `json:"genre,omitempty"`
+	Comment     string   `json:"comment,omitempty"`
+	Composer    string   `json:"composer,omitempty"`
+	Lyrics      string   `json:"lyrics,omitempty"`
+	Duration    float64  `json:"duration,omitempty"`
+	Bitrate     int      `json:"bitrate,omitempty"`
+	Format      string   `json:"format,omitempty"`
+	HasCoverArt bool     `json:"hasCoverArt"`
+	CoverURL    string   `json:"coverUrl,omitempty"`
 }
 
 type DraftListItem struct {

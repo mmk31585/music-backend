@@ -37,10 +37,10 @@ const (
 )
 
 type SourceResult struct {
-	Source Source        `json:"source"`
-	Status SourceStatus  `json:"status"`
-	Result interface{}   `json:"result,omitempty"`
-	Err    string        `json:"error,omitempty"`
+	Source Source       `json:"source"`
+	Status SourceStatus `json:"status"`
+	Result interface{}  `json:"result,omitempty"`
+	Err    string       `json:"error,omitempty"`
 }
 
 type TrackQuery struct {
@@ -91,13 +91,13 @@ type EnrichedSuggestion struct {
 }
 
 type EnrichmentResult struct {
-	MusicBrainz *MusicBrainzResult   `json:"musicbrainz,omitempty"`
-	LastFM      *LastFMResult        `json:"lastfm,omitempty"`
-	Spotify     *SpotifyResult       `json:"spotify,omitempty"`
-	LRCLib      *LRCLibResult        `json:"lrclib,omitempty"`
-	Suggestions []EnrichedSuggestion `json:"suggestions"`
-	Attempted   bool                 `json:"enrichment_attempted"`
-	SourceResults []SourceResult     `json:"source_results,omitempty"`
+	MusicBrainz   *MusicBrainzResult   `json:"musicbrainz,omitempty"`
+	LastFM        *LastFMResult        `json:"lastfm,omitempty"`
+	Spotify       *SpotifyResult       `json:"spotify,omitempty"`
+	LRCLib        *LRCLibResult        `json:"lrclib,omitempty"`
+	Suggestions   []EnrichedSuggestion `json:"suggestions"`
+	Attempted     bool                 `json:"enrichment_attempted"`
+	SourceResults []SourceResult       `json:"source_results,omitempty"`
 }
 
 type MusicBrainzClient interface {

@@ -125,10 +125,10 @@ func (e *Enricher) Enrich(ctx context.Context, title, artist, album string, dura
 
 	// Collect per-source outcomes.
 	var (
-		mbResult   *MusicBrainzResult
-		lfmResult  *LastFMResult
-		spotResult *SpotifyResult
-		lrcResult  *LRCLibResult
+		mbResult      *MusicBrainzResult
+		lfmResult     *LastFMResult
+		spotResult    *SpotifyResult
+		lrcResult     *LRCLibResult
 		sourceResults []SourceResult
 	)
 
@@ -189,10 +189,10 @@ func (e *Enricher) Enrich(ctx context.Context, title, artist, album string, dura
 }
 
 // resolveScope determines which sources are enabled based on the variadic scope argument.
-// - No scope (or empty) => run all sources.
-// - Scope values may be Source constants ("musicbrainz", "lastfm", "spotify", "lrclib")
-//   or convenience groups: "all" (all), "lyrics" (lrclib), "cover" (all cover-capable),
-//   "artist" (lastfm + spotify).
+//   - No scope (or empty) => run all sources.
+//   - Scope values may be Source constants ("musicbrainz", "lastfm", "spotify", "lrclib")
+//     or convenience groups: "all" (all), "lyrics" (lrclib), "cover" (all cover-capable),
+//     "artist" (lastfm + spotify).
 func resolveScope(scope []EnrichScope) func(Source) bool {
 	allowed := map[Source]bool{}
 

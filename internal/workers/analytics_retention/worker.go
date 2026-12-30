@@ -12,15 +12,15 @@ import (
 // retention window so the self-hosted analytics table does not grow without
 // bound.
 type Worker struct {
-	db           *pgxpool.Pool
-	logger       *zap.Logger
+	db            *pgxpool.Pool
+	logger        *zap.Logger
 	retentionDays int
 }
 
 func NewWorker(db *pgxpool.Pool, logger *zap.Logger, retentionDays int) *Worker {
 	return &Worker{
-		db:           db,
-		logger:       logger,
+		db:            db,
+		logger:        logger,
 		retentionDays: retentionDays,
 	}
 }

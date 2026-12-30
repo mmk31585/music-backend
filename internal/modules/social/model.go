@@ -36,21 +36,21 @@ type ActivityFeedItem struct {
 
 // ListeningParty
 type ListeningParty struct {
-	ID                uuid.UUID  `db:"id" json:"id"`
-	HostID            uuid.UUID  `db:"host_id" json:"host_id"`
-	Title             string     `db:"title" json:"title"`
-	Description       *string    `db:"description" json:"description,omitempty"`
-	CoverURL          *string    `db:"cover_url" json:"cover_url,omitempty"`
-	IsPublic          bool       `db:"is_public" json:"is_public"`
+	ID                   uuid.UUID  `db:"id" json:"id"`
+	HostID               uuid.UUID  `db:"host_id" json:"host_id"`
+	Title                string     `db:"title" json:"title"`
+	Description          *string    `db:"description" json:"description,omitempty"`
+	CoverURL             *string    `db:"cover_url" json:"cover_url,omitempty"`
+	IsPublic             bool       `db:"is_public" json:"is_public"`
 	Status               string     `db:"status" json:"status"`
 	CurrentTrackID       *uuid.UUID `db:"current_track_id" json:"current_track_id,omitempty"`
 	CurrentTrackCover    *string    `db:"current_track_cover" json:"current_track_cover,omitempty"`
 	CurrentTrackCoverKey *string    `db:"current_track_cover_key" json:"-"`
 	CurrentPositionMs    int64      `db:"current_position_ms" json:"current_position_ms"`
-	StartedAt         time.Time  `db:"started_at" json:"started_at"`
-	EndedAt           *time.Time `db:"ended_at" json:"ended_at,omitempty"`
-	CreatedAt         time.Time  `db:"created_at" json:"created_at"`
-	ParticipantCount  int        `db:"participant_count" json:"participant_count,omitempty"`
+	StartedAt            time.Time  `db:"started_at" json:"started_at"`
+	EndedAt              *time.Time `db:"ended_at" json:"ended_at,omitempty"`
+	CreatedAt            time.Time  `db:"created_at" json:"created_at"`
+	ParticipantCount     int        `db:"participant_count" json:"participant_count,omitempty"`
 }
 
 type ListeningPartyParticipant struct {

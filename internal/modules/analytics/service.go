@@ -20,15 +20,15 @@ var (
 )
 
 type Service struct {
-	repo      *Repository
-	enabled   bool
+	repo       *Repository
+	enabled    bool
 	sampleRate float64
 }
 
 func NewService(repo *Repository, enabled bool, sampleRate float64) *Service {
 	return &Service{
-		repo:      repo,
-		enabled:   enabled,
+		repo:       repo,
+		enabled:    enabled,
 		sampleRate: sampleRate,
 	}
 }

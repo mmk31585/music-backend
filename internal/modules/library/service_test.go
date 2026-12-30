@@ -18,13 +18,13 @@ import (
 type stubStorage struct{}
 
 func (stubStorage) Upload(context.Context, string, io.Reader, int64, string) error { return nil }
-func (stubStorage) Get(context.Context, string) ([]byte, error)                     { return nil, nil }
-func (stubStorage) GetObject(context.Context, string) (io.ReadCloser, error)        { return nil, nil }
+func (stubStorage) Get(context.Context, string) ([]byte, error)                    { return nil, nil }
+func (stubStorage) GetObject(context.Context, string) (io.ReadCloser, error)       { return nil, nil }
 func (stubStorage) GetObjectRange(context.Context, string, int64, int64) (io.ReadCloser, error) {
 	return nil, nil
 }
-func (stubStorage) Delete(context.Context, string) error          { return nil }
-func (stubStorage) Exists(context.Context, string) (bool, error)  { return false, nil }
+func (stubStorage) Delete(context.Context, string) error         { return nil }
+func (stubStorage) Exists(context.Context, string) (bool, error) { return false, nil }
 func (stubStorage) Stat(context.Context, string) (platformstorage.ObjectInfo, error) {
 	return platformstorage.ObjectInfo{}, nil
 }
