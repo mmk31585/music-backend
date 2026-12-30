@@ -1141,12 +1141,13 @@ func (r *Repository) FindOrCreateGenreIDsByNames(ctx context.Context, names []st
 	ids := make([]uuid.UUID, 0, len(names))
 
 	for _, raw := range names {
-		name := strings.TrimSpace(raw)
-		if name == "" || len([]rune(name)) > 100 {
+		canonical, ok := common.NormalizeCanonicalGenre(raw)
+		if !ok {
 			continue
 		}
-		slug := common.Slugify(name)
-		if slug == "" || len(slug) > 120 {
+		name := canonical.Name
+		slug := canonical.Slug
+		if name == "" || slug == "" || len(slug) > 120 {
 			continue
 		}
 

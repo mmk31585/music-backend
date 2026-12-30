@@ -722,7 +722,12 @@ func (s *Service) ensureGenresTx(ctx context.Context, tx *sqlx.Tx, names []strin
 	idx := 0
 	for _, rawName := range names {
 		name := strings.TrimSpace(rawName)
-		slug := genreSlug(name)
+		canonical, ok := common.NormalizeCanonicalGenre(name)
+		if !ok {
+			continue
+		}
+		name = canonical.Name
+		slug := canonical.Slug
 		if name == "" || slug == "" || seenSlugs[slug] || seenNames[strings.ToLower(name)] {
 			continue
 		}

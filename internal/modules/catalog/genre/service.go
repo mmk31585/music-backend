@@ -30,6 +30,10 @@ func (s *Service) List(ctx context.Context, limit, offset int) ([]Genre, error) 
 	return s.repo.List(ctx, limit, offset)
 }
 
+func (s *Service) ListFiltered(ctx context.Context, limit, offset int, onboardingOnly bool) ([]Genre, error) {
+	return s.repo.ListFiltered(ctx, limit, offset, onboardingOnly)
+}
+
 func (s *Service) Update(ctx context.Context, id string, req UpdateRequest) (*Genre, error) {
 	uid, err := common.ParseUUID(id)
 	if err != nil {

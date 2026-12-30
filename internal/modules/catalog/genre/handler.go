@@ -29,8 +29,9 @@ func NewHandler(service *Service) *Handler {
 // @Router /genres [get]
 func (h *Handler) List(c *gin.Context) {
 	p := common.ParsePagination(c)
+	onboardingOnly := c.Query("onboarding") == "true" || c.Query("onboarding") == "1"
 
-	items, err := h.service.List(c.Request.Context(), p.Limit, p.Offset)
+	items, err := h.service.ListFiltered(c.Request.Context(), p.Limit, p.Offset, onboardingOnly)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to list genres"})
 		return
