@@ -29,6 +29,8 @@ type ArtistTrack struct {
 	Title           string     `db:"title"`
 	Slug            string     `db:"slug"`
 	AlbumID         *uuid.UUID `db:"album_id"`
+	ArtistID        *uuid.UUID `db:"artist_id"`
+	ArtistName      *string    `db:"artist_name"`
 	DurationSeconds int        `db:"duration_seconds"`
 	TrackNumber     *int       `db:"track_number"`
 	Explicit        bool       `db:"explicit"`

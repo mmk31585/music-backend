@@ -30,6 +30,8 @@ type ArtistTrackResponse struct {
 	Title           string     `json:"title"`
 	Slug            string     `json:"slug"`
 	AlbumID         *uuid.UUID `json:"album_id,omitempty"`
+	ArtistID        *uuid.UUID `json:"artist_id,omitempty"`
+	ArtistName      *string    `json:"artist_name,omitempty"`
 	DurationSeconds int        `json:"duration_seconds"`
 	TrackNumber     *int       `json:"track_number,omitempty"`
 	Explicit        bool       `json:"explicit"`

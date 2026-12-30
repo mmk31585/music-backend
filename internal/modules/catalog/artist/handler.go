@@ -238,6 +238,8 @@ func artistTrackToResponse(t *ArtistTrack) ArtistTrackResponse {
 		Title:           t.Title,
 		Slug:            t.Slug,
 		AlbumID:         t.AlbumID,
+		ArtistID:        t.ArtistID,
+		ArtistName:      t.ArtistName,
 		DurationSeconds: t.DurationSeconds,
 		TrackNumber:     t.TrackNumber,
 		Explicit:        t.Explicit,

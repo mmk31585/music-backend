@@ -262,6 +262,8 @@ func (r *Repository) ListAppearsOn(ctx context.Context, artistID uuid.UUID, limi
 			t.title,
 			t.slug,
 			t.album_id,
+			COALESCE(pa.id, t.artist_id) AS artist_id,
+			COALESCE(pa.name, ta_legacy.name) AS artist_name,
 			t.duration_seconds,
 			t.track_number,
 			t.explicit,
@@ -273,6 +275,16 @@ func (r *Repository) ListAppearsOn(ctx context.Context, artistID uuid.UUID, limi
 			t.created_at
 		FROM track_artists ta
 		INNER JOIN tracks t ON t.id = ta.track_id
+		LEFT JOIN LATERAL (
+			SELECT a.id, a.name
+			FROM track_artists tap
+			INNER JOIN artists a ON a.id = tap.artist_id
+			WHERE tap.track_id = t.id
+			  AND LOWER(tap.role) = 'primary'
+			ORDER BY tap.position ASC
+			LIMIT 1
+		) pa ON TRUE
+		LEFT JOIN artists ta_legacy ON ta_legacy.id = t.artist_id
 		WHERE ta.artist_id = $1
 		  AND LOWER(ta.role) <> 'primary'
 		  AND NOT EXISTS (
