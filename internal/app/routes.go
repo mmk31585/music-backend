@@ -105,8 +105,8 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 		Enrich: c.EnrichHandler,
 	}
 
-	catalog.RegisterPublicRoutes(api, catalogHandlers, c.OptionalAuthMW, middleware.RateLimitOptional(c.RDB, 180))
-	browse.RegisterRoutes(api, c.BrowseHandler, c.OptionalAuthMW, middleware.RateLimitOptional(c.RDB, 180))
+	catalog.RegisterPublicRoutes(api, catalogHandlers, c.OptionalAuthMW, middleware.RateLimitOptional(c.RDB, 180), middleware.CacheControl(60*time.Second))
+	browse.RegisterRoutes(api, c.BrowseHandler, c.OptionalAuthMW, middleware.RateLimitOptional(c.RDB, 180), middleware.CacheControl(60*time.Second))
 
 	// Alias for frontend compatibility: /tracks → /catalog/tracks
 	tracks := api.Group("/tracks")

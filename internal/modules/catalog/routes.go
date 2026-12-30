@@ -41,7 +41,10 @@ func RegisterPublicRoutes(rg *gin.RouterGroup, h Handlers, mw ...gin.HandlerFunc
 		cg.GET("/albums/:albumID/artists", h.Album.Artists)
 
 		cg.GET("/tracks", h.Track.ListPublic)
-		cg.GET("/tracks/random", h.Track.Random)
+		cg.GET("/tracks/random", func(c *gin.Context) {
+			c.Header("Cache-Control", "no-store")
+			h.Track.Random(c)
+		})
 		cg.GET("/tracks/:trackId", h.Track.Get)
 		cg.GET("/tracks/:trackId/credits", h.Track.Credits)
 		cg.GET("/tracks/:trackId/artists", h.Track.Artists)
