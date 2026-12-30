@@ -9,26 +9,18 @@ import (
 
 func CacheControl(maxAge time.Duration) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.Next()
-		if c.Request.Method != "GET" && c.Request.Method != "HEAD" {
-			return
-		}
-		// Never cache responses at a shared CDN when caller sent credentials
-		// or when a handler explicitly set Cache-Control (e.g. random tracks).
-		if c.Writer.Header().Get("Cache-Control") != "" {
-			return
-		}
-		if c.GetHeader("Authorization") != "" {
-			return
-		}
-		if c.Writer.Status() >= 200 && c.Writer.Status() < 300 {
-			secs := int(maxAge.Seconds())
-			if secs <= 0 {
-				return
-			}
+		secs := int(maxAge.Seconds())
+		// Set Cache-Control BEFORE c.Next() so Go net/http includes it before
+		// the handler flushes headers via c.JSON(...). Never cache credentialed
+		// or non-GET/HEAD requests at a shared CDN.
+		if secs > 0 &&
+			(c.Request.Method == "GET" || c.Request.Method == "HEAD") &&
+			c.GetHeader("Authorization") == "" &&
+			c.Writer.Header().Get("Cache-Control") == "" {
 			val := fmt.Sprintf("public, max-age=%d, s-maxage=%d, stale-while-revalidate=%d", secs, secs*5, secs*10)
 			c.Header("Cache-Control", val)
 		}
+		c.Next()
 	}
 }
 
