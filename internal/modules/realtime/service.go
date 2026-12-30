@@ -205,6 +205,15 @@ func (s *Service) HeartbeatDevice(ctx context.Context, userID, sessionID, device
 	return toDeviceResponse(d, true, isCurrent, false, nil), nil
 }
 
+// TouchPresence refreshes the device's Redis online TTL without hitting Postgres.
+// Used on high-frequency command polls and state updates to avoid DB latency spikes.
+func (s *Service) TouchPresence(ctx context.Context, userID, deviceID string) {
+	if deviceID == "" || s.presence == nil {
+		return
+	}
+	_ = s.presence.Heartbeat(ctx, userID, deviceID, DeviceOnlineWindow)
+}
+
 func (s *Service) RevokeDevice(ctx context.Context, userID, idOrDeviceID string) error {
 	device, err := s.repo.FindDeviceByIDOrDeviceID(ctx, userID, idOrDeviceID)
 	if err != nil {

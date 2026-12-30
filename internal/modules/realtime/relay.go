@@ -650,9 +650,7 @@ func (h *Handler) PostPlaybackStateHandler(c *gin.Context) {
 		}
 	}
 	saved := h.relayStore().SetState(c.Request.Context(), userID, body)
-	if h.service != nil && activeDevID != "" {
-		_, _ = h.service.HeartbeatDevice(c.Request.Context(), userID, c.GetString("current_session_id"), activeDevID)
-	}
+	h.touchDevicePresence(c, userID, activeDevID)
 	response.Success(c, http.StatusOK, "state updated", saved)
 }
 
@@ -709,14 +707,26 @@ func (h *Handler) PostDeviceCommandByIDHandler(c *gin.Context) {
 	h.enqueueAndRespond(c, userID, cmd)
 }
 
+func (h *Handler) touchDevicePresence(c *gin.Context, userID, deviceID string) {
+	if h.service == nil || deviceID == "" {
+		return
+	}
+	type presenceToucher interface {
+		TouchPresence(ctx context.Context, userID, deviceID string)
+	}
+	if t, ok := h.service.(presenceToucher); ok {
+		t.TouchPresence(c.Request.Context(), userID, deviceID)
+		return
+	}
+	_, _ = h.service.HeartbeatDevice(c.Request.Context(), userID, c.GetString("current_session_id"), deviceID)
+}
+
 func (h *Handler) enqueueAndRespond(c *gin.Context, userID string, cmd RelayCommand) {
 	if cmd.SourceDeviceID == "" {
 		cmd.SourceDeviceID = strings.TrimSpace(c.GetHeader("X-Device-Id"))
 	}
 	queued := h.relayStore().PushCommand(c.Request.Context(), userID, cmd)
-	if h.service != nil && cmd.SourceDeviceID != "" {
-		_, _ = h.service.HeartbeatDevice(c.Request.Context(), userID, c.GetString("current_session_id"), cmd.SourceDeviceID)
-	}
+	h.touchDevicePresence(c, userID, cmd.SourceDeviceID)
 	response.Success(c, http.StatusAccepted, "command queued", queued)
 }
 
@@ -784,9 +794,7 @@ func (h *Handler) GetDeviceCommandsByIDHandler(c *gin.Context) {
 }
 
 func (h *Handler) pollCommandsAndRespond(c *gin.Context, userID, deviceID string) {
-	if h.service != nil {
-		_, _ = h.service.HeartbeatDevice(c.Request.Context(), userID, c.GetString("current_session_id"), deviceID)
-	}
+	h.touchDevicePresence(c, userID, deviceID)
 	peek := c.Query("peek") == "true" || c.Query("peek") == "1"
 	var cmds []RelayCommand
 	if peek {
