@@ -742,6 +742,7 @@ func (c *Container) buildSubscription() {
 func (c *Container) buildPlayer(a *App) {
 	playerRepo := player.NewRepository(c.SQLX)
 	c.PlayerService = player.NewService(playerRepo, c.Storage, c.Bus, a.Logger, a.Config.Storage.StreamMode)
+	c.PlayerService.SetRedis(c.RDB)
 
 	if c.StreamLimiter == nil {
 		c.StreamLimiter = streaming.NewLimiter(100)

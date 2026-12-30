@@ -2,6 +2,7 @@ package player
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"mime"
@@ -9,14 +10,28 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	apperrors "github.com/mmk31585/music-backend/internal/common/errors"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/mmk31585/music-backend/internal/platform/events"
 	platformstorage "github.com/mmk31585/music-backend/internal/platform/storage"
 	"go.uber.org/zap"
 )
+
+const (
+	playbackMetaCacheTTL      = 10 * time.Minute
+	playbackMetaCacheMaxItems = 256
+	playbackMetaRedisPrefix   = "player:track:"
+)
+
+type cachedPlaybackEntry struct {
+	track     PlaybackTrack
+	expiresAt time.Time
+}
 
 var (
 	ErrInvalidTrackID  = apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid track id", nil)
@@ -32,6 +47,82 @@ type Service struct {
 	publisher  events.Publisher
 	logger     *zap.Logger
 	streamMode string
+	rdb        *redis.Client
+	metaMu     sync.RWMutex
+	metaCache  map[string]cachedPlaybackEntry
+}
+
+// SetRedis attaches an optional Redis client for caching public playback track
+// metadata across serverless instances (reduces DB round-trips on play startup).
+func (s *Service) SetRedis(rdb *redis.Client) {
+	s.rdb = rdb
+}
+
+func (s *Service) getCachedPublicTrack(ctx context.Context, id string) (*PlaybackTrack, bool) {
+	now := time.Now()
+	s.metaMu.RLock()
+	entry, ok := s.metaCache[id]
+	s.metaMu.RUnlock()
+	if ok && now.Before(entry.expiresAt) {
+		t := entry.track
+		return &t, true
+	}
+
+	if s.rdb == nil {
+		return nil, false
+	}
+	rctx, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
+	defer cancel()
+	raw, err := s.rdb.Get(rctx, playbackMetaRedisPrefix+id).Result()
+	if err != nil || raw == "" {
+		return nil, false
+	}
+	var cached PlaybackTrack
+	if err := json.Unmarshal([]byte(raw), &cached); err != nil || !cached.IsPublic {
+		return nil, false
+	}
+	s.setLocalCachedTrack(id, cached)
+	return &cached, true
+}
+
+func (s *Service) setCachedPublicTrack(ctx context.Context, track *PlaybackTrack) {
+	if track == nil || !track.IsPublic || strings.TrimSpace(track.AudioURL) == "" {
+		return
+	}
+	s.setLocalCachedTrack(track.ID, *track)
+	if s.rdb == nil {
+		return
+	}
+	payload, err := json.Marshal(track)
+	if err != nil {
+		return
+	}
+	rctx, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
+	defer cancel()
+	_ = s.rdb.Set(rctx, playbackMetaRedisPrefix+track.ID, payload, playbackMetaCacheTTL).Err()
+}
+
+func (s *Service) setLocalCachedTrack(id string, track PlaybackTrack) {
+	s.metaMu.Lock()
+	defer s.metaMu.Unlock()
+	if s.metaCache == nil {
+		s.metaCache = make(map[string]cachedPlaybackEntry, 32)
+	}
+	if len(s.metaCache) >= playbackMetaCacheMaxItems {
+		now := time.Now()
+		for k, v := range s.metaCache {
+			if !now.Before(v.expiresAt) || len(s.metaCache) >= playbackMetaCacheMaxItems {
+				delete(s.metaCache, k)
+			}
+			if len(s.metaCache) < playbackMetaCacheMaxItems {
+				break
+			}
+		}
+	}
+	s.metaCache[id] = cachedPlaybackEntry{
+		track:     track,
+		expiresAt: time.Now().Add(playbackMetaCacheTTL),
+	}
 }
 
 func NewService(
@@ -117,6 +208,12 @@ func (s *Service) getPlaybackTrack(ctx context.Context, id string, userID string
 		return nil, ErrInvalidTrackID
 	}
 
+	if !isAdmin {
+		if cached, ok := s.getCachedPublicTrack(ctx, id); ok {
+			return cached, nil
+		}
+	}
+
 	track, err := s.repo.GetTrackForPlayback(ctx, id)
 	if err != nil {
 		s.logger.Warn("error getting playback track", zap.Error(err))
@@ -126,6 +223,10 @@ func (s *Service) getPlaybackTrack(ctx context.Context, id string, userID string
 	if strings.TrimSpace(track.AudioURL) == "" {
 		s.logger.Warn("error getting playback track: audio url is empty")
 		return nil, ErrAudioNotFound
+	}
+
+	if track.IsPublic {
+		s.setCachedPublicTrack(ctx, track)
 	}
 
 	// If track is private, check user access (admins bypass this check)
