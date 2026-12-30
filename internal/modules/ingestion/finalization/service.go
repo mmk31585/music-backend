@@ -844,15 +844,6 @@ func splitGenres(genre string) []string {
 	return out
 }
 
-func genreSlug(name string) string {
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "r&b", "rnb", "r & b", "rhythm and blues":
-		return "rnb"
-	default:
-		return common.Slugify(name)
-	}
-}
-
 func normalizeGenreName(s string) string {
 	s = strings.TrimSpace(s)
 	if s == "" {

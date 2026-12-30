@@ -16,13 +16,13 @@ type CanonicalGenre struct {
 // ingestion, catalog, and mobile/web onboarding.
 var CanonicalGenres = []CanonicalGenre{
 	{Name: "Pop", NameFa: "پاپ", Slug: "pop", IsOnboarding: true},
-	{Name: "Hip-Hop & Rap", NameFa: "رپ و هیپ‌هاپ", Slug: "hip-hop", IsOnboarding: true},
+	{Name: "Hip-Hop & Rap", NameFa: "رپ و هیپ\u200cهاپ", Slug: "hip-hop", IsOnboarding: true},
 	{Name: "Traditional", NameFa: "سنتی و اصیل", Slug: "traditional", IsOnboarding: true},
 	{Name: "Rock", NameFa: "راک", Slug: "rock", IsOnboarding: true},
 	{Name: "Alternative & Indie", NameFa: "آلترناتیو و ایندی", Slug: "indie", IsOnboarding: true},
 	{Name: "Electronic", NameFa: "الکترونیک", Slug: "electronic", IsOnboarding: true},
 	{Name: "R&B & Soul", NameFa: "آر اند بی و سول", Slug: "rnb", IsOnboarding: true},
-	{Name: "Instrumental", NameFa: "بی‌کلام", Slug: "instrumental", IsOnboarding: true},
+	{Name: "Instrumental", NameFa: "بی\u200cکلام", Slug: "instrumental", IsOnboarding: true},
 	{Name: "Lo-Fi & Chill", NameFa: "لو-فای و آرام", Slug: "lofi", IsOnboarding: true},
 	{Name: "Folk & Fusion", NameFa: "محلی و تلفیقی", Slug: "folk", IsOnboarding: true},
 	{Name: "Jazz & Blues", NameFa: "جاز و بلوز", Slug: "jazz", IsOnboarding: true},
