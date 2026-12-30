@@ -485,10 +485,9 @@ func (r *Repository) CreateUserWithGoogle(ctx context.Context, identity GoogleId
 	if displayName == "" {
 		displayName = username
 	}
+	// Keep avatar_url NULL on new Google accounts so users start on the default
+	// avatar and explicitly choose whether to upload a photo or use Google's.
 	var avatarPtr *string
-	if pic := strings.TrimSpace(identity.Picture); strings.HasPrefix(pic, "https://") || strings.HasPrefix(pic, "http://") {
-		avatarPtr = &pic
-	}
 
 	var emailPtr *string
 	if e := strings.ToLower(strings.TrimSpace(identity.Email)); e != "" {
@@ -538,39 +537,30 @@ func (r *Repository) CreateUserWithGoogle(ctx context.Context, identity GoogleId
 	return user, nil
 }
 
-// BackfillUserProfileFromGoogle fills in missing avatar_url or placeholder
-// display_name from verified Google claims without overwriting custom values.
+// BackfillUserProfileFromGoogle fills in a placeholder display_name from
+// verified Google claims without overwriting custom values or forcing the
+// Google profile picture onto avatar_url.
 func (r *Repository) BackfillUserProfileFromGoogle(ctx context.Context, userID string, identity GoogleIdentity) (User, error) {
-	pic := strings.TrimSpace(identity.Picture)
-	if !strings.HasPrefix(pic, "https://") && !strings.HasPrefix(pic, "http://") {
-		pic = ""
-	}
 	name := strings.TrimSpace(identity.Name)
-	if pic == "" && name == "" {
+	if name == "" {
 		return r.FindUserByID(ctx, userID)
 	}
 
 	query := `
 		UPDATE users
 		SET
-			avatar_url = CASE
-				WHEN (avatar_url IS NULL OR BTRIM(avatar_url) = '') AND $2 <> '' THEN $2
-				ELSE avatar_url
-			END,
 			display_name = CASE
-				WHEN (display_name IS NULL OR BTRIM(display_name) = '' OR display_name = username) AND $3 <> '' THEN $3
+				WHEN (display_name IS NULL OR BTRIM(display_name) = '' OR display_name = username) AND $2 <> '' THEN $2
 				ELSE display_name
 			END,
 			updated_at = NOW()
 		WHERE id = $1
-		  AND (
-			((avatar_url IS NULL OR BTRIM(avatar_url) = '') AND $2 <> '')
-			OR ((display_name IS NULL OR BTRIM(display_name) = '' OR display_name = username) AND $3 <> '')
-		  )
+		  AND (display_name IS NULL OR BTRIM(display_name) = '' OR display_name = username)
+		  AND $2 <> ''
 		RETURNING id, email, username, display_name, password_hash, avatar_url, role, is_active,
 		          email_verified_at, phone, phone_verified_at, status, created_at, updated_at
 	`
-	updated, err := r.scanUser(r.db.QueryRow(ctx, query, userID, pic, name))
+	updated, err := r.scanUser(r.db.QueryRow(ctx, query, userID, name))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r.FindUserByID(ctx, userID)
 	}

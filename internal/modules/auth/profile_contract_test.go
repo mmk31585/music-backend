@@ -92,10 +92,6 @@ func (f *fakeGoogleSyncRepo) BackfillUserProfileFromGoogle(_ context.Context, us
 	f.syncID = userID
 	for sub, u := range f.bySub {
 		if u.ID == userID {
-			if u.AvatarURL == nil || *u.AvatarURL == "" {
-				pic := identity.Picture
-				u.AvatarURL = &pic
-			}
 			if u.DisplayName == "" || u.DisplayName == u.Username {
 				u.DisplayName = identity.Name
 			}
@@ -139,8 +135,7 @@ func TestGoogleAuthService_BackfillsExistingUserProfile(t *testing.T) {
 	assert.False(t, resp.IsNewUser)
 	assert.True(t, syncRepo.synced)
 	assert.Equal(t, "Ali Karimi", resp.User.DisplayName)
-	require.NotNil(t, resp.User.AvatarURL)
-	assert.Equal(t, "https://lh3.googleusercontent.com/ali.jpg", *resp.User.AvatarURL)
+	assert.Nil(t, resp.User.AvatarURL)
 }
 
 type fakeStatsAuthRepo struct {
