@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "framework": "go",
+  "buildCommand": "go build -o bin/api ./cmd/api",
+  "outputDirectory": "bin",
+  "routes": [
+    {
+      "src": "/api/(.*)",
+      "dest": "/bin/api"
+    },
+    {
+      "src": "/swagger/(.*)",
+      "dest": "/bin/api"
+    },
+    {
+      "src": "/uploads/(.*)",
+      "dest": "/bin/api"
+    },
+    {
+      "src": "/(.*)",
+      "dest": "/bin/api"
+    }
+  ]
+}
