@@ -545,6 +545,7 @@ func (c *Container) buildPublicMedia(_ *App) {
 func (c *Container) buildCatalog() {
 	artistRepo := artist.NewRepository(c.SQLX)
 	c.ArtistService = artist.NewService(artistRepo)
+	c.ArtistService.SetRedis(c.RDB)
 	c.ArtistHandler = artist.NewHandler(c.ArtistService)
 
 	albumRepo := album.NewRepository(c.SQLX)

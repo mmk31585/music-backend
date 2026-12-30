@@ -52,11 +52,13 @@ type ArtistAlbum struct {
 }
 
 type Overview struct {
-	Artist    *Artist       `json:"artist"`
-	TopTracks []ArtistTrack `json:"top_tracks"`
-	Albums    []ArtistAlbum `json:"albums"`
-	Singles   []ArtistAlbum `json:"singles"`
-	AppearsOn []ArtistTrack `json:"appears_on"`
+	Artist         *Artist         `json:"artist"`
+	TopTracks      []ArtistTrack   `json:"top_tracks"`
+	Albums         []ArtistAlbum   `json:"albums"`
+	Singles        []ArtistAlbum   `json:"singles"`
+	AppearsOn      []ArtistTrack   `json:"appears_on"`
+	RelatedArtists []RelatedArtist `json:"related_artists"`
+	FollowerCount  int64           `json:"follower_count"`
 }
 
 type RelatedArtist struct {

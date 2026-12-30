@@ -53,11 +53,13 @@ type ArtistAlbumResponse struct {
 }
 
 type ArtistOverviewResponse struct {
-	Artist    *ArtistResponse       `json:"artist"`
-	TopTracks []ArtistTrackResponse `json:"top_tracks"`
-	Albums    []ArtistAlbumResponse `json:"albums"`
-	Singles   []ArtistAlbumResponse `json:"singles"`
-	AppearsOn []ArtistTrackResponse `json:"appears_on"`
+	Artist         *ArtistResponse         `json:"artist"`
+	TopTracks      []ArtistTrackResponse   `json:"top_tracks"`
+	Albums         []ArtistAlbumResponse   `json:"albums"`
+	Singles        []ArtistAlbumResponse   `json:"singles"`
+	AppearsOn      []ArtistTrackResponse   `json:"appears_on"`
+	RelatedArtists []RelatedArtistResponse `json:"related_artists"`
+	FollowerCount  int64                   `json:"follower_count"`
 }
 
 type RelatedArtistResponse struct {

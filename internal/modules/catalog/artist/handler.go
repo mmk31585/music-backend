@@ -206,11 +206,13 @@ func (h *Handler) Overview(c *gin.Context) {
 	}
 
 	resp := &ArtistOverviewResponse{
-		Artist:    ArtistToResponse(overview.Artist),
-		TopTracks: make([]ArtistTrackResponse, len(overview.TopTracks)),
-		Albums:    make([]ArtistAlbumResponse, len(overview.Albums)),
-		Singles:   make([]ArtistAlbumResponse, len(overview.Singles)),
-		AppearsOn: make([]ArtistTrackResponse, len(overview.AppearsOn)),
+		Artist:         ArtistToResponse(overview.Artist),
+		TopTracks:      make([]ArtistTrackResponse, len(overview.TopTracks)),
+		Albums:         make([]ArtistAlbumResponse, len(overview.Albums)),
+		Singles:        make([]ArtistAlbumResponse, len(overview.Singles)),
+		AppearsOn:      make([]ArtistTrackResponse, len(overview.AppearsOn)),
+		RelatedArtists: make([]RelatedArtistResponse, len(overview.RelatedArtists)),
+		FollowerCount:  overview.FollowerCount,
 	}
 	for i, t := range overview.TopTracks {
 		resp.TopTracks[i] = artistTrackToResponse(&t)
@@ -223,6 +225,9 @@ func (h *Handler) Overview(c *gin.Context) {
 	}
 	for i, t := range overview.AppearsOn {
 		resp.AppearsOn[i] = artistTrackToResponse(&t)
+	}
+	for i, ra := range overview.RelatedArtists {
+		resp.RelatedArtists[i] = RelatedArtistResponse(ra)
 	}
 	c.JSON(http.StatusOK, resp)
 }

@@ -24,18 +24,40 @@ func NewDeezerClient() DeezerClient {
 }
 
 type deezerArtist struct {
-	ID      int    `json:"id"`
-	Name    string `json:"name"`
-	Picture string `json:"picture_medium"`
+	ID            int    `json:"id"`
+	Name          string `json:"name"`
+	PictureXL     string `json:"picture_xl"`
+	PictureBig    string `json:"picture_big"`
+	PictureMedium string `json:"picture_medium"`
+}
+
+func (a deezerArtist) bestPicture() string {
+	for _, u := range []string{a.PictureXL, a.PictureBig, a.PictureMedium} {
+		if trimmed := strings.TrimSpace(u); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
 }
 
 type deezerAlbum struct {
-	ID     int    `json:"id"`
-	Title  string `json:"title"`
-	Cover  string `json:"cover_medium"`
-	Artist struct {
+	ID          int    `json:"id"`
+	Title       string `json:"title"`
+	CoverXL     string `json:"cover_xl"`
+	CoverBig    string `json:"cover_big"`
+	CoverMedium string `json:"cover_medium"`
+	Artist      struct {
 		Name string `json:"name"`
 	} `json:"artist"`
+}
+
+func (al deezerAlbum) bestCover() string {
+	for _, u := range []string{al.CoverXL, al.CoverBig, al.CoverMedium} {
+		if trimmed := strings.TrimSpace(u); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
 }
 
 type deezerSearchData[T any] struct {
@@ -82,20 +104,17 @@ func (c *deezerClient) SearchArtistImage(ctx context.Context, name string) (stri
 		return "", nil
 	}
 
-	// Find best match using normalized names
+	// Find best match using normalized names. Never blindly fall back to an
+	// unrelated artist's photo (prevents mismatched portraits for Persian artists).
 	cleanedLower := strings.ToLower(cleaned)
 	for _, a := range sr.Data {
 		an := NormalizeName(a.Name)
-		if strings.EqualFold(an, cleaned) || strings.Contains(strings.ToLower(an), cleanedLower) {
-			if a.Picture != "" {
-				return a.Picture, nil
+		if strings.EqualFold(an, cleaned) ||
+			(cleanedLower != "" && strings.Contains(strings.ToLower(an), cleanedLower)) {
+			if pic := a.bestPicture(); pic != "" {
+				return pic, nil
 			}
 		}
-	}
-
-	// Fallback to first result
-	if sr.Data[0].Picture != "" {
-		return sr.Data[0].Picture, nil
 	}
 
 	return "", nil
@@ -147,8 +166,8 @@ func (c *deezerClient) SearchAlbumCover(ctx context.Context, albumTitle, artistN
 			// If we have an artist name, prefer matching artist too
 			if cleanedArtist == "" || strings.EqualFold(alArtist, cleanedArtist) ||
 				strings.Contains(strings.ToLower(alArtist), artistLower) {
-				if al.Cover != "" {
-					return al.Cover, nil
+				if cov := al.bestCover(); cov != "" {
+					return cov, nil
 				}
 			}
 		}
@@ -156,8 +175,8 @@ func (c *deezerClient) SearchAlbumCover(ctx context.Context, albumTitle, artistN
 
 	// Fallback: first result with a cover
 	for _, al := range sr.Data {
-		if al.Cover != "" {
-			return al.Cover, nil
+		if cov := al.bestCover(); cov != "" {
+			return cov, nil
 		}
 	}
 

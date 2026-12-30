@@ -116,14 +116,19 @@ func (c *lastFMClient) SearchArtist(ctx context.Context, name string) (*LastFMRe
 
 	for _, img := range a.Image {
 		if img.Size == "extralarge" || img.Size == "large" {
-			if img.URL != "" {
+			if isValidLastFMImageURL(img.URL) {
 				result.ArtistImageURL = img.URL
 				break
 			}
 		}
 	}
-	if result.ArtistImageURL == "" && len(a.Image) > 0 {
-		result.ArtistImageURL = a.Image[0].URL
+	if result.ArtistImageURL == "" {
+		for _, img := range a.Image {
+			if isValidLastFMImageURL(img.URL) {
+				result.ArtistImageURL = img.URL
+				break
+			}
+		}
 	}
 
 	if a.Bio.Summary != "" {
@@ -258,14 +263,19 @@ func (c *lastFMClient) SearchTrack(ctx context.Context, query TrackQuery) (*Last
 
 	for _, img := range t.Artist.Image {
 		if img.Size == "extralarge" || img.Size == "large" {
-			if img.URL != "" {
+			if isValidLastFMImageURL(img.URL) {
 				result.ArtistImageURL = img.URL
 				break
 			}
 		}
 	}
-	if result.ArtistImageURL == "" && len(t.Artist.Image) > 0 {
-		result.ArtistImageURL = t.Artist.Image[0].URL
+	if result.ArtistImageURL == "" {
+		for _, img := range t.Artist.Image {
+			if isValidLastFMImageURL(img.URL) {
+				result.ArtistImageURL = img.URL
+				break
+			}
+		}
 	}
 
 	for _, a := range t.Artist.Similar.Artist {
@@ -306,6 +316,16 @@ func truncateBio(bio string) string {
 		runes = runes[:500]
 	}
 	return strings.TrimSpace(string(runes))
+}
+
+// isValidLastFMImageURL filters empty URLs and Last.fm's generic grey-star
+// placeholder asset hash so it never pollutes artist profiles.
+func isValidLastFMImageURL(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return false
+	}
+	return !strings.Contains(trimmed, "2a96cbd8b46e442fc41c2b86b821562f")
 }
 
 func stringPtr(s *string) string {

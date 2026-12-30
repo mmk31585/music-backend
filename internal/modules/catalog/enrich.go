@@ -639,12 +639,9 @@ func (h *EnrichHandler) EnrichArtist(c *gin.Context) {
 		zap.String("current_url", derefStr(artist.ImageURL)),
 	)
 
-	// Build update request — only set ImageURL when we have a new image
-	// to avoid overwriting an existing image with empty string
-	updateReq := artistpkg.UpdateRequest{
-		IsVerified:       &artist.IsVerified,
-		MonthlyListeners: &artist.MonthlyListeners,
-	}
+	// Build update request — only set fields we actually enriched
+	// to avoid overwriting existing metadata.
+	updateReq := artistpkg.UpdateRequest{}
 	if imageURL != "" {
 		updateReq.ImageURL = &imageURL
 	}
@@ -652,6 +649,15 @@ func (h *EnrichHandler) EnrichArtist(c *gin.Context) {
 	// Apply bio from Last.fm
 	if lastfmResp.bio != nil {
 		updateReq.Bio = lastfmResp.bio
+	}
+
+	if updateReq.ImageURL == nil && updateReq.Bio == nil {
+		c.JSON(http.StatusOK, gin.H{
+			"success": true,
+			"data":    artistpkg.ArtistToResponse(artist),
+			"message": "no new artist data found",
+		})
+		return
 	}
 
 	updated, err := h.artistSvc.Update(c.Request.Context(), artistID, updateReq)

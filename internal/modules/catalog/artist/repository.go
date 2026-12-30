@@ -326,6 +326,18 @@ func (r *Repository) ListAlbumsByType(ctx context.Context, artistID uuid.UUID, a
 	return items, nil
 }
 
+func (r *Repository) GetFollowerCount(ctx context.Context, artistID uuid.UUID) int64 {
+	var count int64
+	if err := r.db.GetContext(ctx, &count, `
+		SELECT COUNT(*)
+		FROM artist_follows
+		WHERE artist_id = $1
+	`, artistID); err != nil {
+		return 0
+	}
+	return count
+}
+
 func (r *Repository) GetOverview(ctx context.Context, artistID uuid.UUID) (*Overview, error) {
 	artist, err := r.GetByID(ctx, artistID)
 	if err != nil {
@@ -352,12 +364,21 @@ func (r *Repository) GetOverview(ctx context.Context, artistID uuid.UUID) (*Over
 		return nil, err
 	}
 
+	related, err := r.ListRelated(ctx, artistID, 12, 0)
+	if err != nil {
+		related = []RelatedArtist{}
+	}
+
+	followerCount := r.GetFollowerCount(ctx, artistID)
+
 	return &Overview{
-		Artist:    artist,
-		TopTracks: topTracks,
-		Albums:    albums,
-		Singles:   singles,
-		AppearsOn: appearsOn,
+		Artist:         artist,
+		TopTracks:      topTracks,
+		Albums:         albums,
+		Singles:        singles,
+		AppearsOn:      appearsOn,
+		RelatedArtists: related,
+		FollowerCount:  followerCount,
 	}, nil
 }
 func (r *Repository) ListTopTracks(ctx context.Context, artistID uuid.UUID, limit, offset int) ([]ArtistTrack, error) {
