@@ -1,10 +1,10 @@
 # Local Go build & runtime artifacts (keep docs/ for swaggo import)
-api
-worker
-bin/
-tmp/
-log/
-uploads/
+/api
+/worker
+/bin/
+/tmp/
+/log/
+/uploads/
 
 # Non-runtime tooling & docs
 .github/
