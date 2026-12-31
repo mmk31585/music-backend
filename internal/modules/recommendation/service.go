@@ -5,14 +5,19 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"math/rand/v2"
+	"sort"
+	"strings"
 	"time"
 )
 
 var ErrInvalidLimit = errors.New("invalid limit")
 
 const (
-	forYouJitterBound = 0.08 // ±8% exploration jitter
-	aiRerankTimeout   = 1800 * time.Millisecond
+	forYouJitterBound    = 0.08 // ±8% exploration jitter
+	similarJitterBound   = 0.15 // ±15% exploration jitter so similar mode never loops A↔B↔C
+	maxSimilarExcludeIDs = 200
+	aiRerankTimeout      = 1800 * time.Millisecond
 )
 
 type recOptionsContextKey struct{}
@@ -94,6 +99,10 @@ func (s *service) RecentTracks(ctx context.Context, userID string, limit int) ([
 }
 
 func (s *service) SimilarTracks(ctx context.Context, trackID string, limit int) ([]TrackItem, error) {
+	return s.SimilarTracksWithExclude(ctx, trackID, limit, nil)
+}
+
+func (s *service) SimilarTracksWithExclude(ctx context.Context, trackID string, limit int, excludeRaw []string) ([]TrackItem, error) {
 	limit, err := normalizeLimit(limit)
 	if err != nil {
 		return nil, err
@@ -104,11 +113,87 @@ func (s *service) SimilarTracks(ctx context.Context, trackID string, limit int) 
 		return nil, err
 	}
 
-	items, err := s.repo.GetSimilarTracksByMeta(ctx, trackID, meta.ArtistID, meta.AlbumID, meta.Genre, limit)
+	excludeSet := buildExcludeSet(excludeRaw, maxSimilarExcludeIDs)
+	excludeSet[trackID] = struct{}{}
+
+	poolLimit := limit*3 + len(excludeSet)
+	if poolLimit > 100 {
+		poolLimit = 100
+	}
+
+	items, err := s.repo.GetSimilarTracksByMeta(ctx, trackID, meta.ArtistID, meta.AlbumID, meta.Genre, poolLimit)
 	if err != nil {
 		return nil, err
 	}
-	return DiversifyByArtist(items, 2, limit), nil
+
+	// Prefer unplayed candidates; keep excluded tracks (except the seed track)
+	// as overflow only when the pool cannot fill limit.
+	unplayed := make([]TrackItem, 0, len(items))
+	overflow := make([]TrackItem, 0)
+	for _, it := range items {
+		if it.ID == trackID {
+			continue
+		}
+		if _, excluded := excludeSet[it.ID]; excluded {
+			overflow = append(overflow, it)
+			continue
+		}
+		unplayed = append(unplayed, it)
+	}
+
+	applySimilarJitter(unplayed)
+	result := DiversifyByArtist(unplayed, 1, limit)
+	if len(result) < limit && len(overflow) > 0 {
+		applySimilarJitter(overflow)
+		result = append(result, DiversifyByArtist(overflow, 1, limit-len(result))...)
+	}
+	return result, nil
+}
+
+func buildExcludeSet(raw []string, maxCount int) map[string]struct{} {
+	out := make(map[string]struct{}, len(raw))
+	for _, item := range raw {
+		if len(out) >= maxCount {
+			break
+		}
+		id := strings.TrimSpace(item)
+		if id == "" {
+			continue
+		}
+		out[id] = struct{}{}
+	}
+	return out
+}
+
+func applySimilarJitter(items []TrackItem) {
+	if len(items) <= 1 {
+		return
+	}
+	type scoredItem struct {
+		item   TrackItem
+		jitter float64
+	}
+	scored := make([]scoredItem, len(items))
+	for i, it := range items {
+		base := 0.0
+		if it.Score != nil {
+			base = *it.Score
+		}
+		delta := (rand.Float64()*2 - 1) * similarJitterBound
+		scored[i] = scoredItem{
+			item:   it,
+			jitter: base * (1.0 + delta),
+		}
+		if base == 0 {
+			scored[i].jitter = delta
+		}
+	}
+	sort.SliceStable(scored, func(i, j int) bool {
+		return scored[i].jitter > scored[j].jitter
+	})
+	for i := range scored {
+		items[i] = scored[i].item
+	}
 }
 
 func (s *service) TracksByArtist(ctx context.Context, artistID string, limit int) ([]TrackItem, error) {

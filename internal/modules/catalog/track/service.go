@@ -93,15 +93,80 @@ func (s *Service) ListByArtist(ctx context.Context, artistID string) ([]Track, e
 	return s.resolveTracks(ctx, items), nil
 }
 
+const maxRandomExcludeIDs = 250
+
 func (s *Service) Random(ctx context.Context, limit int) ([]Track, error) {
+	return s.RandomWithExclude(ctx, limit, nil)
+}
+
+func (s *Service) RandomWithExclude(ctx context.Context, limit int, excludeRaw []string) ([]Track, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
-	items, err := s.repo.Random(ctx, limit)
+	excludeIDs := parseUniqueUUIDs(excludeRaw, maxRandomExcludeIDs)
+	items, err := s.repo.RandomWithExclude(ctx, limit, excludeIDs)
 	if err != nil {
 		return nil, err
 	}
+	items = spreadByArtist(items)
 	return s.resolveTracks(ctx, items), nil
+}
+
+func parseUniqueUUIDs(raw []string, maxCount int) []uuid.UUID {
+	if len(raw) == 0 || maxCount <= 0 {
+		return nil
+	}
+	seen := make(map[uuid.UUID]struct{}, len(raw))
+	out := make([]uuid.UUID, 0, len(raw))
+	for _, s := range raw {
+		if len(out) >= maxCount {
+			break
+		}
+		id, err := common.ParseUUID(s)
+		if err != nil {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// spreadByArtist reorders items so consecutive tracks don't share the same
+// primary artist when alternative artists remain in the pool.
+func spreadByArtist(items []Track) []Track {
+	if len(items) <= 2 {
+		return items
+	}
+	remaining := make([]Track, len(items))
+	copy(remaining, items)
+	out := make([]Track, 0, len(items))
+
+	var lastArtist uuid.UUID
+	hasLast := false
+	for len(remaining) > 0 {
+		pickIdx := 0
+		if hasLast {
+			for i, t := range remaining {
+				if t.ArtistID != lastArtist {
+					pickIdx = i
+					break
+				}
+			}
+		}
+		picked := remaining[pickIdx]
+		out = append(out, picked)
+		lastArtist = picked.ArtistID
+		hasLast = true
+		remaining = append(remaining[:pickIdx], remaining[pickIdx+1:]...)
+	}
+	return out
 }
 
 func (s *Service) Update(ctx context.Context, id string, req UpdateRequest) (*Track, error) {

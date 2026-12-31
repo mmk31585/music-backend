@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -229,7 +230,16 @@ func (h *Handler) SimilarTracks(c *gin.Context) {
 		return
 	}
 
-	items, err := h.service.SimilarTracks(c.Request.Context(), trackID, limit)
+	exclude := parseExcludeParam(c)
+	var items []TrackItem
+	type similarWithExcluder interface {
+		SimilarTracksWithExclude(ctx context.Context, trackID string, limit int, excludeRaw []string) ([]TrackItem, error)
+	}
+	if svc, ok := h.service.(similarWithExcluder); ok {
+		items, err = svc.SimilarTracksWithExclude(c.Request.Context(), trackID, limit, exclude)
+	} else {
+		items, err = h.service.SimilarTracks(c.Request.Context(), trackID, limit)
+	}
 	if err != nil {
 		if errors.Is(err, ErrTrackNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "track not found"})
@@ -248,6 +258,18 @@ func (h *Handler) SimilarTracks(c *gin.Context) {
 			Limit: limit,
 		},
 	})
+}
+
+func parseExcludeParam(c *gin.Context) []string {
+	var out []string
+	for _, raw := range c.QueryArray("exclude") {
+		for _, part := range strings.Split(raw, ",") {
+			if trimmed := strings.TrimSpace(part); trimmed != "" {
+				out = append(out, trimmed)
+			}
+		}
+	}
+	return out
 }
 
 // TracksByArtist godoc

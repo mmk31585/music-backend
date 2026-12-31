@@ -208,7 +208,7 @@ func TestSimilarTracks_Success(t *testing.T) {
 	m.On("GetTrackMeta", mock.Anything, "t1").Return(&TrackMeta{
 		ID: "t1", ArtistID: &artistID, AlbumID: nil, Genre: &genre,
 	}, nil)
-	m.On("GetSimilarTracksByMeta", mock.Anything, "t1", &artistID, (*string)(nil), &genre, 5).
+	m.On("GetSimilarTracksByMeta", mock.Anything, "t1", &artistID, (*string)(nil), &genre, 16).
 		Return([]TrackItem{
 			{ID: "t2", Title: "Similar 1"},
 			{ID: "t3", Title: "Similar 2"},

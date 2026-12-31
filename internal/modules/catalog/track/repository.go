@@ -356,8 +356,10 @@ func (r *Repository) GetByID(ctx context.Context, id uuid.UUID) (*Track, error) 
 }
 
 func (r *Repository) Random(ctx context.Context, limit int) ([]Track, error) {
-	var items []Track
-	err := r.db.SelectContext(ctx, &items, `
+	return r.RandomWithExclude(ctx, limit, nil)
+}
+
+const randomTrackSelectCols = `
 		SELECT
 			id,
 			artist_id,
@@ -379,14 +381,56 @@ func (r *Repository) Random(ctx context.Context, limit int) ([]Track, error) {
 			created_at,
 			updated_at
 		FROM tracks
-		WHERE is_public = TRUE
-		-- Random sampling: filter ~95% of rows before sort to avoid full-table seq scan
-		AND random() < 0.05
+		WHERE is_public = TRUE`
+
+// RandomWithExclude returns up to limit uniformly shuffled public tracks,
+// skipping excludeIDs first and seamlessly refilling from the rest of the
+// catalog (still avoiding duplicates and excludeIDs[0]) when the bag runs out.
+func (r *Repository) RandomWithExclude(ctx context.Context, limit int, excludeIDs []uuid.UUID) ([]Track, error) {
+	var items []Track
+	var err error
+
+	if len(excludeIDs) > 0 {
+		err = r.db.SelectContext(ctx, &items, randomTrackSelectCols+`
+		AND NOT (id = ANY($2::uuid[]))
+		ORDER BY RANDOM()
+		LIMIT $1
+	`, limit, excludeIDs)
+	} else {
+		err = r.db.SelectContext(ctx, &items, randomTrackSelectCols+`
 		ORDER BY RANDOM()
 		LIMIT $1
 	`, limit)
+	}
 	if err != nil {
 		return nil, err
+	}
+
+	// If the exclude bag exhausted the catalog, refill the remainder so shuffle
+	// never stalls or returns an empty batch. Keep excludeIDs[0] (current track)
+	// and already-picked items excluded so we don't emit immediate repeats.
+	if len(excludeIDs) > 0 && len(items) < limit {
+		remaining := limit - len(items)
+		skip := make([]uuid.UUID, 0, len(items)+1)
+		skip = append(skip, excludeIDs[0])
+		seen := map[uuid.UUID]struct{}{excludeIDs[0]: {}}
+		for _, it := range items {
+			if _, ok := seen[it.ID]; !ok {
+				seen[it.ID] = struct{}{}
+				skip = append(skip, it.ID)
+			}
+		}
+
+		var refill []Track
+		err = r.db.SelectContext(ctx, &refill, randomTrackSelectCols+`
+		AND NOT (id = ANY($2::uuid[]))
+		ORDER BY RANDOM()
+		LIMIT $1
+	`, remaining, skip)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, refill...)
 	}
 
 	if err := r.hydrateMany(ctx, items); err != nil {

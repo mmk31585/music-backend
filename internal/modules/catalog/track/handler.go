@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/mmk31585/music-backend/internal/modules/catalog/common"
 
@@ -236,17 +237,31 @@ func (h *Handler) Delete(c *gin.Context) {
 // @Tags tracks
 // @Produce json
 // @Param limit query int false "Number of random tracks to return (max 100)"
+// @Param exclude query string false "Comma-separated track UUIDs to exclude (anti-repeat shuffle bag, max 250)"
 // @Success 200 {array} TrackResponse
 // @Failure 500 {object} map[string]interface{}
 // @Router /tracks/random [get]
 func (h *Handler) Random(c *gin.Context) {
 	limit := common.ParsePagination(c).Limit
-	items, err := h.service.Random(c.Request.Context(), limit)
+	exclude := parseExcludeQuery(c)
+	items, err := h.service.RandomWithExclude(c.Request.Context(), limit, exclude)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to fetch random tracks"})
 		return
 	}
 	c.JSON(http.StatusOK, TrackListToResponse(items))
+}
+
+func parseExcludeQuery(c *gin.Context) []string {
+	var out []string
+	for _, raw := range c.QueryArray("exclude") {
+		for _, part := range strings.Split(raw, ",") {
+			if trimmed := strings.TrimSpace(part); trimmed != "" {
+				out = append(out, trimmed)
+			}
+		}
+	}
+	return out
 }
 
 func (h *Handler) Credits(c *gin.Context) {
