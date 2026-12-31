@@ -14,7 +14,7 @@ import (
 var ErrInvalidLimit = errors.New("invalid limit")
 
 const (
-	forYouJitterBound    = 0.08 // ±8% exploration jitter
+	forYouJitterBound    = 0.25 // ±25% exploration jitter so recommendations genuinely rotate across refreshes
 	similarJitterBound   = 0.15 // ±15% exploration jitter so similar mode never loops A↔B↔C
 	maxSimilarExcludeIDs = 200
 	aiRerankTimeout      = 1800 * time.Millisecond
@@ -403,6 +403,25 @@ func (s *service) ForYou(ctx context.Context, userID string, limit int) ([]Track
 		addItems(items, 1)
 	}
 
+	// 5b. Full-catalog discovery injection: pull unplayed/least-played tracks
+	// so hidden catalog entries can actually surface even if they aren't from
+	// the user's top artists or genres yet.
+	var discoveryIDs map[string]struct{}
+	if dr, ok := s.repo.(discoveryRepo); ok {
+		if disc, discErr := dr.GetDiscoveryTracks(ctx, userID, limit); discErr == nil && len(disc) > 0 {
+			discoveryIDs = make(map[string]struct{}, len(disc))
+			for _, item := range disc {
+				discoveryIDs[item.ID] = struct{}{}
+				if _, exists := candidates[item.ID]; !exists {
+					candidates[item.ID] = &scoredTrack{
+						Item:  item,
+						Score: 1.5,
+					}
+				}
+			}
+		}
+	}
+
 	// 6. Cold-start backfill with best tracks if candidate pool is smaller than limit
 	if len(candidates) < limit {
 		if best, bestErr := s.repo.GetBestTracks(ctx, limit*2); bestErr == nil {
@@ -466,6 +485,56 @@ func (s *service) ForYou(ctx context.Context, userID string, limit int) ([]Track
 	}
 
 	result := DiversifyByArtist(filtered, 2, limit)
+
+	// Guarantee exploration slots: reserve up to ~25% of ForYou (min 1, max 3 when
+	// limit >= 6) for unplayed/least-played discovery tracks so unheard catalog
+	// entries always get a fair chance to surface.
+	if len(discoveryIDs) > 0 && limit >= 6 {
+		targetExplore := limit / 4
+		if targetExplore < 2 {
+			targetExplore = 2
+		}
+		if targetExplore > 3 {
+			targetExplore = 3
+		}
+		haveExplore := 0
+		inResult := make(map[string]struct{}, len(result))
+		for _, item := range result {
+			inResult[item.ID] = struct{}{}
+			if _, isDisc := discoveryIDs[item.ID]; isDisc {
+				haveExplore++
+			}
+		}
+		if haveExplore < targetExplore {
+			extras := make([]TrackItem, 0, targetExplore-haveExplore)
+			for _, item := range filtered {
+				if _, isDisc := discoveryIDs[item.ID]; !isDisc {
+					continue
+				}
+				if _, already := inResult[item.ID]; already {
+					continue
+				}
+				extras = append(extras, item)
+				if len(extras) >= targetExplore-haveExplore {
+					break
+				}
+			}
+			for _, extra := range extras {
+				if len(result) < limit {
+					result = append(result, extra)
+				} else {
+					// Replace the lowest-ranked non-discovery item
+					for i := len(result) - 1; i >= 0; i-- {
+						if _, isDisc := discoveryIDs[result[i].ID]; !isDisc {
+							result[i] = extra
+							break
+						}
+					}
+				}
+			}
+		}
+	}
+
 	if len(result) == 0 {
 		return s.PopularTracks(ctx, limit)
 	}

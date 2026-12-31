@@ -146,7 +146,7 @@ LEFT JOIN (
 	WHERE played_at >= NOW() - INTERVAL '30 days'
 	GROUP BY track_id
 ) ph ON ph.track_id = t.id
-ORDER BY score DESC NULLS LAST, t.title ASC
+ORDER BY score DESC NULLS LAST, RANDOM()
 LIMIT $1
 `
 	var rows []struct {
@@ -567,8 +567,8 @@ func (r *repository) GetTracksFromArtists(ctx context.Context, artistIDs []strin
 
 	inClause, args := buildInClause(1, artistIDs)
 	query := baseTrackSelect() + fmt.Sprintf(`
-WHERE t.artist_id IN (%s)
-ORDER BY t.title ASC
+WHERE t.artist_id IN (%s) AND t.deleted_at IS NULL
+ORDER BY RANDOM()
 LIMIT $%d
 `, inClause, len(args)+1)
 
@@ -605,7 +605,8 @@ LEFT JOIN artists a ON a.id = t.artist_id
 LEFT JOIN albums al ON al.id = t.album_id
 LEFT JOIN media_assets m_cover ON m_cover.id = t.cover_asset_id
 WHERE EXISTS (SELECT 1 FROM track_genres tg_2 JOIN genres g_2 ON g_2.id = tg_2.genre_id WHERE tg_2.track_id = t.id AND LOWER(g_2.name) IN (%s))
-ORDER BY t.title ASC
+  AND t.deleted_at IS NULL
+ORDER BY RANDOM()
 LIMIT $%d
 `, inClause, len(args)+1)
 
@@ -703,6 +704,59 @@ func (r *repository) GetPopularGenreIDs(ctx context.Context, limit int) ([]strin
 		ids = []string{}
 	}
 	return ids, nil
+}
+
+// discoveryRepo is an optional extension implemented by *repository (and test
+// fakes) to surface unplayed and least-played tracks across the full catalog.
+type discoveryRepo interface {
+	GetDiscoveryTracks(ctx context.Context, userID string, limit int) ([]TrackItem, error)
+}
+
+// GetDiscoveryTracks returns published, non-deleted tracks prioritized by:
+//  1. Never played by userID
+//  2. Fewest plays by userID
+//  3. Random order within each tier
+//
+// This guarantees tracks with few plays, late alphabetical titles, or no genre
+// tags are regularly surfaced in recommendations instead of staying buried.
+func (r *repository) GetDiscoveryTracks(ctx context.Context, userID string, limit int) ([]TrackItem, error) {
+	if limit <= 0 {
+		return []TrackItem{}, nil
+	}
+	query := `
+SELECT
+	t.id,
+	t.title,
+	t.artist_id,
+	a.name AS artist_name,
+	t.album_id,
+	al.title AS album_title,
+	(SELECT g.name FROM track_genres tg JOIN genres g ON g.id = tg.genre_id WHERE tg.track_id = t.id LIMIT 1) AS genre,
+	COALESCE(NULLIF(t.cover_url, ''), NULLIF(al.cover_url, ''), m_cover.public_url, NULLIF(t.cover_key, ''), NULLIF(al.cover_key, '')) AS cover_url,
+	t.audio_url,
+	t.duration_seconds
+FROM tracks t
+LEFT JOIN artists a ON a.id = t.artist_id
+LEFT JOIN albums al ON al.id = t.album_id
+LEFT JOIN media_assets m_cover ON m_cover.id = t.cover_asset_id
+LEFT JOIN (
+	SELECT track_id, COUNT(*) AS play_cnt
+	FROM listening_history
+	WHERE user_id = $1
+	GROUP BY track_id
+) uh ON uh.track_id = t.id
+WHERE t.status = 'published' AND t.deleted_at IS NULL
+ORDER BY
+	CASE WHEN uh.track_id IS NULL THEN 0 ELSE 1 END ASC,
+	COALESCE(uh.play_cnt, 0) ASC,
+	RANDOM()
+LIMIT $2
+`
+	items := make([]TrackItem, 0, limit)
+	if err := r.db.SelectContext(ctx, &items, query, userID, limit); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 type scoredTrack struct {

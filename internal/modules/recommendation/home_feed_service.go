@@ -125,6 +125,26 @@ func isOutsideTopGenre(track TrackItem, topGenre string) bool {
 	return true
 }
 
+func shuffleTracksSeeded(items []TrackItem, seed uint64) []TrackItem {
+	if len(items) <= 1 {
+		return append([]TrackItem(nil), items...)
+	}
+	out := append([]TrackItem(nil), items...)
+	s := seed
+	if s == 0 {
+		s = 0x9e3779b97f4a7c15
+	}
+	for i := len(out) - 1; i > 0; i-- {
+		// xorshift64* for deterministic, dependency-free shuffling per rotation hash
+		s ^= s >> 12
+		s ^= s << 25
+		s ^= s >> 27
+		j := int((s * 2685821657736338717) % uint64(i+1))
+		out[i], out[j] = out[j], out[i]
+	}
+	return out
+}
+
 func (h *HomeFeedService) BuildFeed(ctx context.Context, userID string) (*HomeFeedResponse, error) {
 	return h.BuildFeedWithOptions(ctx, userID, HomeFeedOptions{})
 }
@@ -222,6 +242,7 @@ func (h *HomeFeedService) BuildFeedWithOptions(ctx context.Context, userID strin
 	// 4. From your favorite artists (taste profile TopArtistIDs)
 	if len(profile.TopArtistIDs) > 0 {
 		if artistTracks, err := h.repo.GetTracksFromArtists(ctx, profile.TopArtistIDs, 10); err == nil && len(artistTracks) > 0 {
+			artistTracks = shuffleTracksSeeded(artistTracks, rotHash^0x11)
 			artistTracks = dedupeTracks(DiversifyByArtist(artistTracks, 2, 10), shownInPrimaryShelves)
 			if len(artistTracks) > 0 {
 				middleSections = append(middleSections, HomeFeedSection{
@@ -308,6 +329,7 @@ func (h *HomeFeedService) BuildFeedWithOptions(ctx context.Context, userID strin
 		}
 
 		if len(similar) > 0 {
+			applySimilarJitter(similar)
 			similar = dedupeTracks(DiversifyByArtist(similar, 2, 10), shownInPrimaryShelves)
 			if len(similar) > 0 {
 				shortID := seedID
@@ -340,6 +362,7 @@ func (h *HomeFeedService) BuildFeedWithOptions(ctx context.Context, userID strin
 	if genres, err := h.repo.GetTopGenres(ctx, userID, 5); err == nil && len(genres) > 0 {
 		topGenre = genres[0]
 		if genreTracks, err := h.repo.GetTracksFromGenres(ctx, genres, 10); err == nil && len(genreTracks) > 0 {
+			genreTracks = shuffleTracksSeeded(genreTracks, rotHash^0x22)
 			genreTracks = dedupeTracks(DiversifyByArtist(genreTracks, 2, 10), shownInPrimaryShelves)
 			if len(genreTracks) > 0 {
 				middleSections = append(middleSections, HomeFeedSection{
@@ -355,9 +378,17 @@ func (h *HomeFeedService) BuildFeedWithOptions(ctx context.Context, userID strin
 		}
 	}
 
+	// 6b. Pull unplayed / least-played discovery tracks once for Hidden Gems + Taste Breaker
+	var discoveryPool []TrackItem
+	if dr, ok := h.repo.(discoveryRepo); ok {
+		if disc, err := dr.GetDiscoveryTracks(ctx, userID, 40); err == nil && len(disc) > 0 {
+			discoveryPool = disc
+		}
+	}
+
 	// 7. Taste breaker — exploration shelf outside user's top-1 genre
 	var tasteBreakerCandidates []TrackItem
-	for _, pool := range [][]TrackItem{rawPopular, rawForYou} {
+	for _, pool := range [][]TrackItem{discoveryPool, rawPopular, rawForYou} {
 		for _, t := range pool {
 			if _, used := shownInPrimaryShelves[t.ID]; used {
 				continue
@@ -390,6 +421,28 @@ func (h *HomeFeedService) BuildFeedWithOptions(ctx context.Context, userID strin
 				Type:       "track",
 				ReasonCode: "taste_breaker",
 				Items:      tasteBreaker,
+			})
+		}
+	}
+
+	// 8. Hidden Gems — dedicated row of unplayed / least-played tracks from across the entire catalog
+	if len(discoveryPool) > 0 {
+		unseen := make([]TrackItem, 0, len(discoveryPool))
+		for _, t := range discoveryPool {
+			if _, used := shownInPrimaryShelves[t.ID]; !used {
+				unseen = append(unseen, t)
+			}
+		}
+		gems := dedupeTracks(DiversifyByArtist(unseen, 2, 10), shownInPrimaryShelves)
+		if len(gems) > 0 {
+			middleSections = append(middleSections, HomeFeedSection{
+				ID:         "hidden_gems",
+				Title:      "Hidden Gems",
+				TitleFa:    "کشف‌های کمتر شنیده‌شده",
+				Subtitle:   "Tracks you haven't explored yet",
+				Type:       "track",
+				ReasonCode: "discovery_unplayed",
+				Items:      gems,
 			})
 		}
 	}

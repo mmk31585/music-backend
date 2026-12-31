@@ -427,11 +427,11 @@ func TestForYou_BoundedJitterAndAIRerankFallback(t *testing.T) {
 	assert.Len(t, items, 3)
 	assert.Equal(t, "t3", items[0].ID)
 
-	// Verify jitter stays bounded within ±8% of base score 1.0
+	// Verify jitter stays bounded within ±25% of base score 1.0
 	for _, it := range items {
 		assert.NotNil(t, it.Score)
-		assert.GreaterOrEqual(t, *it.Score, 0.92)
-		assert.LessOrEqual(t, *it.Score, 1.08)
+		assert.GreaterOrEqual(t, *it.Score, 0.75)
+		assert.LessOrEqual(t, *it.Score, 1.25)
 	}
 	m.AssertExpectations(t)
 }
