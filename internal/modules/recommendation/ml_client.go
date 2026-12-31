@@ -88,7 +88,14 @@ func (c *SimilarityMLClient) GetSimilarTracks(
 		return nil, fmt.Errorf("ml-service circuit open")
 	}
 
-	fullURL := fmt.Sprintf("%s/api/v1/similarity/tracks/%s?limit=%d", c.baseURL, trackID, limit)
+	fullURL := fmt.Sprintf("%s/api/v1/similarity/tracks/%s?limit=%d", c.baseURL, url.PathEscape(trackID), limit)
+	if len(excludeTrackIDs) > 0 {
+		capLen := len(excludeTrackIDs)
+		if capLen > 200 {
+			capLen = 200
+		}
+		fullURL += "&exclude=" + url.QueryEscape(strings.Join(excludeTrackIDs[:capLen], ","))
+	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, fullURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)

@@ -93,7 +93,7 @@ func (s *Service) ListByArtist(ctx context.Context, artistID string) ([]Track, e
 	return s.resolveTracks(ctx, items), nil
 }
 
-const maxRandomExcludeIDs = 250
+const maxRandomExcludeIDs = 500
 
 func (s *Service) Random(ctx context.Context, limit int) ([]Track, error) {
 	return s.RandomWithExclude(ctx, limit, nil)

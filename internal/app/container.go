@@ -658,10 +658,10 @@ func (c *Container) buildFollow() {
 
 func (c *Container) buildRecommendation(a *App) {
 	recommendationRepo := recommendation.NewRepository(c.SQLX)
-	c.RecommendationService = recommendation.WithAIClient(
-		recommendation.NewService(recommendationRepo),
-		recommendation.NewAIClient(a.Config.MLService),
-	)
+	baseSvc := recommendation.NewService(recommendationRepo)
+	baseSvc = recommendation.WithAIClient(baseSvc, recommendation.NewAIClient(a.Config.MLService))
+	baseSvc = recommendation.WithSimilarityMLClient(baseSvc, recommendation.NewSimilarityMLClient(a.Config.MLService))
+	c.RecommendationService = baseSvc
 	c.RecommendationHandler = recommendation.NewHandler(c.RecommendationService)
 	c.RecommendationHandler.SetStorage(c.Storage)
 }

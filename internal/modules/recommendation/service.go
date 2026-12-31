@@ -217,6 +217,27 @@ func (s *service) SimilarTracksWithExclude(ctx context.Context, trackID string, 
 	}
 
 	applySimilarJitter(unplayed)
+	// Preserve the 1-per-artist cap across the ML -> metadata fallback boundary.
+	usedArtists := make(map[string]struct{}, len(result))
+	for _, t := range result {
+		if t.ArtistID != nil && *t.ArtistID != "" {
+			usedArtists[*t.ArtistID] = struct{}{}
+		}
+	}
+	if len(usedArtists) > 0 {
+		freshArtists := make([]TrackItem, 0, len(unplayed))
+		sameArtists := make([]TrackItem, 0)
+		for _, it := range unplayed {
+			if it.ArtistID != nil && *it.ArtistID != "" {
+				if _, dup := usedArtists[*it.ArtistID]; dup {
+					sameArtists = append(sameArtists, it)
+					continue
+				}
+			}
+			freshArtists = append(freshArtists, it)
+		}
+		unplayed = append(freshArtists, sameArtists...)
+	}
 	result = append(result, DiversifyByArtist(unplayed, 1, limit-len(result))...)
 	if len(result) < limit && len(overflow) > 0 {
 		applySimilarJitter(overflow)

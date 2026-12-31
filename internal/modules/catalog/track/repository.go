@@ -381,7 +381,17 @@ const randomTrackSelectCols = `
 			created_at,
 			updated_at
 		FROM tracks
-		WHERE is_public = TRUE`
+		WHERE is_public = TRUE
+		  AND status = 'published'
+		  AND deleted_at IS NULL`
+
+func uuidsToStrings(ids []uuid.UUID) []string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = id.String()
+	}
+	return out
+}
 
 // RandomWithExclude returns up to limit uniformly shuffled public tracks,
 // skipping excludeIDs first and seamlessly refilling from the rest of the
@@ -395,7 +405,7 @@ func (r *Repository) RandomWithExclude(ctx context.Context, limit int, excludeID
 		AND NOT (id = ANY($2::uuid[]))
 		ORDER BY RANDOM()
 		LIMIT $1
-	`, limit, excludeIDs)
+	`, limit, uuidsToStrings(excludeIDs))
 	} else {
 		err = r.db.SelectContext(ctx, &items, randomTrackSelectCols+`
 		ORDER BY RANDOM()
@@ -426,7 +436,7 @@ func (r *Repository) RandomWithExclude(ctx context.Context, limit int, excludeID
 		AND NOT (id = ANY($2::uuid[]))
 		ORDER BY RANDOM()
 		LIMIT $1
-	`, remaining, skip)
+	`, remaining, uuidsToStrings(skip))
 		if err != nil {
 			return nil, err
 		}
