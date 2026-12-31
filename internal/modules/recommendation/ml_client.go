@@ -28,6 +28,7 @@ type similarTracksResponse struct {
 }
 
 type SimilarityMLClient struct {
+	enabled    bool
 	baseURL    string
 	token      string
 	httpClient *http.Client
@@ -39,7 +40,8 @@ type SimilarityMLClient struct {
 
 func NewSimilarityMLClient(cfg config.MLServiceConfig) *SimilarityMLClient {
 	return &SimilarityMLClient{
-		baseURL: cfg.BaseURL,
+		enabled: cfg.Enabled && strings.TrimSpace(cfg.BaseURL) != "",
+		baseURL: strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/"),
 		token:   strings.TrimSpace(cfg.InternalToken),
 		httpClient: &http.Client{
 			Timeout: cfg.RequestTimeout,
@@ -48,8 +50,12 @@ func NewSimilarityMLClient(cfg config.MLServiceConfig) *SimilarityMLClient {
 	}
 }
 
+func (c *SimilarityMLClient) Enabled() bool {
+	return c != nil && c.enabled
+}
+
 func (c *SimilarityMLClient) IsAvailable() bool {
-	if c == nil || strings.TrimSpace(c.baseURL) == "" {
+	if c == nil || !c.enabled {
 		return false
 	}
 	c.mu.RLock()
@@ -75,6 +81,9 @@ func (c *SimilarityMLClient) GetSimilarTracks(
 	limit int,
 	excludeTrackIDs []string,
 ) ([]SimilarTrackResult, error) {
+	if !c.Enabled() {
+		return nil, fmt.Errorf("ml-service not configured")
+	}
 	if !c.IsAvailable() {
 		return nil, fmt.Errorf("ml-service circuit open")
 	}
@@ -134,6 +143,9 @@ func (c *SimilarityMLClient) GetSimilarToTrackSet(
 	limit int,
 	excludeTrackIDs []string,
 ) ([]SimilarTrackResult, error) {
+	if !c.Enabled() {
+		return nil, fmt.Errorf("ml-service not configured")
+	}
 	if !c.IsAvailable() {
 		return nil, fmt.Errorf("ml-service circuit open")
 	}
@@ -208,6 +220,9 @@ func (c *SimilarityMLClient) GetSimilarToTrackSet(
 func (c *SimilarityMLClient) GetBulkTempo(ctx context.Context, trackIDs []string) (map[string]*float64, error) {
 	if len(trackIDs) == 0 {
 		return map[string]*float64{}, nil
+	}
+	if !c.Enabled() {
+		return nil, fmt.Errorf("ml-service not configured")
 	}
 	if !c.IsAvailable() {
 		return nil, fmt.Errorf("ml-service circuit open")

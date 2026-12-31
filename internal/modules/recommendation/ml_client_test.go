@@ -44,6 +44,7 @@ func TestSimilarityMLClient_AuthHeaderAndExcludeField(t *testing.T) {
 	defer srv.Close()
 
 	client := NewSimilarityMLClient(config.MLServiceConfig{
+		Enabled:        true,
 		BaseURL:        srv.URL,
 		InternalToken:  "  sim-secret  ",
 		RequestTimeout: 2 * time.Second,
@@ -78,6 +79,7 @@ func TestSimilarityMLClient_OmitsAuthWhenTokenEmpty(t *testing.T) {
 	defer srv.Close()
 
 	client := NewSimilarityMLClient(config.MLServiceConfig{
+		Enabled:        true,
 		BaseURL:        srv.URL,
 		RequestTimeout: 2 * time.Second,
 	})
@@ -96,6 +98,7 @@ func TestSimilarityMLClient_CircuitBreakerOpensOn5xx(t *testing.T) {
 	defer srv.Close()
 
 	client := NewSimilarityMLClient(config.MLServiceConfig{
+		Enabled:        true,
 		BaseURL:        srv.URL,
 		RequestTimeout: 500 * time.Millisecond,
 	})
@@ -110,4 +113,33 @@ func TestSimilarityMLClient_CircuitBreakerOpensOn5xx(t *testing.T) {
 	_, err = client.GetBulkTempo(context.Background(), []string{"t1"})
 	require.ErrorContains(t, err, "circuit open")
 	assert.Equal(t, int32(1), hits.Load())
+}
+
+func TestSimilarityMLClient_DisabledDoesNotHitNetworkOrTripCircuit(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		http.Error(w, "should not be called", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	client := NewSimilarityMLClient(config.MLServiceConfig{
+		Enabled:        false,
+		BaseURL:        srv.URL,
+		RequestTimeout: 500 * time.Millisecond,
+	})
+
+	assert.False(t, client.Enabled())
+	assert.False(t, client.IsAvailable())
+
+	_, err := client.GetSimilarTracks(context.Background(), "t1", 5, nil)
+	require.ErrorContains(t, err, "not configured")
+
+	_, err = client.GetSimilarToTrackSet(context.Background(), []string{"t1"}, 5, nil)
+	require.ErrorContains(t, err, "not configured")
+
+	_, err = client.GetBulkTempo(context.Background(), []string{"t1"})
+	require.ErrorContains(t, err, "not configured")
+
+	assert.Equal(t, int32(0), hits.Load())
 }

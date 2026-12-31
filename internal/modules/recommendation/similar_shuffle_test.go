@@ -2,12 +2,19 @@ package recommendation
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+
+	"github.com/mmk31585/music-backend/internal/config"
 )
 
 func f64Ptr(f float64) *float64 { return &f }
@@ -101,4 +108,109 @@ func TestSimilarTracksWithExclude_VariesOrderAcrossCalls(t *testing.T) {
 		}
 	}
 	assert.True(t, sawDifferent, "expected jittered similar tracks to vary order across repeated calls")
+}
+
+func TestSimilarTracksWithExclude_MLBlendAndFallback(t *testing.T) {
+	t.Run("blends partial ML results with repo metadata fallback", func(t *testing.T) {
+		seed := "seed-track"
+		var mlHits atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mlHits.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(similarTracksResponse{
+				Tracks: []SimilarTrackResult{
+					{TrackID: seed, SimilarityScore: 1.0}, // must be filtered
+					{TrackID: "ml-1", SimilarityScore: 0.92},
+					{TrackID: "excluded-1", SimilarityScore: 0.85}, // must be filtered
+				},
+			})
+		}))
+		defer srv.Close()
+
+		mlClient := NewSimilarityMLClient(config.MLServiceConfig{
+			Enabled:        true,
+			BaseURL:        srv.URL,
+			RequestTimeout: 2 * time.Second,
+		})
+
+		repo := new(mockRepo)
+		meta := &TrackMeta{ID: seed, Genre: strPtr("pop")}
+		repo.On("GetTracksByIDs", mock.Anything, []string{"ml-1"}).Return([]TrackItem{
+			{ID: "ml-1", ArtistID: strPtr("artist-ml"), Title: "ML One"},
+		}, nil)
+		repo.On("GetTrackMeta", mock.Anything, seed).Return(meta, nil)
+		repo.On("GetSimilarTracksByMeta", mock.Anything, seed, meta.ArtistID, meta.AlbumID, meta.Genre, mock.AnythingOfType("int")).Return([]TrackItem{
+			{ID: "ml-1", ArtistID: strPtr("artist-ml"), Title: "ML One", Score: f64Ptr(9)}, // dup must not repeat
+			{ID: "fb-1", ArtistID: strPtr("artist-fb1"), Title: "Fallback One", Score: f64Ptr(8)},
+			{ID: "fb-2", ArtistID: strPtr("artist-fb2"), Title: "Fallback Two", Score: f64Ptr(7)},
+		}, nil)
+
+		svc := WithSimilarityMLClient(NewService(repo), mlClient).(*service)
+		got, err := svc.SimilarTracksWithExclude(context.Background(), seed, 3, []string{"excluded-1"})
+		require.NoError(t, err)
+		require.Len(t, got, 3)
+		assert.Equal(t, int32(1), mlHits.Load())
+		assert.Equal(t, "ml-1", got[0].ID)
+
+		ids := []string{got[0].ID, got[1].ID, got[2].ID}
+		assert.ElementsMatch(t, []string{"ml-1", "fb-1", "fb-2"}, ids)
+	})
+
+	t.Run("falls back to repo metadata when ML errors", func(t *testing.T) {
+		seed := "seed-track"
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "boom", http.StatusInternalServerError)
+		}))
+		defer srv.Close()
+
+		mlClient := NewSimilarityMLClient(config.MLServiceConfig{
+			Enabled:        true,
+			BaseURL:        srv.URL,
+			RequestTimeout: 2 * time.Second,
+		})
+
+		repo := new(mockRepo)
+		meta := &TrackMeta{ID: seed, Genre: strPtr("rock")}
+		repo.On("GetTrackMeta", mock.Anything, seed).Return(meta, nil)
+		repo.On("GetSimilarTracksByMeta", mock.Anything, seed, meta.ArtistID, meta.AlbumID, meta.Genre, mock.AnythingOfType("int")).Return([]TrackItem{
+			{ID: "fb-1", ArtistID: strPtr("a1"), Score: f64Ptr(9)},
+			{ID: "fb-2", ArtistID: strPtr("a2"), Score: f64Ptr(8)},
+		}, nil)
+
+		svc := WithSimilarityMLClient(NewService(repo), mlClient).(*service)
+		got, err := svc.SimilarTracksWithExclude(context.Background(), seed, 2, nil)
+		require.NoError(t, err)
+		require.Len(t, got, 2)
+		assert.ElementsMatch(t, []string{"fb-1", "fb-2"}, []string{got[0].ID, got[1].ID})
+	})
+
+	t.Run("skips disabled ML client completely", func(t *testing.T) {
+		seed := "seed-track"
+		var mlHits atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mlHits.Add(1)
+			http.Error(w, "should not be called", http.StatusInternalServerError)
+		}))
+		defer srv.Close()
+
+		mlClient := NewSimilarityMLClient(config.MLServiceConfig{
+			Enabled:        false,
+			BaseURL:        srv.URL,
+			RequestTimeout: 2 * time.Second,
+		})
+
+		repo := new(mockRepo)
+		meta := &TrackMeta{ID: seed, Genre: strPtr("jazz")}
+		repo.On("GetTrackMeta", mock.Anything, seed).Return(meta, nil)
+		repo.On("GetSimilarTracksByMeta", mock.Anything, seed, meta.ArtistID, meta.AlbumID, meta.Genre, mock.AnythingOfType("int")).Return([]TrackItem{
+			{ID: "fb-1", ArtistID: strPtr("a1"), Score: f64Ptr(9)},
+		}, nil)
+
+		svc := WithSimilarityMLClient(NewService(repo), mlClient).(*service)
+		got, err := svc.SimilarTracksWithExclude(context.Background(), seed, 1, nil)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, "fb-1", got[0].ID)
+		assert.Equal(t, int32(0), mlHits.Load())
+	})
 }

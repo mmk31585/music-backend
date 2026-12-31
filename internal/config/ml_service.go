@@ -20,9 +20,6 @@ func loadMLServiceConfig() MLServiceConfig {
 		baseURL = os.Getenv("ML_SERVICE_BASE_URL")
 	}
 	enabled := baseURL != ""
-	if baseURL == "" {
-		baseURL = "http://ai-service:8000"
-	}
 	token := os.Getenv("AI_SERVICE_TOKEN")
 	if token == "" {
 		token = os.Getenv("INTERNAL_API_TOKEN")

@@ -49,6 +49,7 @@ type Service interface {
 type service struct {
 	repo     Repository
 	aiClient *AIClient
+	mlClient *SimilarityMLClient
 }
 
 func NewService(repo Repository) Service {
@@ -60,6 +61,16 @@ func NewService(repo Repository) Service {
 func WithAIClient(svc Service, client *AIClient) Service {
 	if s, ok := svc.(*service); ok {
 		s.aiClient = client
+	}
+	return svc
+}
+
+// WithSimilarityMLClient attaches the optional Python similarity ML client. When nil,
+// disabled, or unavailable, SimilarTracksWithExclude seamlessly falls back to Go's
+// metadata-based similarity engine.
+func WithSimilarityMLClient(svc Service, client *SimilarityMLClient) Service {
+	if s, ok := svc.(*service); ok {
+		s.mlClient = client
 	}
 	return svc
 }
@@ -108,13 +119,71 @@ func (s *service) SimilarTracksWithExclude(ctx context.Context, trackID string, 
 		return nil, err
 	}
 
-	meta, err := s.repo.GetTrackMeta(ctx, trackID)
-	if err != nil {
-		return nil, err
-	}
-
 	excludeSet := buildExcludeSet(excludeRaw, maxSimilarExcludeIDs)
 	excludeSet[trackID] = struct{}{}
+
+	var result []TrackItem
+	seen := make(map[string]struct{}, limit)
+
+	if s.mlClient != nil && s.mlClient.Enabled() {
+		excludeIDs := make([]string, 0, len(excludeSet))
+		for id := range excludeSet {
+			excludeIDs = append(excludeIDs, id)
+		}
+		mlLimit := limit * 2
+		if mlLimit > 100 {
+			mlLimit = 100
+		}
+		if mlRes, mlErr := s.mlClient.GetSimilarTracks(ctx, trackID, mlLimit, excludeIDs); mlErr == nil && len(mlRes) > 0 {
+			mlIDs := make([]string, 0, len(mlRes))
+			mlScores := make(map[string]float64, len(mlRes))
+			for _, r := range mlRes {
+				if r.TrackID == "" || r.TrackID == trackID {
+					continue
+				}
+				if _, excluded := excludeSet[r.TrackID]; excluded {
+					continue
+				}
+				if _, dup := mlScores[r.TrackID]; dup {
+					continue
+				}
+				mlScores[r.TrackID] = r.SimilarityScore
+				mlIDs = append(mlIDs, r.TrackID)
+			}
+			if len(mlIDs) > 0 {
+				if mlTracks, err := s.repo.GetTracksByIDs(ctx, mlIDs); err == nil && len(mlTracks) > 0 {
+					byID := make(map[string]TrackItem, len(mlTracks))
+					for _, t := range mlTracks {
+						sc := mlScores[t.ID]
+						t.Score = &sc
+						byID[t.ID] = t
+					}
+					ordered := make([]TrackItem, 0, len(mlIDs))
+					for _, id := range mlIDs {
+						if t, ok := byID[id]; ok {
+							ordered = append(ordered, t)
+						}
+					}
+					result = DiversifyByArtist(ordered, 1, limit)
+					for _, t := range result {
+						seen[t.ID] = struct{}{}
+					}
+				}
+			}
+		}
+	}
+
+	if len(result) >= limit {
+		return result, nil
+	}
+
+	meta, err := s.repo.GetTrackMeta(ctx, trackID)
+	if err != nil {
+		if len(result) > 0 {
+			return result, nil
+		}
+		return nil, err
+	}
 
 	poolLimit := limit*3 + len(excludeSet)
 	if poolLimit > 100 {
@@ -123,6 +192,9 @@ func (s *service) SimilarTracksWithExclude(ctx context.Context, trackID string, 
 
 	items, err := s.repo.GetSimilarTracksByMeta(ctx, trackID, meta.ArtistID, meta.AlbumID, meta.Genre, poolLimit)
 	if err != nil {
+		if len(result) > 0 {
+			return result, nil
+		}
 		return nil, err
 	}
 
@@ -134,6 +206,9 @@ func (s *service) SimilarTracksWithExclude(ctx context.Context, trackID string, 
 		if it.ID == trackID {
 			continue
 		}
+		if _, already := seen[it.ID]; already {
+			continue
+		}
 		if _, excluded := excludeSet[it.ID]; excluded {
 			overflow = append(overflow, it)
 			continue
@@ -142,7 +217,7 @@ func (s *service) SimilarTracksWithExclude(ctx context.Context, trackID string, 
 	}
 
 	applySimilarJitter(unplayed)
-	result := DiversifyByArtist(unplayed, 1, limit)
+	result = append(result, DiversifyByArtist(unplayed, 1, limit-len(result))...)
 	if len(result) < limit && len(overflow) > 0 {
 		applySimilarJitter(overflow)
 		result = append(result, DiversifyByArtist(overflow, 1, limit-len(result))...)

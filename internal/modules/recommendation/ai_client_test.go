@@ -94,3 +94,50 @@ func TestAIClient_FallbackOnFailureAndCircuitBreaker(t *testing.T) {
 	require.Equal(t, items, got2)
 	require.Equal(t, int32(1), calls.Load())
 }
+
+func TestAIClient_EnrichesPopularityAndSessionID(t *testing.T) {
+	var requests []AIRecommendationRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var reqBody AIRecommendationRequest
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&reqBody))
+		requests = append(requests, reqBody)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(AIRecommendationResponse{
+			RecommendationID: "rec-2",
+			Strategy:         "context_aware",
+			Tracks: []AIRecommendationItem{
+				{TrackID: "t1", Rank: 1, Score: 0.9},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	client := NewAIClient(config.MLServiceConfig{
+		Enabled:        true,
+		BaseURL:        srv.URL,
+		RequestTimeout: 2 * time.Second,
+	})
+
+	high, tiny, zero := 10.0, 0.1, 0.0
+	items := []TrackItem{
+		{ID: "t1", Title: "High", Score: &high},
+		{ID: "t2", Title: "Tiny", Score: &tiny},
+		{ID: "t3", Title: "Zero", Score: &zero},
+		{ID: "t4", Title: "NoScore"},
+	}
+
+	_, usedAI := client.RerankOrFallback(context.Background(), "user-42", "context_aware", items, 4)
+	require.True(t, usedAI)
+	require.Len(t, requests, 1)
+	require.Equal(t, "user:user-42", requests[0].SessionID)
+	require.Len(t, requests[0].Candidates, 4)
+	require.InDelta(t, 1.0, requests[0].Candidates[0].Popularity, 1e-6)
+	require.InDelta(t, 0.05, requests[0].Candidates[1].Popularity, 1e-6)
+	require.InDelta(t, 0.05, requests[0].Candidates[2].Popularity, 1e-6)
+	require.InDelta(t, 0.5, requests[0].Candidates[3].Popularity, 1e-6)
+
+	_, usedAI2 := client.RerankOrFallback(context.Background(), "", "context_aware", items, 4)
+	require.True(t, usedAI2)
+	require.Len(t, requests, 2)
+	require.Equal(t, "backend-default", requests[1].SessionID)
+}

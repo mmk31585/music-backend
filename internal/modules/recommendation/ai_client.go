@@ -244,6 +244,13 @@ func (c *AIClient) RerankOrFallback(
 		defer cancel()
 	}
 
+	var maxScore float64
+	for _, it := range items {
+		if it.Score != nil && *it.Score > maxScore {
+			maxScore = *it.Score
+		}
+	}
+
 	candidates := make([]AITrackCandidate, 0, len(items))
 	byID := make(map[string]TrackItem, len(items))
 	for _, it := range items {
@@ -262,6 +269,19 @@ func (c *AIClient) RerankOrFallback(
 		if it.AlbumID != nil {
 			albumID = *it.AlbumID
 		}
+		popularity := 0.5
+		if it.Score != nil {
+			if maxScore > 0 {
+				popularity = *it.Score / maxScore
+			} else {
+				popularity = 0.05
+			}
+			if popularity < 0.05 {
+				popularity = 0.05
+			} else if popularity > 1.0 {
+				popularity = 1.0
+			}
+		}
 		candidates = append(candidates, AITrackCandidate{
 			TrackID:    it.ID,
 			Title:      it.Title,
@@ -269,16 +289,20 @@ func (c *AIClient) RerankOrFallback(
 			ArtistName: artistName,
 			AlbumID:    albumID,
 			Genres:     genres,
-			Popularity: 0.5,
+			Popularity: popularity,
 		})
 	}
 
 	if strategy == "" {
 		strategy = "context_aware"
 	}
+	sessionID := "backend-default"
+	if trimmed := strings.TrimSpace(userID); trimmed != "" {
+		sessionID = "user:" + trimmed
+	}
 	resp, err := c.Recommend(aiCtx, AIRecommendationRequest{
 		UserID:     pseudonymizeUserID(userID),
-		SessionID:  "backend-default",
+		SessionID:  sessionID,
 		Strategy:   strategy,
 		Limit:      limit,
 		Candidates: candidates,
