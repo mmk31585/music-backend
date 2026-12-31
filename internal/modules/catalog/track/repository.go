@@ -339,7 +339,7 @@ func (r *Repository) GetByID(ctx context.Context, id uuid.UUID) (*Track, error) 
 			created_at,
 			updated_at
 		FROM tracks
-		WHERE id = $1
+		WHERE id = $1 AND deleted_at IS NULL
 	`, id)
 	if err == sql.ErrNoRows {
 		return nil, common.ErrNotFound
@@ -481,7 +481,7 @@ func (r *Repository) List(ctx context.Context, limit, offset int, publicOnly boo
 	where := []string{}
 
 	if publicOnly {
-		where = append(where, "t.is_public = TRUE")
+		where = append(where, "t.is_public = TRUE", "t.deleted_at IS NULL")
 	}
 	if opts.AlbumID != nil {
 		where = append(where, fmt.Sprintf("t.album_id = $%d", len(args)+1))

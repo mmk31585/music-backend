@@ -297,7 +297,7 @@ func (r *repository) PickRandomTrack(ctx context.Context) (*uuid.UUID, error) {
 	var trackID uuid.UUID
 	err := r.db.GetContext(ctx, &trackID, `
 		SELECT id FROM tracks
-		WHERE is_active = true
+		WHERE is_public = TRUE AND status = 'published' AND deleted_at IS NULL
 		ORDER BY RANDOM()
 		LIMIT 1
 	`)

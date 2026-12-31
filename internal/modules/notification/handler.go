@@ -61,7 +61,7 @@ func (h *Handler) ListNotifications(c *gin.Context) {
 // @Failure 401 {object} map[string]interface{}
 // @Failure 404 {object} map[string]interface{}
 // @Failure 500 {object} map[string]interface{}
-// @Router /notifications/{id}/read [patch]
+// @Router /notifications/{id}/read [post]
 func (h *Handler) MarkAsRead(c *gin.Context) {
 	userID, ok := web.GetUserIDString(c)
 	if !ok {
@@ -99,7 +99,7 @@ func (h *Handler) MarkAsRead(c *gin.Context) {
 // @Success 200 {object} MarkReadResponse
 // @Failure 401 {object} map[string]interface{}
 // @Failure 500 {object} map[string]interface{}
-// @Router /notifications/read-all [patch]
+// @Router /notifications/read-all [post]
 func (h *Handler) MarkAllAsRead(c *gin.Context) {
 	userID, ok := web.GetUserIDString(c)
 	if !ok {

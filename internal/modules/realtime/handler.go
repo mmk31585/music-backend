@@ -66,7 +66,11 @@ func (h *Handler) RegisterTicketHandler(c *gin.Context) {
 		return
 	}
 
-	ticketSvc := c.MustGet("realtime_ticket_svc").(*TicketService)
+	ticketSvc, ok := GetTicketService(c)
+	if !ok || ticketSvc == nil {
+		response.Error(c, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "ticket service unavailable", nil))
+		return
+	}
 	ticket, ttl, err := ticketSvc.Issue(c.Request.Context(), userID, sessionID)
 	if err != nil {
 		response.Error(c, apperrors.New(http.StatusInternalServerError, apperrors.CodeInternal, "could not issue ticket", nil))
@@ -104,9 +108,11 @@ func (h *Handler) RegisterDeviceHandler(c *gin.Context) {
 		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
 		return
 	}
-	if err := h.validator.Struct(req); err != nil {
-		response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
-		return
+	if h.validator != nil {
+		if err := h.validator.Struct(req); err != nil {
+			response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
+			return
+		}
 	}
 	// Always take session ID from auth context, never trust client-supplied sessionId.
 	sessionID := c.GetString("current_session_id")
@@ -167,9 +173,11 @@ func (h *Handler) HeartbeatDeviceHandler(c *gin.Context) {
 		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
 		return
 	}
-	if err := h.validator.Struct(req); err != nil {
-		response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
-		return
+	if h.validator != nil {
+		if err := h.validator.Struct(req); err != nil {
+			response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
+			return
+		}
 	}
 
 	resp, err := h.service.HeartbeatDevice(c.Request.Context(), userID, c.GetString("current_session_id"), req.DeviceID)
@@ -200,9 +208,11 @@ func (h *Handler) UpdateDeviceHandler(c *gin.Context) {
 		response.Error(c, apperrors.New(http.StatusBadRequest, apperrors.CodeBadRequest, "invalid request body: "+err.Error(), nil))
 		return
 	}
-	if err := h.validator.Struct(req); err != nil {
-		response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
-		return
+	if h.validator != nil {
+		if err := h.validator.Struct(req); err != nil {
+			response.Error(c, apperrors.New(http.StatusUnprocessableEntity, apperrors.CodeValidation, "validation failed: "+err.Error(), nil))
+			return
+		}
 	}
 
 	resp, err := h.service.UpdateDevice(c.Request.Context(), userID, deviceID, req)

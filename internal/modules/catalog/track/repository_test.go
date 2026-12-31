@@ -93,7 +93,7 @@ func TestRepository_ListPublic(t *testing.T) {
 		int64(50), true, StatusPublished, &now, now, nil,
 	)
 
-	mock.ExpectQuery(regexp.QuoteMeta(`FROM tracks t WHERE t.is_public = TRUE ORDER BY created_at DESC LIMIT $1 OFFSET $2`)).WithArgs(20, 0).
+	mock.ExpectQuery(regexp.QuoteMeta(`FROM tracks t WHERE t.is_public = TRUE AND t.deleted_at IS NULL ORDER BY created_at DESC LIMIT $1 OFFSET $2`)).WithArgs(20, 0).
 		WillReturnRows(rows)
 
 	wantIDs := strings.Join([]string{track1ID.String(), track2ID.String()}, ",")

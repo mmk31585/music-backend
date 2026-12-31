@@ -205,7 +205,9 @@ func (h *WSHandler) HandleTicketWS(w http.ResponseWriter, r *http.Request) {
 	// Mark device online (best-effort; session-backed device rows match on heartbeat).
 	_, _ = h.deviceRepo.TouchSessionDevice(r.Context(), userID, sessionID)
 	_ = h.deviceRepo.SetDeviceOnlineByDeviceID(r.Context(), userID, deviceID, true)
-	_ = h.presence.Heartbeat(r.Context(), userID, deviceID, DeviceOnlineWindow)
+	if h.presence != nil {
+		_ = h.presence.Heartbeat(r.Context(), userID, deviceID, DeviceOnlineWindow)
+	}
 
 	// Single context for all connection goroutines.
 	ctx, cancel := context.WithCancel(r.Context())
@@ -236,10 +238,14 @@ func (h *WSHandler) HandleTicketWS(w http.ResponseWriter, r *http.Request) {
 	delete(h.conns, ticket)
 	h.connsMu.Unlock()
 	h.hub.UnregisterClient(client)
-	_ = h.presence.Remove(context.Background(), userID, deviceID)
+	if h.presence != nil {
+		_ = h.presence.Remove(context.Background(), userID, deviceID)
+	}
 	_ = h.deviceRepo.SetDeviceOnlineByDeviceID(context.Background(), userID, deviceID, false)
 	if cid, ok := wc.clientDevID.Load().(string); ok && cid != "" && cid != deviceID {
-		_ = h.presence.Remove(context.Background(), userID, cid)
+		if h.presence != nil {
+			_ = h.presence.Remove(context.Background(), userID, cid)
+		}
 		_ = h.deviceRepo.SetDeviceOnlineByDeviceID(context.Background(), userID, cid, false)
 	}
 	h.relayToUserDevices(userID, ticket, "", ws.Message{
@@ -281,10 +287,14 @@ func (h *WSHandler) heartbeatLoop(ctx context.Context, wc *wsConn, userID, devic
 			if time.Since(last) > timeout {
 				h.log.Warn("realtime ws: heartbeat timeout",
 					zap.String("user_id", userID), zap.String("device_id", deviceID))
-				_ = h.presence.Remove(ctx, userID, deviceID)
+				if h.presence != nil {
+					_ = h.presence.Remove(ctx, userID, deviceID)
+				}
 				_ = h.deviceRepo.SetDeviceOnlineByDeviceID(context.Background(), userID, deviceID, false)
 				if cid, ok := wc.clientDevID.Load().(string); ok && cid != "" && cid != deviceID {
-					_ = h.presence.Remove(ctx, userID, cid)
+					if h.presence != nil {
+						_ = h.presence.Remove(ctx, userID, cid)
+					}
 					_ = h.deviceRepo.SetDeviceOnlineByDeviceID(context.Background(), userID, cid, false)
 				}
 				return
@@ -354,7 +364,9 @@ func (h *WSHandler) readPump(client *ws.Client, wc *wsConn, cancel context.Cance
 			if data, err := json.Marshal(msg.Payload); err == nil {
 				if err := json.Unmarshal(data, &hp); err == nil && hp.DeviceID != "" {
 					wc.clientDevID.Store(hp.DeviceID)
-					_ = h.presence.Heartbeat(context.Background(), wc.userID, hp.DeviceID, DeviceOnlineWindow)
+					if h.presence != nil {
+						_ = h.presence.Heartbeat(context.Background(), wc.userID, hp.DeviceID, DeviceOnlineWindow)
+					}
 					_ = h.deviceRepo.UpdateDeviceLastSeenByDeviceID(context.Background(), wc.userID, hp.DeviceID)
 					_ = h.deviceRepo.SetDeviceOnlineByDeviceID(context.Background(), wc.userID, hp.DeviceID, true)
 					// Echo heartbeat_ack back to sender.
