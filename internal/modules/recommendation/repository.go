@@ -408,17 +408,63 @@ LIMIT $2
 	return items, nil
 }
 
+func isPersianPopGenreQuery(genre string) bool {
+	s := strings.ToLower(strings.TrimSpace(genre))
+	s = strings.NewReplacer("-", " ", "_", " ").Replace(s)
+	s = strings.Join(strings.Fields(s), " ")
+	switch s {
+	case "persian pop", "farsi pop", "iranian pop", "پاپ فارسی", "پاپ ایرانی":
+		return true
+	default:
+		return false
+	}
+}
+
 func (r *repository) GetTracksByGenre(ctx context.Context, genre string, limit int) ([]TrackItem, error) {
-	expanded := ExpandGenreSynonyms([]string{genre})
+	persianPop := isPersianPopGenreQuery(genre)
+	baseGenre := genre
+	if persianPop {
+		baseGenre = "pop"
+	}
+
+	expanded := ExpandGenreSynonyms([]string{baseGenre})
 	if len(expanded) == 0 {
 		return []TrackItem{}, nil
 	}
 	inClause, args := buildInClause(1, expanded)
+	genreMatch := fmt.Sprintf(
+		"EXISTS (SELECT 1 FROM track_genres tg JOIN genres g ON g.id = tg.genre_id WHERE tg.track_id = t.id AND (LOWER(g.name) IN (%s) OR LOWER(g.slug) IN (%s)))",
+		inClause,
+		inClause,
+	)
+
+	whereClause := genreMatch
+	if persianPop {
+		// Strictly keep Persian-script tracks (title/artist) or tracks explicitly tagged Persian/Iranian/Farsi
+		// so English Pop songs never leak into the "پاپ فارسی" category.
+		whereClause = genreMatch + ` AND (
+			COALESCE(t.title, '') ~ '[آ-ی]'
+			OR COALESCE(a.name, '') ~ '[آ-ی]'
+			OR EXISTS (
+				SELECT 1 FROM track_genres tgp
+				JOIN genres gp ON gp.id = tgp.genre_id
+				WHERE tgp.track_id = t.id
+				  AND (
+					LOWER(gp.name) LIKE '%persian%'
+					OR LOWER(gp.name) LIKE '%farsi%'
+					OR LOWER(gp.name) LIKE '%iran%'
+					OR gp.name LIKE '%فارسی%'
+					OR gp.name LIKE '%ایرانی%'
+				  )
+			)
+		)`
+	}
+
 	query := baseTrackSelect() + fmt.Sprintf(`
-WHERE EXISTS (SELECT 1 FROM track_genres tg JOIN genres g ON g.id = tg.genre_id WHERE tg.track_id = t.id AND LOWER(g.name) IN (%s))
-ORDER BY t.title ASC
+WHERE %s
+ORDER BY COALESCE(t.play_count, 0) DESC, t.title ASC
 LIMIT $%d
-`, inClause, len(args)+1)
+`, whereClause, len(args)+1)
 	args = append(args, limit)
 
 	items := make([]TrackItem, 0)
